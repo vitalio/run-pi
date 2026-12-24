@@ -1,3 +1,20 @@
+### ✅ [DONE] F20: Attach with the real terminal device, not /dev/tty
+
+> - **Note:** 2026-12-25, Pass: real device path resolved (stdout/stderr/stdin, then /proc stat), early failure before start, pty test with real tmux, 160 tests OK, build up to date
+
+Problem: since the attach was changed to take its stdin from `open("/dev/tty")` (`open_tty()` in `run-pi`), starting the launcher with the bundle piped on stdin still fails right after the session card, now with `open terminal failed: can't use /dev/tty`. The terminal multiplexer client resolves the name of its stdin with `ttyname()` and rejects the literal name `/dev/tty`; a descriptor opened from `/dev/tty` always reports that name. The session was already started, so a stale session is left behind.
+
+Verified: in a pseudo-terminal, `attach-session` with stdin opened from `/dev/tty` fails with the message above, while the same command with stdin opened from the real device path of the controlling terminal (for example `/dev/pts/22`, obtained with `os.ttyname()` of a terminal descriptor) attaches normally.
+
+Expected: `open_tty()` opens the real device path of the controlling terminal. Take it from `os.ttyname()` of the first of stdout, stderr (and stdin) that is a terminal; when none is, resolve it from the controlling terminal number in `/proc/self/stat` (character device major 136 maps to `/dev/pts/<minor>`). When no controlling terminal can be resolved, fail before the session is started with a clear one-line error. Never hand the attach a descriptor whose `ttyname()` is `/dev/tty`.
+
+Acceptance criteria:
+- A test running the launcher in a real pseudo-terminal with the bundle piped on stdin and a real multiplexer binary (private socket, no network) shows the attach succeeds; it fails on a descriptor opened from `/dev/tty` and passes on the resolved device path.
+- Unit tests cover the resolution order (stdout, stderr, stdin, then the controlling terminal number) and the early failure without a terminal.
+- Existing tests keep passing; README keeps the terminal requirement note accurate.
+
+---
+
 ### ✅ [DONE] F19: Attach to the session terminal when the bundle is piped on stdin
 
 > - **Note:** 2026-12-25, Reviewed: attach uses /dev/tty, missing terminal fails before session start; tests pass, build current
@@ -329,20 +346,7 @@ Acceptance criteria:
 
 ---
 
-### ✅ [DONE] B1: Regression test: result comes only from run for completed and archived sessions
-
-> - **Depends on:** `F2`
-> - **Note:** 2026-12-24, Verified: step/output/outcome come from run document; tests pass
-
-- Affected files/symbols: `src/broker.py` (`run_step()`), `src/runcli.py`, `tests/`.
-- Invariant: `output`, `step`, and `outcome` of a tool result come only from the document `run` writes via `--json-out`; the broker never scans step directories and never numbers steps itself.
-- Return the real step label from the result document when it differs from the `ref` returned by `--propose` (reopened session, `auto_append`).
-- Acceptance criteria:
-  - Fake `run` test: session completed and archived, then `propose` + `execute`; the result belongs to the new step, not step 1.
-  - Fake `run` test: result document step differs from the proposed ref; the returned `step` is the document value.
-
----
-
+- ✅ [DONE] B1: Regression test: result comes only from run for completed and archived sessions — *2026-12-24, Verified: step/output/outcome come from run document; tests pass* · depends: `F2`
 - ✅ [DONE] F2: run adapter, request protocol, and broker core — *2026-12-24, review passed: 62 tests OK, build up to date, ADR flow, socket security and hold lifecycle verified* · depends: `F1`
 - ✅ [DONE] F1: Project skeleton, build.py single-file build, config loader, CLI parsing — *2026-12-24, Review passed: 30 tests, build --check OK, config/CLI match ADR 0001*
 - ✅ [DONE] D1: Design run-pi architecture, D9 --json bridge contract, and extension forwarding — *2026-12-24, ADR 0001 recorded; implementation tasks added*
