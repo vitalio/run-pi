@@ -249,3 +249,52 @@ class HoldLifecycleTest(BrokerCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BrokerReopenTest(BrokerCase):
+    def reopens(self):
+        return [r for r in self.rows() if "--reopen" in r["args"]]
+
+    def check_reopened(self, completed):
+        self.start(env={"FAKE_RUN_COMPLETED": completed, "FAKE_RUN_DOC_STEP": "S/4"})
+        res = self.call()
+        self.assertEqual((res["ok"], res["step"], res["output"]),
+                         (True, "S/4", "result of S/4"))
+        kinds = ["--reopen" if "--reopen" in r["args"] else
+                 "--propose" if "--propose" in r["args"] else "exec"
+                 for r in self.rows()]
+        self.assertEqual(kinds, ["--propose", "--reopen", "--propose", "exec"])
+        self.assertEqual(self.windows, ["run", "agent", "run", "agent"])
+        self.call()
+        self.assertEqual(len(self.reopens()), 1)
+
+    def test_completed_session_is_reopened_once(self):
+        self.check_reopened("completed")
+
+    def test_archived_session_is_reopened_once(self):
+        self.check_reopened("archived")
+
+    def check_auto_reopen(self, value, want):
+        self.start(env={"FAKE_RUN_COMPLETED": "1"}, auto_reopen=value)
+        self.call()
+        self.assertEqual(self.reopens()[0]["env"]["RUN_BLOCK_AUTO_CONFIRM_REOPEN"], want)
+
+    def test_auto_reopen_on(self):
+        self.check_auto_reopen("on", "1")
+
+    def test_auto_reopen_off(self):
+        self.check_auto_reopen("off", "0")
+
+    def test_declined_reopen_is_not_run(self):
+        self.start(env={"FAKE_RUN_COMPLETED": "1", "FAKE_RUN_REOPEN_DECLINE": "1"})
+        res = self.call()
+        self.assertEqual((res["ok"], res["outcome"], res["prompt"]),
+                         (True, "not-run", None))
+        self.assertIn("declined", res["output"])
+        self.assertEqual(len(self.reopens()), 1)
+        self.assertEqual(len(self.rows()), 2)
+
+    def test_active_session_never_reopens(self):
+        self.start()
+        self.call()
+        self.assertEqual(self.reopens(), [])

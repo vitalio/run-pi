@@ -1,4 +1,6 @@
-### 🎯 [NEXT] F21: Continue a completed session when it is bound with -s
+### 🔎 [REVIEW] F21: Continue a completed session when it is bound with -s
+
+> - **Note:** Bound completed or archived sessions are reopened explicitly before the retry
 
 Problem: the README says `-s SESSION` binds an existing session that may be active, completed, or archived, and `auto_reopen` is documented as confirming the reopen. The broker, however, obtains every step with `run --propose --json --session S`, and for a completed session that command exits with code 2 and `{"error": {"code": "session_completed"}}` (for an archived session it first unpacks the archive and then fails the same way). No code path in the launcher reopens the session, so the first tool call in a bound completed session fails and the session cannot be continued.
 

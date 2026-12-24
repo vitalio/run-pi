@@ -73,7 +73,7 @@ run-pi --update --check
 
 | Option | Description |
 | --- | --- |
-| `-s, --session SESSION` | Bind an existing run-block session (active, completed, or archived). Without it, a bundle on stdin starts a new session. |
+| `-s, --session SESSION` | Bind an existing run-block session (active, completed, or archived; the first tool call reopens a completed one after a confirmation). Without it, a bundle on stdin starts a new session. |
 | `-m, --model MODEL` | Model name (config: model). |
 | `-t, --thinking LEVEL` | Thinking level: off, minimal, low, medium, high, xhigh (config: thinking). |
 | `-e, --extension PATH` | Extra pi extension; repeatable. Replaces config 'extensions'. |
@@ -122,7 +122,7 @@ auto_allow = docs, tests
 | `auto_start` | `off` | `off` or `clean`: skip Enter on START STEP without findings. |
 | `auto_allow` | `none` | Finding categories confirmed automatically. |
 | `auto_end_bytes` | `0` | Auto-confirm END STEP up to N bytes. |
-| `auto_reopen` | `off` | `on` confirms reopening automatically. |
+| `auto_reopen` | `off` | `on` reopens a completed or archived bound session without asking. |
 | `large_output_bytes` | `100000` | Output size treated as large by the step runner. |
 | `tool_result_max_bytes` | `524288` | Cap on a tool result returned to pi. |
 | `mouse` | `on` | tmux mouse support (`on`/`off`). |

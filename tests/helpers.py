@@ -53,6 +53,19 @@ with open(os.environ["FAKE_RUN_LOG"], "a") as f:
     f.write(json.dumps(entry) + "\\n")
 def out(doc):
     print(json.dumps(dict(doc, schema=1)))
+reopened = os.environ["FAKE_RUN_LOG"] + ".reopened"
+if "--reopen" in a:
+    if os.environ.get("FAKE_RUN_REOPEN_DECLINE"):
+        doc = {"ok": False, "error": {"code": "declined", "message": "declined"}}
+    else:
+        open(reopened, "w").close()
+        doc = {"ok": True, "reopened": a[a.index("--reopen") + 1]}
+    with open(a[a.index("--json-out") + 1], "w") as f:
+        json.dump(dict(doc, schema=1), f)
+    sys.exit(0 if doc["ok"] else 2)
+if "--propose" in a and os.environ.get("FAKE_RUN_COMPLETED") and not os.path.exists(reopened):
+    out({"ok": False, "error": {"code": "session_completed", "message": "session is completed"}})
+    sys.exit(2)
 if "--propose" in a:
     fix = "--fix-target" in a
     default = a[a.index("--session") + 1] + ("/3_1" if fix else "/3")

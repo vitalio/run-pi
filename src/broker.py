@@ -10,7 +10,7 @@ import threading
 
 from protocol import MAX_REQUEST_BYTES, ProtocolError  # build: local
 from protocol import cap_text, parse_request  # build: local
-from runcli import RunError, done_path, sticky_path  # build: local
+from runcli import ReopenDeclined, RunError, done_path, sticky_path  # build: local
 from tmuxctl import WINDOW_PI, WINDOW_RUN  # build: local
 
 READ_TIMEOUT = 10.0
@@ -61,6 +61,7 @@ class Broker:
         self.allowed_uid = os.getuid() if allowed_uid is None else allowed_uid
         self._sock = None
         self._stop = threading.Event()
+        self._reopened = False
 
     # -- socket lifecycle -------------------------------------------------
     def bind(self):
@@ -163,8 +164,12 @@ class Broker:
                 reasoning_file = os.path.join(tmp, "reasoning.txt")
                 with open(reasoning_file, "w", encoding="utf-8") as handle:
                     handle.write(request["reasoning"])
-            proposal = self.cli.propose(self.session, request["script"],
-                                        request["fix_target"], reasoning_file)
+            try:
+                proposal = self._propose(request, reasoning_file)
+            except ReopenDeclined as exc:
+                return {"ok": True, "outcome": "not-run", "step": "",
+                        "output": self._cap("NOT RUN: %s; no step was proposed" % exc),
+                        "prompt": None}
             self._clear_done()
             step = str(proposal.get("step") or "")
             sha = str(proposal.get("proposed_sha256") or "")
@@ -188,6 +193,27 @@ class Broker:
                     "prompt": self._cap(prompt) if isinstance(prompt, str) and prompt else None}
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
+
+    def _propose(self, request, reasoning_file):
+        """Propose a step; reopen a completed session once and retry once."""
+        args = (self.session, request["script"], request["fix_target"], reasoning_file)
+        try:
+            return self.cli.propose(*args)
+        except RunError as exc:
+            if exc.code != "session_completed" or self._reopened:
+                raise
+        self._reopen()
+        return self.cli.propose(*args)
+
+    def _reopen(self):
+        self._hold_prepare()
+        self.select_window(WINDOW_RUN)
+        try:
+            self.cli.reopen(self.session)
+        finally:
+            self.select_window(WINDOW_PI)
+            self._hold_release()
+        self._reopened = True
 
     def _interactive(self, ref, sha, path, fix):
         self._hold_prepare()
@@ -226,6 +252,7 @@ class Broker:
                     handle.write(request["report"])
             self.cli.done(self.session, request["note"], report_file)
             open(done_path(self.work_dir), "w").close()
+            self._reopened = False
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
         return {"ok": True}

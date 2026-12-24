@@ -14,6 +14,14 @@ _STRIP_PREFIX = ("RUN_BLOCK_PARENT_",)
 class RunError(Exception):
     """A `run` call failed; the message is short and safe to return."""
 
+    def __init__(self, message, code=None):
+        super().__init__(message)
+        self.code = code
+
+
+class ReopenDeclined(RunError):
+    """The operator declined to reopen the completed session."""
+
 
 class RunCancelled(RunError):
     """The operator cancelled the session start at the START SESSION card."""
@@ -83,7 +91,8 @@ class RunCli:
         if not doc.get("ok"):
             err = doc.get("error")
             msg = err.get("message") if isinstance(err, dict) else None
-            raise RunError("run: %s" % _short(str(msg or "failed")))
+            code = err.get("code") if isinstance(err, dict) else None
+            raise RunError("run: %s" % _short(str(msg or "failed")), code)
         return doc
 
     def _text(self, args):
@@ -136,6 +145,33 @@ class RunCli:
             return subprocess.run([self.run_bin] + args, env=self.env).returncode
         except OSError:
             raise RunError("cannot execute run")
+
+    def reopen(self, session):
+        """Reopen a completed or archived session on the inherited TTY.
+
+        Returns normally on `reopened`; raises ReopenDeclined when declined and
+        RunError for any other outcome.
+        """
+        with tempfile.TemporaryDirectory(prefix="run-pi-reopen-") as tmp:
+            path = os.path.join(tmp, "reopen.json")
+            try:
+                subprocess.run([self.run_bin, "--reopen", session, "--json-out", path],
+                               env=self.env)
+            except OSError:
+                raise RunError("cannot execute run")
+            try:
+                with open(path, encoding="utf-8") as handle:
+                    doc = json.load(handle)
+            except (OSError, ValueError):
+                raise RunError("session was not reopened")
+        if isinstance(doc, dict) and doc.get("ok"):
+            return
+        err = doc.get("error") if isinstance(doc, dict) else None
+        code = err.get("code") if isinstance(err, dict) else None
+        if code == "declined":
+            raise ReopenDeclined("session reopen declined", code)
+        msg = err.get("message") if isinstance(err, dict) else None
+        raise RunError("run: %s" % _short(str(msg or "reopen failed")), code)
 
     def reject(self, ref, note):
         return self._json(["--reject", ref, "-m", note, "--json"])

@@ -124,10 +124,16 @@ The broker exports the effective values to every `run` call as
   `pi-agent-budget`'s job.
 - `tool_result_max_bytes` caps the text returned to the model. It is
   independent from the approval budget.
-- Reopening a completed session (the human continues the chat after a
-  `[S] DONE`): `run` asks `Reopen session?` (default No) and only `-y`
-  skips it, which would also skip START STEP. `auto_reopen=on` maps to a new
-  `run-block` setting that skips just this question (run-block task).
+- Reopening a completed or archived session (a bound `-s` session, or the
+  human continuing the chat after a `[S] DONE`): `--propose` fails with
+  `session_completed`, so the broker calls `run --reopen S --json-out PATH`
+  on the inherited TTY (window `1:run` selected, hold honored) and retries
+  the proposal once. It reopens at most once per completed state; an
+  active session never reaches it. `-y` is not used, because it would also
+  skip START STEP; `auto_reopen=on` maps to
+  `RUN_BLOCK_AUTO_CONFIRM_REOPEN`, which skips only the question. A declined
+  reopen returns `outcome: not-run` and proposes no step. Session state stays
+  owned by `run-block`.
 - Not applicable: step conflicts (the broker allocates steps through
   `--propose`).
 

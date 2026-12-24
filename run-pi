@@ -209,6 +209,14 @@ _STRIP_PREFIX = ("RUN_BLOCK_PARENT_",)
 class RunError(Exception):
     """A `run` call failed; the message is short and safe to return."""
 
+    def __init__(self, message, code=None):
+        super().__init__(message)
+        self.code = code
+
+
+class ReopenDeclined(RunError):
+    """The operator declined to reopen the completed session."""
+
 
 class RunCancelled(RunError):
     """The operator cancelled the session start at the START SESSION card."""
@@ -278,7 +286,8 @@ class RunCli:
         if not doc.get("ok"):
             err = doc.get("error")
             msg = err.get("message") if isinstance(err, dict) else None
-            raise RunError("run: %s" % _short(str(msg or "failed")))
+            code = err.get("code") if isinstance(err, dict) else None
+            raise RunError("run: %s" % _short(str(msg or "failed")), code)
         return doc
 
     def _text(self, args):
@@ -331,6 +340,33 @@ class RunCli:
             return subprocess.run([self.run_bin] + args, env=self.env).returncode
         except OSError:
             raise RunError("cannot execute run")
+
+    def reopen(self, session):
+        """Reopen a completed or archived session on the inherited TTY.
+
+        Returns normally on `reopened`; raises ReopenDeclined when declined and
+        RunError for any other outcome.
+        """
+        with tempfile.TemporaryDirectory(prefix="run-pi-reopen-") as tmp:
+            path = os.path.join(tmp, "reopen.json")
+            try:
+                subprocess.run([self.run_bin, "--reopen", session, "--json-out", path],
+                               env=self.env)
+            except OSError:
+                raise RunError("cannot execute run")
+            try:
+                with open(path, encoding="utf-8") as handle:
+                    doc = json.load(handle)
+            except (OSError, ValueError):
+                raise RunError("session was not reopened")
+        if isinstance(doc, dict) and doc.get("ok"):
+            return
+        err = doc.get("error") if isinstance(doc, dict) else None
+        code = err.get("code") if isinstance(err, dict) else None
+        if code == "declined":
+            raise ReopenDeclined("session reopen declined", code)
+        msg = err.get("message") if isinstance(err, dict) else None
+        raise RunError("run: %s" % _short(str(msg or "reopen failed")), code)
 
     def reject(self, ref, note):
         return self._json(["--reject", ref, "-m", note, "--json"])
@@ -520,6 +556,7 @@ class Broker:
         self.allowed_uid = os.getuid() if allowed_uid is None else allowed_uid
         self._sock = None
         self._stop = threading.Event()
+        self._reopened = False
 
     # -- socket lifecycle -------------------------------------------------
     def bind(self):
@@ -622,8 +659,12 @@ class Broker:
                 reasoning_file = os.path.join(tmp, "reasoning.txt")
                 with open(reasoning_file, "w", encoding="utf-8") as handle:
                     handle.write(request["reasoning"])
-            proposal = self.cli.propose(self.session, request["script"],
-                                        request["fix_target"], reasoning_file)
+            try:
+                proposal = self._propose(request, reasoning_file)
+            except ReopenDeclined as exc:
+                return {"ok": True, "outcome": "not-run", "step": "",
+                        "output": self._cap("NOT RUN: %s; no step was proposed" % exc),
+                        "prompt": None}
             self._clear_done()
             step = str(proposal.get("step") or "")
             sha = str(proposal.get("proposed_sha256") or "")
@@ -647,6 +688,27 @@ class Broker:
                     "prompt": self._cap(prompt) if isinstance(prompt, str) and prompt else None}
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
+
+    def _propose(self, request, reasoning_file):
+        """Propose a step; reopen a completed session once and retry once."""
+        args = (self.session, request["script"], request["fix_target"], reasoning_file)
+        try:
+            return self.cli.propose(*args)
+        except RunError as exc:
+            if exc.code != "session_completed" or self._reopened:
+                raise
+        self._reopen()
+        return self.cli.propose(*args)
+
+    def _reopen(self):
+        self._hold_prepare()
+        self.select_window(WINDOW_RUN)
+        try:
+            self.cli.reopen(self.session)
+        finally:
+            self.select_window(WINDOW_PI)
+            self._hold_release()
+        self._reopened = True
 
     def _interactive(self, ref, sha, path, fix):
         self._hold_prepare()
@@ -685,6 +747,7 @@ class Broker:
                     handle.write(request["report"])
             self.cli.done(self.session, request["note"], report_file)
             open(done_path(self.work_dir), "w").close()
+            self._reopened = False
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
         return {"ok": True}
