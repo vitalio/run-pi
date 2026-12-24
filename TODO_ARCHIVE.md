@@ -1,3 +1,25 @@
+### ✅ [DONE] F15: Publish with a history free of internal references
+
+> - **Depends on:** `F14`, `F12`, `F13`, `F5`, `F10`
+> - **Note:** 2026-12-25, Review passed: --all diff and message scans empty, single public author, check/tests/build parity pass
+
+Problem: earlier commits contain the references removed from the tree, so pushing the current history to a public remote would expose them. Rewriting or pushing is decided and approved by the user at that time.
+
+Target: a repository history in which no commit message, diff, tag, or author field matches the local denylist described in `AGENTS.md`, for example a fresh history started from the cleaned tree (squash to a single initial commit) or a filtered rewrite; the old history is kept as a local backup outside the repository.
+
+Acceptance criteria:
+- `git log --all -p` and `git log --all --format=%B%an%ae` piped through `grep -i -f <denylist>` print nothing.
+- `todo --check`, the test suite, and the build parity check pass on the rewritten history.
+- Author identity matches the intended public owner.
+
+- Review (b2f292e — changes requested):
+  - Delivered & verified: `main` and `origin/main` are two commits (`6a9b010`, `b2f292e`); `git log main -p` has 0 denylist matches; author and committer are the intended owner; `git grep -i -f <denylist>` prints nothing.
+  - To fix:
+    1. Local branch `master` (`17132f4`) still holds the old history. `git log --all -p | grep -i -f <denylist>` prints 50 matches, so the acceptance criterion fails. Remove the branch only after confirming the old-history bundle backup exists outside the repo (deletion needs user approval).
+    2. Re-run both `--all` scans (diff and message/author) and confirm they print nothing. Then re-run `todo --check`, the test suite, and `python3 build.py --check`.
+
+---
+
 ### ✅ [DONE] F5: README, install.sh, update and uninstall, CI
 
 > - **Depends on:** `F4`, `F6`, `F7`, `F9`, `F8`, `F11`, `F14`, `F12`, `F10`, `B3`, `F17`, `F18`
@@ -324,17 +346,5 @@ Acceptance criteria:
 
 ---
 
-### ✅ [DONE] F1: Project skeleton, build.py single-file build, config loader, CLI parsing
-
-> - **Note:** 2026-12-24, Review passed: 30 tests, build --check OK, config/CLI match ADR 0001
-
-Affected: `src/cli.py`, `src/config.py`, `build.py`, `.gitattributes`, `tests/`.
-- Implement the CLI and config format from `docs/adr/0001-architecture.md` (`[default]` section only, precedence flag > config > built-in default; only `RUN_PI_CONFIG` and `RUN_PI_STATE_DIR` as env inputs; explicit errors for unknown keys or bad values). No presets and no role names.
-- `build.py` builds one executable with `VERSION` injected; `build.py --check`; `.gitattributes` marks the build `-diff`.
-Acceptance criteria:
-- Unit tests cover precedence and every validation error.
-- `python3 build.py && python3 build.py --check` and `python3 -m unittest discover -s tests` pass.
-
----
-
+- ✅ [DONE] F1: Project skeleton, build.py single-file build, config loader, CLI parsing — *2026-12-24, Review passed: 30 tests, build --check OK, config/CLI match ADR 0001*
 - ✅ [DONE] D1: Design run-pi architecture, D9 --json bridge contract, and extension forwarding — *2026-12-24, ADR 0001 recorded; implementation tasks added*
