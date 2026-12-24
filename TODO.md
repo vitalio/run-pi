@@ -1,6 +1,6 @@
 ### ⏸️ [HOLD] F21: Continue a completed session when it is bound with -s
 
-> - **Note:** Waiting for run --reopen --json in run-block
+> - **Note:** Waiting for run-block F183 (run --reopen)
 
 Problem: the README says `-s SESSION` binds an existing session that may be active, completed, or archived, and `auto_reopen` is documented as confirming the reopen. The broker, however, obtains every step with `run --propose --json --session S`, and for a completed session that command exits with code 2 and `{"error": {"code": "session_completed"}}` (for an archived session it first unpacks the archive and then fails the same way). No code path in the launcher reopens the session, so the first tool call in a bound completed session fails and the session cannot be continued.
 
@@ -18,3 +18,5 @@ Acceptance criteria:
 - Tests cover `auto_reopen` on and off (env passed to `run`) and the declined case (not-run result, no proposal made).
 - An already active session never calls reopen.
 - `python3 build.py --check` and the test suite pass.
+
+External prerequisite id: `F183` in the run-block repository (`run --reopen SESSION --json-out PATH`). The reopen question needs a real TTY, so `RunCli.reopen` must run like `RunCli.execute` (inherited TTY, result read from the `--json-out` file, not captured stdout) and the broker selects the `1:run` window around it, honoring a hold.
