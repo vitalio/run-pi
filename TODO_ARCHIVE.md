@@ -1,3 +1,19 @@
+### ✅ [DONE] F19: Attach to the session terminal when the bundle is piped on stdin
+
+> - **Note:** 2026-12-25, Reviewed: attach uses /dev/tty, missing terminal fails before session start; tests pass, build current
+
+Problem: when the launcher is started with the bundle piped on stdin, it reads stdin to the end and later runs the final terminal-multiplexer attach command with the inherited stdin. That stdin is the exhausted pipe, not a terminal, so the attach fails right after the session card with `open terminal failed: not a terminal` and the agent window never appears. The session was already started, so a stale session is left behind.
+
+Reproduce: `printf 'bundle\n' | run-pi` in a real terminal (any bundle), confirm the START SESSION card, observe the failure.
+
+Expected: the attach command gets the controlling terminal (for example by opening `/dev/tty` for stdin of the attach process, or by passing the original terminal descriptor), regardless of how the bundle arrived. The exit code of the attach is still returned unchanged. When no controlling terminal exists, fail with a clear one-line error before starting the session instead of after it.
+
+Acceptance criteria:
+- A unit test shows the attach subprocess is started with a terminal stdin when the bundle came from a pipe, and that the missing-terminal case fails early with a clear error and starts no session.
+- Existing tests keep passing; README notes that a controlling terminal is required.
+
+---
+
 ### ✅ [DONE] F15: Publish with a history free of internal references
 
 > - **Depends on:** `F14`, `F12`, `F13`, `F5`, `F10`
@@ -327,24 +343,6 @@ Acceptance criteria:
 
 ---
 
-### ✅ [DONE] F2: run adapter, request protocol, and broker core
-
-> - **Depends on:** `F1`
-> - **Note:** 2026-12-24, review passed: 62 tests OK, build up to date, ADR flow, socket security and hold lifecycle verified
-
-Affected: `src/runcli.py`, `src/protocol.py`, `src/broker.py`, `tests/` (fake `run` binary).
-- `runcli` is the only place that invokes `run`: propose, `--json-out` interactive execution with `--expect-sha256`, reject, done, show, clean; passes `RUN_BLOCK_AUTO_CONFIRM_*`, `RUN_BLOCK_LARGE_OUTPUT_BYTES`, and `RUN_BLOCK_HANDOFF=tool`; strips `RUN_BLOCK_HEADLESS`, `RUN_BLOCK_PARENT_*`, `RUN_BLOCK_LABEL`.
-- Socket `0600` in `0700` dir, `SO_PEERCRED` UID and `hmac.compare_digest` token checks, strict `ALLOWED_KEYS`, single-session binding, cross-session `fix_target` rejection, size limits, `tool_result_max_bytes` cap, short error messages without stack traces.
-- Step flow per ADR: propose, switch window, interactive run, read result, switch back; `run --reject` when no result file appears.
-Acceptance criteria:
-- Tests with a fake `run` cover accept, human reject, abort, missing result file, forbidden fields, bad token, wrong peer UID, and capped output.
-
-- Also pass `RUN_BLOCK_AUTO_CONFIRM_REOPEN` from the `auto_reopen` setting (requires the run-block task for `auto_confirm_reopen`); test that the reopen question is skipped only when enabled.
-
-- Request protocol per ADR: add `reasoning` to `ALLOWED_KEYS` for `run` (strip control and ANSI sequences, size cap) and pass it to `run --propose --reasoning-file`; return `output` and `prompt` (from the `run` result fields) instead of the merged `tool_result`; export `RUN_BLOCK_AUTO_CONFIRM_HOLD_FILE` pointing into a host-only dir that is never mounted into the container, and remove the hold file after the `run` call exits. The socket protocol has no settings action.
-- Tests: reasoning sanitizing and cap, prompt returned separately from output, hold file lifecycle.
-
----
-
+- ✅ [DONE] F2: run adapter, request protocol, and broker core — *2026-12-24, review passed: 62 tests OK, build up to date, ADR flow, socket security and hold lifecycle verified* · depends: `F1`
 - ✅ [DONE] F1: Project skeleton, build.py single-file build, config loader, CLI parsing — *2026-12-24, Review passed: 30 tests, build --check OK, config/CLI match ADR 0001*
 - ✅ [DONE] D1: Design run-pi architecture, D9 --json bridge contract, and extension forwarding — *2026-12-24, ADR 0001 recorded; implementation tasks added*
