@@ -18,7 +18,8 @@ Options:
 
 Environment:
   RUN_PI_UPDATE_URL   Download the executable from this URL instead of using
-                      the run-pi file next to this script.
+                      the run-pi file next to this script (when run from a
+                      pipe, the latest run-pi from the main branch).
 USAGE
 }
 
@@ -63,15 +64,17 @@ if [ "$uninstall" -eq 1 ]; then
     exec "$target" --uninstall
 fi
 
+default_url=https://raw.githubusercontent.com/vitalio/run-pi/main/run-pi
 tmp=$(mktemp "${TMPDIR:-/tmp}/run-pi-install.XXXXXX")
 trap 'rm -f "$tmp"' EXIT HUP INT TERM
 if [ -n "${RUN_PI_UPDATE_URL:-}" ]; then
     command -v curl >/dev/null 2>&1 || die "curl is required for RUN_PI_UPDATE_URL"
     curl -fsSL "$RUN_PI_UPDATE_URL" -o "$tmp" || die "download failed: $RUN_PI_UPDATE_URL"
+elif [ -f "$0" ] && [ -f "$(dirname "$0")/run-pi" ]; then
+    cp "$(dirname "$0")/run-pi" "$tmp"
 else
-    src=$(dirname "$0")/run-pi
-    [ -f "$src" ] || die "no built run-pi next to install.sh (run python3 build.py)"
-    cp "$src" "$tmp"
+    command -v curl >/dev/null 2>&1 || die "curl is required to download run-pi"
+    curl -fsSL "$default_url" -o "$tmp" || die "download failed: $default_url"
 fi
 has_marker "$tmp" || die "source is not a run-pi executable (marker missing)"
 python3 -c 'import ast, sys; ast.parse(open(sys.argv[1], encoding="utf-8").read())' "$tmp" ||

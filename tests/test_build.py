@@ -30,6 +30,10 @@ class BuildTest(unittest.TestCase):
         self.assertNotIn("from config import", self.text)
         self.assertNotIn(build.LOCAL_MARK, self.text)
 
+    def test_install_script_default_url_matches_repo(self):
+        url = "https://raw.githubusercontent.com/%s/main/run-pi" % build.read("REPO").strip()
+        self.assertEqual(build.read("install.sh").count("default_url=%s\n" % url), 1)
+
     def test_bad_arguments_exit_2(self):
         with contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(build.main(["--bogus"]), 2)

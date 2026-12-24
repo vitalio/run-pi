@@ -11,16 +11,32 @@ settings change only from the host.
 
 ## Quick Installation
 
+Install on Linux or macOS:
+
 ```sh
-sh install.sh            # installs ~/.local/bin/run-pi
-sh install.sh --dir /usr/local/bin --name run-pi
-sh install.sh --uninstall [--purge]
+curl -fsSL https://raw.githubusercontent.com/vitalio/run-pi/main/install.sh | sh
 ```
 
-`install.sh` copies the built `run-pi` next to it (or downloads
-`RUN_PI_UPDATE_URL`), checks the `# run-pi-repo:` marker and Python syntax, and
-warns when the name already exists elsewhere in `PATH`. Build from a checkout
-with `python3 build.py`. Requires `python3` (standard library only) and `tmux`.
+Check for updates, self-update in place, or uninstall:
+
+```sh
+run-pi --update --check
+run-pi --update
+run-pi --uninstall [--purge]
+```
+
+From a checkout, build and install the local copy:
+
+```sh
+python3 build.py
+sh install.sh [--dir DIR] [--name CMD] [--yes]
+```
+
+`install.sh` uses the `run-pi` file next to it when run from a checkout,
+otherwise downloads it (`RUN_PI_UPDATE_URL` overrides the URL). It checks the
+`# run-pi-repo:` marker and Python syntax, and warns when the name already
+exists elsewhere in `PATH`. Requires `python3` (standard library only), `curl`
+for downloads, and `tmux`.
 
 ## Quick Start
 
