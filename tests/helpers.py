@@ -1,0 +1,116 @@
+import contextlib
+import io
+import os
+import sys
+import tempfile
+import unittest
+import unittest.util
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+for path in (ROOT, os.path.join(ROOT, "src")):
+    if path not in sys.path:
+        sys.path.insert(0, path)
+
+unittest.case.safe_repr = lambda obj, short=True: unittest.util.safe_repr(obj, short=short)
+
+import cli  # noqa: E402
+
+
+def run_cli(argv, env=None, stdin=None):
+    """Run cli.main in-process; return (code, stdout, stderr)."""
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        code = cli.main(argv, env or {}, io.StringIO("") if stdin is None else stdin)
+    return code, out.getvalue(), err.getvalue()
+
+
+class TmpDirCase(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = tmp.name
+
+    def write_config(self, text, name="config"):
+        path = os.path.join(self.tmp, name)
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        return path
+
+
+FAKE_RUN = '''#!%(py)s
+import json, os, sys
+a = sys.argv[1:]
+mode = os.environ.get("FAKE_RUN_MODE", "accept")
+hold = os.environ.get("RUN_BLOCK_AUTO_CONFIRM_HOLD_FILE")
+entry = {"args": a, "hold_exists": bool(hold and os.path.exists(hold)),
+         "env": {k: v for k, v in os.environ.items() if k.startswith("RUN_BLOCK_")}}
+if "--reasoning-file" in a:
+    with open(a[a.index("--reasoning-file") + 1]) as f:
+        entry["reasoning"] = f.read()
+if "--propose" in a or "--start" in a:
+    entry["stdin"] = sys.stdin.read()
+with open(os.environ["FAKE_RUN_LOG"], "a") as f:
+    f.write(json.dumps(entry) + "\\n")
+def out(doc):
+    print(json.dumps(dict(doc, schema=1)))
+if "--propose" in a:
+    fix = "--fix-target" in a
+    default = a[a.index("--session") + 1] + ("/3_1" if fix else "/3")
+    out({"ok": True, "step": os.environ.get("FAKE_RUN_PROPOSE_STEP", default),
+         "proposed_sha256": "abc123", "plan": "", "findings": []})
+elif "--reject" in a:
+    out({"ok": True, "tool_result": "[%%s] NOT RUN: rejected" %% a[a.index("--reject") + 1]})
+elif "--done" in a:
+    out({"ok": True})
+elif "--start" in a:
+    path = a[a.index("--json-out") + 1]
+    if os.environ.get("FAKE_RUN_START_CANCEL"):
+        with open(path, "w") as f:
+            json.dump({"ok": False, "error": {"code": "cancelled", "message": "cancelled"},
+                       "session": "C1"}, f)
+        sys.exit(130)
+    if os.environ.get("FAKE_RUN_START_FAIL"):
+        doc = {"ok": False, "error": {"message": "start refused"}}
+    else:
+        doc = {"ok": True, "session": os.environ.get("FAKE_RUN_START_SESSION", "NEW1")}
+    if not os.environ.get("FAKE_RUN_START_ABORT"):
+        with open(path, "w") as f:
+            json.dump(doc, f)
+elif "--show" in a:
+    if "--transport" in a and "--system" not in a:
+        print("run: --transport requires --system", file=sys.stderr)
+        sys.exit(2)
+    if os.environ.get("FAKE_RUN_MISSING") == a[a.index("--show") + 1]:
+        print("run: no such session", file=sys.stderr)
+        sys.exit(1)
+    print(os.environ.get("FAKE_RUN_SHOW_TEXT", "text"))
+elif "--json-out" in a:
+    path = a[a.index("--json-out") + 1]
+    if mode == "missing":
+        sys.exit(1)
+    if mode == "holdkey":
+        open(hold, "a").close()
+    doc = {"ok": True, "outcome": "ok", "output": "hello", "prompt": None}
+    if "FAKE_RUN_DOC_STEP" in os.environ:
+        doc["step"] = os.environ["FAKE_RUN_DOC_STEP"]
+        doc["output"] = "result of " + doc["step"]
+    if mode == "prompt":
+        doc["prompt"] = "please continue"
+    elif mode == "reject":
+        doc.update(outcome="not-run", output="[S/3] NOT RUN: rejected by user")
+    elif mode == "abort":
+        doc.update(outcome="aborted", output="[S/3] NOT RUN: aborted")
+    elif mode == "big":
+        doc["output"] = "x" * 5000
+    with open(path, "w") as f:
+        json.dump(doc, f)
+'''
+
+
+def make_fake_run(directory):
+    """Write an executable fake `run`; return its path."""
+    path = os.path.join(directory, "run")
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(FAKE_RUN % {"py": sys.executable})
+    os.chmod(path, 0o755)
+    return path

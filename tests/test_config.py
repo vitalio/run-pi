@@ -1,0 +1,161 @@
+import os
+import unittest
+
+from helpers import TmpDirCase
+import config
+from config import ConfigError
+
+
+class LoadSettingsTest(TmpDirCase):
+    def settings(self, text=None, flags=None, env=None):
+        env = dict(env or {})
+        if text is not None:
+            env["RUN_PI_CONFIG"] = self.write_config(text)
+        else:
+            env.setdefault("RUN_PI_CONFIG", os.path.join(self.tmp, "none"))
+        return config.load_settings(env, flags or {})
+
+    def test_defaults_without_default_config_file(self):
+        home = os.path.join(self.tmp, "home")
+        os.makedirs(home)
+        old = os.environ.get("HOME")
+        os.environ["HOME"] = home
+        self.addCleanup(lambda: os.environ.__setitem__("HOME", old) if old
+                        else os.environ.pop("HOME", None))
+        s = config.load_settings({}, {})
+        for key, (default, _) in config.SCHEMA.items():
+            self.assertEqual(s[key], default)
+        self.assertTrue(s["config_path"].endswith("/.config/run-pi/config"))
+        self.assertTrue(s["state_dir"].endswith("/.local/state/run-pi"))
+
+    def test_precedence_flag_over_config_over_default(self):
+        text = "[default]\nmodel = cfg\nthinking = low\nauto_start = clean\n"
+        s = self.settings(text, {"model": "flag", "auto_end_bytes": "5"})
+        self.assertEqual(s["model"], "flag")
+        self.assertEqual(s["thinking"], "low")
+        self.assertEqual(s["auto_start"], "clean")
+        self.assertEqual(s["auto_end_bytes"], 5)
+        self.assertEqual(s["auto_reopen"], "off")
+
+    def test_flag_list_replaces_config_list(self):
+        s = self.settings("[default]\nextensions = /a.js, /b.js\n",
+                          {"extensions": "/c.js"})
+        self.assertEqual(s["extensions"], ["/c.js"])
+
+    def test_all_keys_parse(self):
+        s = self.settings(
+            "[default]\nmodel = m ; note\nthinking = high\n"
+            "extensions = /a.js,\n  /b.js\nauto_start = clean\n"
+            "auto_allow = git-history, net\nauto_end_bytes = 20000\n"
+            "auto_reopen = on\nlarge_output_bytes = 9\ntool_result_max_bytes = 8\n"
+            "prefix = C-a\nhold_key = C-h\nmenu_key = none\nhelp_chord = F5\n")
+        self.assertEqual(s["model"], "m")
+        self.assertEqual(s["extensions"], ["/a.js", "/b.js"])
+        self.assertEqual(s["auto_allow"], ["git-history", "net"])
+        self.assertEqual(s["auto_end_bytes"], 20000)
+        self.assertEqual(s["auto_reopen"], "on")
+        self.assertEqual((s["large_output_bytes"], s["tool_result_max_bytes"]), (9, 8))
+        self.assertEqual((s["hold_key"], s["menu_key"]), ("C-h", None))
+        self.assertEqual((s["prefix"], s["help_chord"], s["hold_chord"]), ("C-a", "F5", None))
+
+    def test_mouse_values(self):
+        self.assertEqual(self.settings("")["mouse"], "on")
+        self.assertEqual(self.settings("[default]\nmouse = off\n")["mouse"], "off")
+        with self.assertRaises(config.ConfigError):
+            self.settings("[default]\nmouse = maybe\n")
+
+    def test_default_keys(self):
+        s = self.settings("")
+        self.assertEqual([s[k] for k in config.KEY_NAMES],
+                         ["C-b", "p", "h", "m", None, None, None])
+
+    def test_env_paths(self):
+        s = self.settings("", env={"RUN_PI_STATE_DIR": "/st"})
+        self.assertEqual(s["state_dir"], "/st")
+
+    def test_invalid_values(self):
+        cases = {
+            "model": ["", "a\x01b"],
+            "thinking": ["max", ""],
+            "extensions": ["/a\x01"],
+            "auto_start": ["on", "Clean"],
+            "auto_allow": ["Git", "a b", "-x"],
+            "auto_end_bytes": ["-1", "x", "1.5", "", "\u0663"],
+            "auto_reopen": ["yes"],
+            "large_output_bytes": ["0", "abc"],
+            "tool_result_max_bytes": ["0"],
+            "hold_key": ["F 9", "-x", ""],
+            "menu_key": ["a;b"],
+            "prefix": ["C b"],
+            "help_chord": ["a;b"],
+        }
+        for key, raws in cases.items():
+            for raw in raws:
+                with self.subTest(key=key, raw=raw):
+                    with self.assertRaises(ConfigError) as cm:
+                        config.load_settings({}, {key: raw})
+                    self.assertIn(key, str(cm.exception))
+
+    def test_invalid_value_in_file_names_path_and_key(self):
+        with self.assertRaises(ConfigError) as cm:
+            self.settings("[default]\nauto_start = maybe\n")
+        self.assertIn("auto_start", str(cm.exception))
+        self.assertIn(self.tmp, str(cm.exception))
+
+    def test_unknown_key(self):
+        with self.assertRaises(ConfigError) as cm:
+            self.settings("[default]\nmodle = x\n")
+        self.assertIn("unknown key 'modle'", str(cm.exception))
+        with self.assertRaises(ConfigError):
+            self.settings("[default]\nModel = x\n")
+
+    def test_unknown_or_extra_sections(self):
+        for text in ("[work]\nmodel = x\n", "[default]\n[plan]\n", "[DEFAULT]\nmodel = x\n"):
+            with self.subTest(text=text):
+                with self.assertRaises(ConfigError) as cm:
+                    self.settings(text)
+                self.assertIn("unknown section", str(cm.exception))
+
+    def test_malformed_files(self):
+        for text in ("model = x\n", "[default]\nmodel = a\nmodel = b\n",
+                     "[default]\nnonsense\n", "[default\n"):
+            with self.subTest(text=text):
+                with self.assertRaises(ConfigError):
+                    self.settings(text)
+
+    def test_percent_is_literal(self):
+        self.assertEqual(self.settings("[default]\nmodel = a%b\n")["model"], "a%b")
+
+    def test_explicit_config_missing_is_error(self):
+        with self.assertRaises(ConfigError) as cm:
+            self.settings()
+        self.assertIn("cannot read", str(cm.exception))
+
+    def test_non_utf8_file(self):
+        path = os.path.join(self.tmp, "bin")
+        with open(path, "wb") as handle:
+            handle.write(b"[default]\nmodel = \xff\n")
+        with self.assertRaises(ConfigError) as cm:
+            config.load_settings({"RUN_PI_CONFIG": path}, {})
+        self.assertIn("UTF-8", str(cm.exception))
+
+    def test_duplicate_keys_rejected(self):
+        for text in ("hold_key = x\nmenu_key = x\n", "hold_key = h\n",
+                     "hold_chord = F5\nmenu_chord = F5\n"):
+            with self.subTest(text=text):
+                with self.assertRaises(ConfigError) as cm:
+                    self.settings("[default]\n" + text)
+                self.assertIn("must differ", str(cm.exception))
+
+    def test_disabled_duplicates_allowed(self):
+        s = self.settings("[default]\nhold_key = none\nhelp_key = none\nmenu_key = none\n")
+        self.assertEqual((s["hold_key"], s["help_key"], s["menu_key"]), (None,) * 3)
+
+    def test_defaults_are_not_shared(self):
+        a = config.defaults()
+        a["extensions"].append("x")
+        self.assertEqual(config.defaults()["extensions"], [])
+
+
+if __name__ == "__main__":
+    unittest.main()

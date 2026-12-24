@@ -1,0 +1,135 @@
+# run-pi
+
+Bridge a `run-block` session to `pi` over a local Unix socket and two `tmux`
+windows.
+
+`run-pi` launches `pi` in a private `tmux` session: window `0:agent` runs the
+agent, window `1:run` runs a broker that executes tool calls through `run`
+with interactive approval. It knows only `pi`, `run`, an optional
+`-- <wrapper>` command, and the `RUN_PI_*` environment contract. Approval
+settings change only from the host.
+
+## Quick Installation
+
+```sh
+sh install.sh            # installs ~/.local/bin/run-pi
+sh install.sh --dir /usr/local/bin --name run-pi
+sh install.sh --uninstall [--purge]
+```
+
+`install.sh` copies the built `run-pi` next to it (or downloads
+`RUN_PI_UPDATE_URL`), checks the `# run-pi-repo:` marker and Python syntax, and
+warns when the name already exists elsewhere in `PATH`. Build from a checkout
+with `python3 build.py`. Requires `python3` (standard library only) and `tmux`.
+
+## Quick Start
+
+Start a new session from a bundle:
+
+```sh
+context ... | run-pi
+```
+
+Bind an existing session and choose a model:
+
+```sh
+run-pi -s SESSION -m MODEL -t high
+```
+
+Hold the next step from another terminal, and keep up to date:
+
+```sh
+run-pi ctl -s SESSION hold
+run-pi --update --check
+```
+
+## Commands
+
+| Command | Description |
+| --- | --- |
+| `ctl -s S hold` | Hold the next step (host only; also the hold key). |
+| `ctl -s S sticky [on\|off]` | Hold every step on/off; no argument toggles. |
+| `ctl -s S help` | Print the key help (menu Help entry; takes --hold-key/--menu-key). |
+| `--update [--check\|--force]` | Replace this executable with the latest release. --check only reports (exit 10 when an update exists); --force reinstalls. |
+| `--uninstall [--purge]` | Remove this executable; --purge also deletes the state directory and the config file. |
+
+## Options
+
+| Option | Description |
+| --- | --- |
+| `-s, --session SESSION` | Bind an existing run-block session (active, completed, or archived). Without it, a bundle on stdin starts a new session. |
+| `-m, --model MODEL` | Model name (config: model). |
+| `-t, --thinking LEVEL` | Thinking level: off, minimal, low, medium, high, xhigh (config: thinking). |
+| `-e, --extension PATH` | Extra pi extension; repeatable. Replaces config 'extensions'. |
+| `--auto-start off\|clean` | Skip Enter on START STEP without findings (config: auto_start; default off). |
+| `--auto-allow CATS` | Comma-separated finding categories confirmed automatically (config: auto_allow). |
+| `--auto-end-bytes N` | Auto-confirm END STEP up to N bytes (config: auto_end_bytes; default 0). |
+| `-n, --dry-run` | Print the env contract, runner, and tmux commands; change nothing. |
+| `--check` | With --update: report only; exit 10 when a newer version exists. |
+| `--force` | With --update: reinstall even when the version is current. |
+| `--purge` | With --uninstall: also delete state and config. |
+| `-V, --version` | Print the version and exit. |
+| `-h, --help` | Print this help and exit. |
+
+Precedence: flag > `[default]` section of the config file > built-in default.
+With `-- CMD...`, `run-pi` exports the `RUN_PI_*` contract and runs `CMD`
+instead of `pi`. `--update` verifies the repository marker and Python syntax of
+the download and replaces the executable atomically; `--uninstall` verifies the
+marker before removing it and keeps state and config unless `--purge` is given.
+
+## Environment
+
+| Variable | Description |
+| --- | --- |
+| `RUN_PI_CONFIG` | Config file (default ~/.config/run-pi/config); must exist when set. |
+| `RUN_PI_UPDATE_URL` | Override the download URL used by --update. |
+| `RUN_PI_STATE_DIR` | State directory (default ~/.local/state/run-pi). |
+
+## Configuration
+
+The config file is INI with a single `[default]` section. Callers pick
+different settings by pointing `RUN_PI_CONFIG` at different files.
+
+```ini
+[default]
+model = MODEL
+thinking = medium
+auto_start = clean
+auto_allow = docs, tests
+```
+
+| Key | Default | Description |
+| --- | --- | --- |
+| `model` | `unset` | Model name. |
+| `thinking` | `unset` | off, minimal, low, medium, high, xhigh. |
+| `extensions` | `none` | Extra pi extensions, comma or newline separated. |
+| `auto_start` | `off` | `off` or `clean`: skip Enter on START STEP without findings. |
+| `auto_allow` | `none` | Finding categories confirmed automatically. |
+| `auto_end_bytes` | `0` | Auto-confirm END STEP up to N bytes. |
+| `auto_reopen` | `off` | `on` confirms reopening automatically. |
+| `large_output_bytes` | `100000` | Output size treated as large by the step runner. |
+| `tool_result_max_bytes` | `524288` | Cap on a tool result returned to pi. |
+| `mouse` | `on` | tmux mouse support (`on`/`off`). |
+| `prefix` | `C-b` | tmux prefix key. |
+| `hold_key` | `p` | Key after the prefix: hold the next step. |
+| `help_key` | `h` | Key after the prefix: help popup. |
+| `menu_key` | `m` | Key after the prefix: menu. |
+| `hold_chord` | `none` | Prefix-less binding for hold. |
+| `help_chord` | `none` | Prefix-less binding for help. |
+| `menu_chord` | `none` | Prefix-less binding for the menu. |
+
+Keys inside the tmux session are pressed after the prefix. `none` disables a
+key. The status line shows the prefix, the keys, and the effective start/end
+settings; HOLD appears while a hold is set. With the mouse on, terminal text
+selection needs Shift+drag. Shift+Enter inserts a new line; use Ctrl+J if the
+terminal cannot report modifiers.
+
+## Exit codes
+
+| Code | Meaning |
+| --- | --- |
+| 0 | Success |
+| 1 | Runtime error |
+| 2 | Usage or configuration error |
+| 10 | `--update --check`: an update is available |
+| 130 | Session start cancelled |

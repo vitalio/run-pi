@@ -1,0 +1,196 @@
+import json
+import os
+import shutil
+import socket
+import subprocess
+import tempfile
+import threading
+import unittest
+
+from helpers import ROOT
+
+HARNESS = os.path.join(ROOT, "tests", "ext_harness.js")
+SOURCE = os.path.join(ROOT, "src", "ext", "run_tool.js")
+
+
+def assistant(*blocks):
+    return {"type": "message", "message": {"role": "assistant", "content": list(blocks)}}
+
+
+def call(call_id):
+    return {"type": "toolCall", "id": call_id, "name": "run", "arguments": {}}
+
+
+def text(value):
+    return {"type": "text", "text": value}
+
+
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
+class ExtensionTest(unittest.TestCase):
+    TOKEN = "tok-123"
+
+    @classmethod
+    def setUpClass(cls):
+        tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(tmp.cleanup)
+        sock_path = os.path.join(tmp.name, "s.sock")
+        with open(os.path.join(tmp.name, "bridge.json"), "w") as handle:
+            json.dump({"socket": sock_path, "session": "S1", "token": cls.TOKEN}, handle)
+        replies = [
+            {"ok": True, "output": "hello", "prompt": "please continue", "step": "S1/1",
+             "outcome": "ok"},
+            {"ok": True, "output": "plain", "prompt": None, "step": "S1/2", "outcome": "ok"},
+            {"ok": False, "error": "unauthorized"},
+            {"ok": True},
+        ]
+        server = socket.socket(socket.AF_UNIX)
+        server.bind(sock_path)
+        server.listen(4)
+        server.settimeout(10)
+        cls.requests = []
+
+        def serve():
+            for reply in replies:
+                try:
+                    conn, _ = server.accept()
+                except OSError:
+                    return
+                with conn:
+                    data = b""
+                    while b"\n" not in data:
+                        data += conn.recv(65536)
+                    cls.requests.append(json.loads(data))
+                    conn.sendall(json.dumps(reply).encode() + b"\n")
+
+        thread = threading.Thread(target=serve, daemon=True)
+        thread.start()
+        cls.addClassCleanup(server.close)
+        branch = [
+            {"type": "message", "message": {"role": "user", "content": "go"}},
+            assistant({"type": "thinking", "thinking": "SECRET"}, text("Plan A"),
+                      text("then B"), call("c1"), text("after"), call("c2")),
+        ]
+        steps = [
+            {"kind": "run", "id": "c1", "params": {"script": "echo 1"}, "branch": branch},
+            {"kind": "run", "id": "c2", "params": {"script": "echo 2", "fix_target": "S1/1"},
+             "branch": branch},
+            {"kind": "run", "id": "c9", "params": {"script": "echo 3"}, "branch": []},
+            {"kind": "end", "messages": [assistant(text("working"), call("x"))["message"]]},
+            {"kind": "end", "messages": [assistant(text("[S2] DONE"))["message"]]},
+            {"kind": "end", "messages": [assistant(text("All good.\n[S1] DONE: shipped"))["message"]]},
+        ]
+        env = dict(os.environ, RUN_PI_BRIDGE=os.path.join(tmp.name, "bridge.json"))
+        proc = subprocess.run(["node", HARNESS, json.dumps(steps)], env=env,
+                              capture_output=True, text=True, timeout=60)
+        thread.join(15)
+        assert proc.returncode == 0, proc.stderr
+        cls.out = json.loads(proc.stdout)
+
+    def test_tool_registration(self):
+        self.assertEqual(self.out[0]["tool"], {"name": "run", "required": ["script"]})
+
+    def test_reasoning_is_text_before_matching_call(self):
+        first = self.requests[0]
+        self.assertEqual(first["reasoning"], "Plan A\n\nthen B")
+        self.assertNotIn("SECRET", json.dumps(self.requests))
+        self.assertEqual(self.requests[1]["reasoning"], "Plan A\n\nthen B\n\nafter")
+        self.assertEqual(first["token"], self.TOKEN)
+        self.assertNotIn("fix_target", first)
+        self.assertEqual(self.requests[1]["fix_target"], "S1/1")
+
+    def test_prompt_is_steered_and_not_in_result(self):
+        step = self.out[1]
+        self.assertEqual(step["result"]["content"][0]["text"], "hello")
+        self.assertNotIn("isError", step["result"])
+        self.assertEqual(step["sent"],
+                         [{"text": "please continue", "opts": {"deliverAs": "steer"}}])
+
+    def test_no_prompt_sends_nothing(self):
+        self.assertEqual(self.out[2]["sent"], [])
+        self.assertEqual(self.out[2]["result"]["content"][0]["text"], "plain")
+
+    def test_broker_error_is_short_is_error(self):
+        result = self.out[3]["result"]
+        self.assertTrue(result["isError"])
+        self.assertEqual(result["content"][0]["text"], "run-pi: unauthorized")
+        self.assertEqual(self.requests[2]["reasoning"], "")
+
+    def test_done_forwarding(self):
+        done = [r for r in self.requests if r["action"] == "done"]
+        self.assertEqual(len(done), 1)
+        self.assertEqual(done[0]["note"], "shipped")
+        self.assertEqual(done[0]["report"], "All good.\n[S1] DONE: shipped")
+        self.assertEqual(len(self.requests), 4)
+
+    def test_socket_has_no_timeout(self):
+        with open(SOURCE, encoding="utf-8") as handle:
+            self.assertEqual(handle.read().count("sock.setTimeout(0)"), 1)
+
+
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
+class SocketResolutionTest(unittest.TestCase):
+    def run_step(self, socket_value, extra_env=None, rel_server="rw/s.sock"):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        for sub in ("ro", "rw"):
+            os.mkdir(os.path.join(tmp.name, sub))
+        sock_path = os.path.join(tmp.name, rel_server)
+        with open(os.path.join(tmp.name, "ro", "bridge.json"), "w") as handle:
+            json.dump({"socket": socket_value(tmp.name), "session": "S1", "token": "t"},
+                      handle)
+        server = socket.socket(socket.AF_UNIX)
+        self.addCleanup(server.close)
+        server.bind(sock_path)
+        server.listen(1)
+        server.settimeout(10)
+        seen = []
+
+        def serve():
+            try:
+                conn, _ = server.accept()
+            except OSError:
+                return
+            with conn:
+                data = b""
+                while b"\n" not in data:
+                    data += conn.recv(65536)
+                seen.append(json.loads(data))
+                conn.sendall(b'{"ok": true, "output": "hi"}\n')
+
+        thread = threading.Thread(target=serve, daemon=True)
+        thread.start()
+        env = {k: v for k, v in os.environ.items() if not k.startswith("RUN_PI_")}
+        env["RUN_PI_BRIDGE"] = os.path.join(tmp.name, "ro", "bridge.json")
+        env.update(extra_env(tmp.name) if extra_env else {})
+        steps = [{"kind": "run", "id": "c", "params": {"script": "x"}, "branch": []}]
+        proc = subprocess.run(["node", HARNESS, json.dumps(steps)], env=env,
+                              capture_output=True, text=True, timeout=60)
+        thread.join(15)
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+        return json.loads(proc.stdout)[1]["result"], seen
+
+    def test_relative_socket_resolves_against_bridge_dir(self):
+        result, seen = self.run_step(lambda d: "../rw/s.sock")
+        self.assertEqual(result["content"][0]["text"], "hi")
+        self.assertEqual(len(seen), 1)
+
+    def test_env_socket_wins_over_relative(self):
+        result, seen = self.run_step(
+            lambda d: "../rw/missing.sock",
+            lambda d: {"RUN_PI_SOCKET": os.path.join(d, "rw", "s.sock")})
+        self.assertEqual(result["content"][0]["text"], "hi")
+        self.assertEqual(len(seen), 1)
+
+    def test_absolute_socket_still_works(self):
+        result, seen = self.run_step(lambda d: os.path.join(d, "rw", "s.sock"))
+        self.assertEqual(result["content"][0]["text"], "hi")
+        self.assertEqual(len(seen), 1)
+
+    def test_unreachable_relative_socket_is_error(self):
+        result, seen = self.run_step(lambda d: "../elsewhere/s.sock")
+        self.assertTrue(result["isError"])
+        self.assertEqual(seen, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

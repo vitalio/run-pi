@@ -1,0 +1,231 @@
+"""Unix-socket broker: authenticates requests and drives the step flow."""
+import hmac
+import json
+import os
+import shutil
+import socket
+import struct
+import tempfile
+import threading
+
+from protocol import MAX_REQUEST_BYTES, ProtocolError  # build: local
+from protocol import cap_text, parse_request  # build: local
+from runcli import RunError, done_path, sticky_path  # build: local
+from tmuxctl import WINDOW_PI, WINDOW_RUN  # build: local
+
+READ_TIMEOUT = 10.0
+NOT_RUN_NOTE = "run exited without a result"
+
+
+def _peer_uid(conn):
+    raw = conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"))
+    return struct.unpack("3i", raw)[1]
+
+
+def _read_line(conn):
+    """Return the request line, or None when it exceeds MAX_REQUEST_BYTES.
+
+    An oversized line is drained up to its newline (or EOF) so the reply
+    does not reset the client's connection mid-upload.
+    """
+    buf = b""
+    size = 0
+    oversized = False
+    while True:
+        chunk = conn.recv(65536)
+        if not chunk:
+            break
+        end = chunk.find(b"\n")
+        part = chunk if end < 0 else chunk[:end]
+        size += len(part)
+        if size > MAX_REQUEST_BYTES:
+            oversized = True
+            buf = b""
+        elif not oversized:
+            buf += part
+        if end >= 0:
+            break
+    return None if oversized else buf
+
+
+class Broker:
+    def __init__(self, session, token, sock_path, runcli, settings, work_dir,
+                 select_window=None, allowed_uid=None):
+        self.session = session
+        self.token = token
+        self.sock_path = sock_path
+        self.cli = runcli
+        self.settings = settings
+        self.work_dir = work_dir
+        self.select_window = select_window or (lambda name: None)
+        self.allowed_uid = os.getuid() if allowed_uid is None else allowed_uid
+        self._sock = None
+        self._stop = threading.Event()
+
+    # -- socket lifecycle -------------------------------------------------
+    def bind(self):
+        parent = os.path.dirname(self.sock_path)
+        if os.stat(parent).st_mode & 0o077:
+            raise RunError("socket directory must be mode 0700")
+        if os.path.exists(self.sock_path):
+            os.unlink(self.sock_path)
+        old = os.umask(0o177)
+        try:
+            self._sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            self._sock.bind(self.sock_path)
+        finally:
+            os.umask(old)
+        os.chmod(self.sock_path, 0o600)
+        self._sock.listen(4)
+        self._sock.settimeout(0.2)
+
+    def serve_forever(self):
+        while not self._stop.is_set():
+            try:
+                conn, _ = self._sock.accept()
+            except socket.timeout:
+                continue
+            except OSError:
+                break
+            with conn:
+                self._handle(conn)
+
+    def shutdown(self):
+        self._stop.set()
+
+    def close(self):
+        self._stop.set()
+        if self._sock:
+            self._sock.close()
+        if os.path.exists(self.sock_path):
+            os.unlink(self.sock_path)
+
+    # -- request handling -------------------------------------------------
+    def _reply(self, conn, doc):
+        try:
+            conn.settimeout(None)
+            conn.sendall(json.dumps(doc).encode("utf-8") + b"\n")
+        except OSError:
+            pass
+
+    def _fail(self, conn, message):
+        self._reply(conn, {"ok": False, "error": message})
+
+    def _handle(self, conn):
+        try:
+            if _peer_uid(conn) != self.allowed_uid:
+                return self._fail(conn, "forbidden peer")
+            conn.settimeout(READ_TIMEOUT)
+            raw = _read_line(conn)
+        except OSError:
+            return
+        if raw is None:
+            return self._fail(conn, "request too large")
+        try:
+            doc = json.loads(raw.decode("utf-8"))
+        except ValueError:
+            doc = None
+        token = doc.get("token") if isinstance(doc, dict) else None
+        if not isinstance(token, str) or not hmac.compare_digest(
+                token.encode("utf-8"), self.token.encode("utf-8")):
+            return self._fail(conn, "unauthorized")
+        try:
+            request = parse_request(raw, self.session)
+            if request["action"] == "run":
+                result = self.run_step(request)
+            else:
+                result = self.finish(request)
+        except (ProtocolError, RunError) as exc:
+            return self._fail(conn, str(exc))
+        except Exception:
+            return self._fail(conn, "internal error")
+        self._reply(conn, result)
+
+    # -- actions ----------------------------------------------------------
+    def _cap(self, text):
+        return cap_text(text or "", self.settings["tool_result_max_bytes"])
+
+    def _hold_prepare(self):
+        sticky = sticky_path(os.path.dirname(self.cli.hold_file))
+        if os.path.exists(sticky):
+            open(self.cli.hold_file, "a").close()
+
+    def _hold_release(self):
+        sticky = sticky_path(os.path.dirname(self.cli.hold_file))
+        if not os.path.exists(sticky) and os.path.exists(self.cli.hold_file):
+            os.unlink(self.cli.hold_file)
+
+    def run_step(self, request):
+        tmp = tempfile.mkdtemp(prefix="step-", dir=self.work_dir)
+        try:
+            reasoning_file = None
+            if request["reasoning"]:
+                reasoning_file = os.path.join(tmp, "reasoning.txt")
+                with open(reasoning_file, "w", encoding="utf-8") as handle:
+                    handle.write(request["reasoning"])
+            proposal = self.cli.propose(self.session, request["script"],
+                                        request["fix_target"], reasoning_file)
+            self._clear_done()
+            step = str(proposal.get("step") or "")
+            sha = str(proposal.get("proposed_sha256") or "")
+            if not step or not sha:
+                raise RunError("run returned an incomplete proposal")
+            ref = step if "/" in step else "%s/%s" % (self.session, step)
+            result_path = os.path.join(tmp, "result.json")
+            doc = self._interactive(ref, sha, result_path, bool(request["fix_target"]))
+            if doc is None:
+                rejected = self._reject(ref)
+                return {"ok": True, "outcome": "not-run", "step": ref,
+                        "output": self._cap(rejected.get("tool_result")
+                                            or "[%s] NOT RUN: %s" % (ref, NOT_RUN_NOTE)),
+                        "prompt": None}
+            prompt = doc.get("prompt")
+            real = str(doc.get("step") or "") or ref
+            if "/" not in real:
+                real = "%s/%s" % (self.session, real)
+            return {"ok": True, "outcome": str(doc.get("outcome") or ""), "step": real,
+                    "output": self._cap(str(doc.get("output") or "")),
+                    "prompt": self._cap(prompt) if isinstance(prompt, str) and prompt else None}
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def _interactive(self, ref, sha, path, fix):
+        self._hold_prepare()
+        self.select_window(WINDOW_RUN)
+        try:
+            self.cli.execute(ref, sha, path, fix)
+        finally:
+            self.select_window(WINDOW_PI)
+            self._hold_release()
+        try:
+            with open(path, encoding="utf-8") as handle:
+                doc = json.load(handle)
+        except (OSError, ValueError):
+            return None
+        return doc if isinstance(doc, dict) else None
+
+    def _reject(self, ref):
+        try:
+            return self.cli.reject(ref, NOT_RUN_NOTE)
+        except RunError:
+            return {}
+
+    def _clear_done(self):
+        try:
+            os.unlink(done_path(self.work_dir))
+        except FileNotFoundError:
+            pass
+
+    def finish(self, request):
+        report_file = None
+        tmp = tempfile.mkdtemp(prefix="done-", dir=self.work_dir)
+        try:
+            if request["report"]:
+                report_file = os.path.join(tmp, "report.md")
+                with open(report_file, "w", encoding="utf-8") as handle:
+                    handle.write(request["report"])
+            self.cli.done(self.session, request["note"], report_file)
+            open(done_path(self.work_dir), "w").close()
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+        return {"ok": True}

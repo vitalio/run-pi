@@ -1,0 +1,305 @@
+"""Launcher: private dirs, env contract, extensions, tmux windows, pane broker."""
+import contextlib
+import fcntl
+import json
+import os
+import re
+import secrets
+import shlex
+import shutil
+import signal
+import subprocess
+import sys
+
+from broker import Broker  # build: local
+from runcli import RunCli, RunError, done_path, hold_path  # build: local
+from tmuxctl import Tmux, TmuxError, hint_line  # build: local
+
+EXT_SOURCE = None  # build: ext-source
+EXT_NAME = "run_tool.js"
+SESSION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
+MAX_SOCKET_PATH = 100
+CONTRACT_KEYS = (
+    "RUN_PI_SESSION", "RUN_PI_RO_DIR", "RUN_PI_RW_DIR", "RUN_PI_SOCKET",
+    "RUN_PI_SYSTEM_FILE", "RUN_PI_USER_FILE", "RUN_PI_EXT_FILE", "RUN_PI_EXTENSIONS",
+    "RUN_PI_MODEL", "RUN_PI_THINKING", "RUN_PI_SESSION_DIR", "RUN_PI_RESUME")
+
+
+class LauncherError(Exception):
+    """Launch failed; the message is short and safe to print."""
+
+
+def ext_source():
+    if EXT_SOURCE is not None:
+        return EXT_SOURCE
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ext", EXT_NAME)
+    with open(path, encoding="utf-8") as handle:
+        return handle.read()
+
+
+class Layout:
+    """Host paths for one session (computed only; nothing is created here)."""
+
+    def __init__(self, settings, session):
+        if not SESSION_RE.match(session):
+            raise LauncherError("invalid session name %r" % session[:40])
+        self.session = session
+        self.base = os.path.join(os.path.abspath(settings["state_dir"]), session)
+        self.ro = os.path.join(self.base, "ro")
+        self.rw = os.path.join(self.base, "rw")
+        self.hold = os.path.join(self.base, "hold")
+        self.work = os.path.join(self.base, "work")
+        self.history = os.path.join(self.base, "pi")
+        self.handoff = os.path.join(self.base, "serve.json")
+        self.socket = os.path.join(self.rw, "run-pi.sock")
+        self.system = os.path.join(self.ro, "system.md")
+        self.user = os.path.join(self.ro, "user.md")
+        self.bridge = os.path.join(self.ro, "bridge.json")
+        self.ext_file = os.path.join(self.ro, EXT_NAME)
+        self.ext_dir = os.path.join(self.ro, "ext")
+        if len(self.socket.encode("utf-8")) > MAX_SOCKET_PATH:
+            raise LauncherError("state directory path is too long for a socket; "
+                                "set a shorter RUN_PI_STATE_DIR")
+
+    def resume(self):
+        try:
+            return bool(os.listdir(self.history))
+        except OSError:
+            return False
+
+
+def extension_sources(settings):
+    """Return [(source, name-inside-RO/ext)] for configured extensions; validate them."""
+    out = []
+    for i, src in enumerate(settings["extensions"]):
+        src = os.path.abspath(os.path.expanduser(src))
+        if not os.path.isfile(src):
+            raise LauncherError("extension not found: %s" % src)
+        out.append((src, "%02d-%s" % (i + 1, os.path.basename(src))))
+    return out
+
+
+def env_contract(layout, settings, ext_names):
+    env = {
+        "RUN_PI_SESSION": layout.session,
+        "RUN_PI_RO_DIR": layout.ro,
+        "RUN_PI_RW_DIR": layout.rw,
+        "RUN_PI_SOCKET": layout.socket,
+        "RUN_PI_SYSTEM_FILE": layout.system,
+        "RUN_PI_USER_FILE": layout.user,
+        "RUN_PI_EXT_FILE": layout.ext_file,
+        "RUN_PI_EXTENSIONS": "\n".join(os.path.join(layout.ext_dir, n) for n in ext_names),
+        "RUN_PI_SESSION_DIR": layout.history,
+        "RUN_PI_RESUME": "1" if layout.resume() else "0",
+    }
+    if settings["model"]:
+        env["RUN_PI_MODEL"] = settings["model"]
+    if settings["thinking"]:
+        env["RUN_PI_THINKING"] = settings["thinking"]
+    return env
+
+
+def pi_argv(layout, settings, ext_names, pi_bin="pi"):
+    """The default local runner: pi with only the run tool and configured extensions."""
+    argv = [pi_bin, "--no-builtin-tools", "--no-extensions", "-e", layout.ext_file]
+    for name in ext_names:
+        argv += ["-e", os.path.join(layout.ext_dir, name)]
+    argv += ["--system-prompt", layout.system]
+    if settings["model"]:
+        argv += ["--model", settings["model"]]
+    if settings["thinking"]:
+        argv += ["--thinking", settings["thinking"]]
+    argv += ["--session-dir", layout.history]
+    argv += ["--continue"] if layout.resume() else ["@" + layout.user]
+    return argv
+
+
+@contextlib.contextmanager
+def session_lock(layout):
+    """Hold an exclusive per-session lock; fail when another run-pi owns it."""
+    _private_dir(layout.base)
+    fd = os.open(os.path.join(layout.base, "lock"), os.O_WRONLY | os.O_CREAT, 0o600)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            raise LauncherError("session %s is already running in another run-pi"
+                                % layout.session)
+        yield
+    finally:
+        os.close(fd)
+
+
+def _private_dir(path):
+    os.makedirs(path, exist_ok=True)
+    os.chmod(path, 0o700)
+
+
+def _write_private(path, data, mode):
+    if isinstance(data, str):
+        data = data.encode("utf-8")
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode)
+    with os.fdopen(fd, "wb") as handle:
+        handle.write(data)
+
+
+def prepare(layout, settings, runcli, token):
+    """Create RO (0400 files), RW, and host-only dirs; write all launch files."""
+    exts = extension_sources(settings)
+    system = runcli.show(layout.session, "system")
+    user = runcli.show(layout.session, "user")
+    _private_dir(layout.base)
+    if os.path.isdir(layout.ro):
+        shutil.rmtree(layout.ro)
+    for path in (layout.ro, layout.ext_dir, layout.rw, layout.hold, layout.work,
+                 layout.history):
+        _private_dir(path)
+    _write_private(layout.system, system, 0o400)
+    _write_private(layout.user, user, 0o400)
+    _write_private(layout.ext_file, ext_source(), 0o400)
+    bridge = {
+        "socket": os.path.relpath(layout.socket, layout.ro),
+        "session": layout.session,
+        "token": token,
+    }
+    _write_private(layout.bridge, json.dumps(bridge), 0o400)
+    for src, name in exts:
+        with open(src, "rb") as handle:
+            _write_private(os.path.join(layout.ext_dir, name), handle.read(), 0o400)
+    return [name for _, name in exts]
+
+
+def _child_env(base, contract):
+    env = {k: v for k, v in base.items() if k != "TMUX" and k not in CONTRACT_KEYS}
+    env.update(contract)
+    return env
+
+
+def _format_plan(layout, contract, runner, commands):
+    lines = ["session: %s" % layout.session, "env:"]
+    lines += ["  %s=%s" % (k, shlex.quote(contract[k]) if k != "RUN_PI_EXTENSIONS"
+                           else shlex.quote(contract[k].replace("\n", ":")))
+              for k in CONTRACT_KEYS if k in contract]
+    lines += ["runner: " + shlex.join(runner), "tmux:"]
+    lines += ["  " + shlex.join(c) for c in commands]
+    return "\n".join(lines) + "\n"
+
+
+def _clear_marker(layout):
+    try:
+        os.unlink(done_path(layout.work))
+    except FileNotFoundError:
+        pass
+
+
+def _pack_completed(layout, runcli):
+    """Pack the session with `run --clean` when it was closed with DONE."""
+    if not os.path.exists(done_path(layout.work)):
+        return
+    _clear_marker(layout)
+    try:
+        runcli.clean(layout.session)
+    except RunError as exc:
+        print("run-pi: warning: cannot pack session %s: %s" % (layout.session, exc),
+              file=sys.stderr)
+
+
+def launch(settings, session, cmd, env, dry_run=False, run_bin="run", pi_bin="pi",
+           tmux_bin="tmux", serve_argv=None, out=None, bundle=None):
+    """Start both tmux windows and attach; return the exit code of the attach.
+
+    Without a session name, `bundle` starts a new run-block session first.
+    """
+    out = out or sys.stdout
+    runcli = RunCli(settings, env, run_bin=run_bin)
+    if session is None:
+        if bundle is None:
+            raise LauncherError("no session: use -s SESSION or pipe a bundle on stdin")
+        if dry_run:
+            raise LauncherError("--dry-run needs -s SESSION")
+        for binary in (tmux_bin, cmd[0] if cmd else pi_bin):
+            if not shutil.which(binary):
+                raise LauncherError("cannot find executable: %s" % binary)
+        session = runcli.start(bundle)
+    layout = Layout(settings, session)
+    ext_names = [n for _, n in extension_sources(settings)]
+    contract = env_contract(layout, settings, ext_names)
+    runner = list(cmd) if cmd else pi_argv(layout, settings, ext_names, pi_bin)
+    serve = serve_argv or [sys.executable, os.path.abspath(sys.argv[0])]
+    serve = list(serve) + ["--serve-pane", layout.handoff]
+    tmux = Tmux(session, tmux_bin)
+    cwd = os.getcwd()
+    ctl = ["env", "RUN_PI_STATE_DIR=" + os.path.abspath(settings["state_dir"])]
+    ctl += list(serve_argv or [sys.executable, os.path.abspath(sys.argv[0])])
+    ctl += ["ctl", "-s", session]
+    commands = (tmux.start_commands(runner, serve, cwd)
+                + tmux.key_commands(tmux.version(env))
+                + tmux.look_commands(settings, bool(shutil.which("xclip")))
+                + tmux.ui_commands(settings, ctl) + [tmux.attach()])
+    if dry_run:
+        out.write(_format_plan(layout, contract, runner, commands))
+        return 0
+    for binary in (tmux_bin, runner[0]):
+        if not shutil.which(binary):
+            raise LauncherError("cannot find executable: %s" % binary)
+    try:
+        with session_lock(layout):
+            return _run_locked(layout, settings, runcli, env, contract, commands,
+                               tmux, run_bin, tmux_bin)
+    except OSError as exc:
+        raise LauncherError("cannot prepare %s: %s" % (layout.base, exc.strerror or exc))
+
+
+def _run_locked(layout, settings, runcli, env, contract, commands, tmux, run_bin,
+                tmux_bin):
+    token = secrets.token_hex(32)
+    prepare(layout, settings, runcli, token)
+    _clear_marker(layout)
+    handoff = {"settings": settings, "session": layout.session, "token": token,
+               "tmux": tmux_bin, "run": run_bin}
+    if os.path.exists(layout.handoff):
+        os.unlink(layout.handoff)
+    _write_private(layout.handoff, json.dumps(handoff), 0o600)
+    child = _child_env(env, contract)
+    try:
+        try:
+            for argv in commands[:-1]:
+                tmux.execute(argv, child)
+        except TmuxError as exc:
+            raise LauncherError(str(exc))
+        return subprocess.run(commands[-1], env=child).returncode
+    finally:
+        if os.path.exists(layout.handoff):
+            os.unlink(layout.handoff)
+        _pack_completed(layout, runcli)
+
+
+def serve_pane(handoff_path, base_env):
+    """Run the broker in the `run` window (inherits that pane's TTY for `run`)."""
+    try:
+        with open(handoff_path, encoding="utf-8") as handle:
+            doc = json.load(handle)
+        os.unlink(handoff_path)
+        settings, session, token = doc["settings"], doc["session"], doc["token"]
+        layout = Layout(settings, session)
+    except (OSError, ValueError, KeyError, LauncherError):
+        print("run-pi: error: cannot read launch state", file=sys.stderr)
+        return 1
+    tmux = Tmux(session, doc.get("tmux", "tmux"))
+    runcli = RunCli(settings, base_env, hold_file=hold_path(layout.hold),
+                    run_bin=doc.get("run", "run"))
+    broker = Broker(session, token, layout.socket, runcli, settings, layout.work,
+                    select_window=tmux.select)
+    print(hint_line(settings), flush=True)
+    try:
+        broker.bind()
+    except (OSError, RunError) as exc:
+        print("run-pi: error: cannot start broker: %s" % exc, file=sys.stderr)
+        return 1
+    for sig in (signal.SIGHUP, signal.SIGTERM, signal.SIGINT):
+        signal.signal(sig, lambda *_: broker.shutdown())
+    try:
+        broker.serve_forever()
+    finally:
+        broker.close()
+    return 0

@@ -1,0 +1,188 @@
+"""Config file loading, value validation, and flag/config/default merging."""
+import configparser
+import os
+import re
+
+SECTION = "default"
+THINKING_LEVELS = ("off", "minimal", "low", "medium", "high", "xhigh")
+_CATEGORY_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+_KEY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
+
+
+class ConfigError(Exception):
+    """Invalid configuration, flag value, or environment input."""
+
+
+def _text(key, raw):
+    value = raw.strip()
+    if not value or any(ord(c) < 32 or ord(c) == 127 for c in value):
+        raise ConfigError("invalid value for '%s': expected non-empty text" % key)
+    return value
+
+
+def _choice(choices):
+    def parse(key, raw):
+        value = raw.strip()
+        if value not in choices:
+            raise ConfigError("invalid value for '%s': %r (expected one of: %s)"
+                              % (key, value, ", ".join(choices)))
+        return value
+    return parse
+
+
+def _int(minimum):
+    def parse(key, raw):
+        value = raw.strip()
+        if not (value.isascii() and value.isdigit()) or int(value) < minimum:
+            raise ConfigError("invalid value for '%s': %r (expected integer >= %d)"
+                              % (key, value, minimum))
+        return int(value)
+    return parse
+
+
+def _items(raw):
+    return [p.strip() for p in re.split(r"[,\n]", raw) if p.strip()]
+
+
+def _extensions(key, raw):
+    items = _items(raw)
+    if any(ord(c) < 32 for item in items for c in item):
+        raise ConfigError("invalid value for '%s': control character in path" % key)
+    return items
+
+
+def _categories(key, raw):
+    items = _items(raw)
+    for item in items:
+        if not _CATEGORY_RE.match(item):
+            raise ConfigError("invalid value for '%s': bad category %r "
+                              "(expected lowercase letters, digits, '-')" % (key, item))
+    return items
+
+
+def _tmux_key(key, raw):
+    value = raw.strip()
+    if value.lower() == "none":
+        return None
+    if not _KEY_RE.match(value):
+        raise ConfigError("invalid value for '%s': %r (expected tmux key name "
+                          "or 'none')" % (key, value))
+    return value
+
+
+def _thinking(key, raw):
+    return _choice(THINKING_LEVELS)(key, raw)
+
+
+# key -> (default, parser); order is the documented order.
+SCHEMA = {
+    "model": (None, _text),
+    "thinking": (None, _thinking),
+    "extensions": ([], _extensions),
+    "auto_start": ("off", _choice(("off", "clean"))),
+    "auto_allow": ([], _categories),
+    "auto_end_bytes": (0, _int(0)),
+    "auto_reopen": ("off", _choice(("off", "on"))),
+    "large_output_bytes": (100000, _int(1)),
+    "tool_result_max_bytes": (524288, _int(1)),
+    "mouse": ("on", _choice(("on", "off"))),
+    "prefix": ("C-b", _tmux_key),
+    "hold_key": ("p", _tmux_key),
+    "help_key": ("h", _tmux_key),
+    "menu_key": ("m", _tmux_key),
+    "hold_chord": (None, _tmux_key),
+    "help_chord": (None, _tmux_key),
+    "menu_chord": (None, _tmux_key),
+}
+KEY_NAMES = ("prefix", "hold_key", "help_key", "menu_key", "hold_chord", "help_chord",
+             "menu_chord")
+# Keys bound in the prefix table and root-table chords, as (action, key, chord).
+BINDINGS = (("hold", "hold_key", "hold_chord"), ("help", "help_key", "help_chord"),
+            ("menu", "menu_key", "menu_chord"))
+
+
+def _reject_duplicates(settings, names):
+    seen = {}
+    for name in names:
+        value = settings[name]
+        if value is None:
+            continue
+        if value in seen:
+            raise ConfigError("%s and %s must differ: %r" % (seen[value], name, value))
+        seen[value] = name
+
+
+def defaults():
+    """Return a fresh dict of built-in defaults."""
+    return {k: (list(d) if isinstance(d, list) else d) for k, (d, _) in SCHEMA.items()}
+
+
+def parse_value(key, raw):
+    """Validate one raw string for a config key and return the typed value."""
+    if key not in SCHEMA:
+        raise ConfigError("unknown key '%s'" % key)
+    return SCHEMA[key][1](key, raw)
+
+
+def config_path(env):
+    """Return (path, explicit); explicit is True when RUN_PI_CONFIG is set."""
+    custom = env.get("RUN_PI_CONFIG")
+    if custom:
+        return custom, True
+    return os.path.join(os.path.expanduser("~"), ".config", "run-pi", "config"), False
+
+
+def state_dir(env):
+    custom = env.get("RUN_PI_STATE_DIR")
+    if custom:
+        return custom
+    return os.path.join(os.path.expanduser("~"), ".local", "state", "run-pi")
+
+
+def load_file(path):
+    """Parse a config file into typed values for the keys it sets."""
+    parser = configparser.ConfigParser(
+        interpolation=None, inline_comment_prefixes=(";",),
+        default_section="\0unused")
+    parser.optionxform = str
+    try:
+        with open(path, encoding="utf-8") as handle:
+            parser.read_file(handle)
+    except OSError as exc:
+        raise ConfigError("%s: cannot read: %s" % (path, exc.strerror or exc))
+    except UnicodeDecodeError:
+        raise ConfigError("%s: not valid UTF-8" % path)
+    except configparser.Error as exc:
+        raise ConfigError("%s: %s" % (path, " ".join(str(exc).split())))
+    for name in parser.sections():
+        if name != SECTION:
+            raise ConfigError("%s: unknown section [%s] (only [%s] is supported)"
+                              % (path, name, SECTION))
+    values = {}
+    if parser.has_section(SECTION):
+        for key, raw in parser.items(SECTION):
+            try:
+                values[key] = parse_value(key, raw)
+            except ConfigError as exc:
+                raise ConfigError("%s: %s" % (path, exc))
+    return values
+
+
+def load_settings(env, flags):
+    """Merge built-in defaults, the config file, and parsed flag values.
+
+    `flags` maps config keys to raw strings (None when the flag is absent).
+    Precedence: flag > config file > built-in default.
+    """
+    settings = defaults()
+    path, explicit = config_path(env)
+    if explicit or os.path.exists(path):
+        settings.update(load_file(path))
+    for key, raw in flags.items():
+        if raw is not None:
+            settings[key] = parse_value(key, raw)
+    _reject_duplicates(settings, [b[1] for b in BINDINGS])
+    _reject_duplicates(settings, [b[2] for b in BINDINGS])
+    settings["config_path"] = path
+    settings["state_dir"] = state_dir(env)
+    return settings

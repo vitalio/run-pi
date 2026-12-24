@@ -1,0 +1,32 @@
+// Drives src/ext/run_tool.js with a stub pi object.
+// argv[2]: JSON list of steps; prints a JSON list of per-step results.
+const path = require("path");
+const ext = require(path.join(__dirname, "..", "src", "ext", "run_tool.js"));
+
+const tools = {};
+const handlers = {};
+let sent = [];
+const pi = {
+  registerTool: (t) => { tools[t.name] = t; },
+  on: (name, fn) => { handlers[name] = fn; },
+  sendUserMessage: (text, opts) => { sent.push({ text, opts }); },
+};
+ext.register(pi, process.env, __dirname);
+
+(async () => {
+  const out = [];
+  out.push({ tool: { name: tools.run.name, required: tools.run.parameters.required } });
+  for (const step of JSON.parse(process.argv[2])) {
+    sent = [];
+    const ctx = { sessionManager: { getBranch: () => step.branch || [] }, hasUI: false };
+    const rec = {};
+    if (step.kind === "run") {
+      rec.result = await tools.run.execute(step.id, step.params, undefined, undefined, ctx);
+    } else {
+      await handlers.agent_end({ messages: step.messages }, ctx);
+    }
+    rec.sent = sent;
+    out.push(rec);
+  }
+  console.log(JSON.stringify(out));
+})();

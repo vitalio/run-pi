@@ -1,0 +1,159 @@
+"""The only place that invokes the `run` executable."""
+import json
+import os
+import subprocess
+import tempfile
+
+HOLD_NAME = "hold"
+STICKY_NAME = "sticky"
+DONE_NAME = "completed"
+_STRIP_EXACT = ("RUN_BLOCK_HEADLESS", "RUN_BLOCK_LABEL")
+_STRIP_PREFIX = ("RUN_BLOCK_PARENT_",)
+
+
+class RunError(Exception):
+    """A `run` call failed; the message is short and safe to return."""
+
+
+class RunCancelled(RunError):
+    """The operator cancelled the session start at the START SESSION card."""
+
+
+def hold_path(hold_dir):
+    return os.path.join(hold_dir, HOLD_NAME)
+
+
+def sticky_path(hold_dir):
+    return os.path.join(hold_dir, STICKY_NAME)
+
+
+def done_path(work_dir):
+    """Marker the broker writes once the session was closed with DONE."""
+    return os.path.join(work_dir, DONE_NAME)
+
+
+def build_env(base, settings, hold_file=None):
+    """Return the environment for every `run` call (settings win over files)."""
+    env = {k: v for k, v in base.items()
+           if k not in _STRIP_EXACT and not k.startswith(_STRIP_PREFIX)}
+    env.update({
+        "RUN_BLOCK_AUTO_CONFIRM_START": settings["auto_start"],
+        "RUN_BLOCK_AUTO_CONFIRM_ALLOW": ",".join(settings["auto_allow"]),
+        "RUN_BLOCK_AUTO_CONFIRM_END_BYTES": str(settings["auto_end_bytes"]),
+        "RUN_BLOCK_AUTO_CONFIRM_REOPEN": "1" if settings["auto_reopen"] == "on" else "0",
+        "RUN_BLOCK_LARGE_OUTPUT_BYTES": str(settings["large_output_bytes"]),
+        "RUN_BLOCK_HANDOFF": "tool",
+    })
+    env.pop("RUN_BLOCK_AUTO_CONFIRM_HOLD_FILE", None)
+    if hold_file:
+        env["RUN_BLOCK_AUTO_CONFIRM_HOLD_FILE"] = hold_file
+    return env
+
+
+def _short(text):
+    line = (text.strip().splitlines() or [""])[0]
+    return line[:200]
+
+
+class RunCli:
+    def __init__(self, settings, base_env, hold_file=None, run_bin="run", timeout=120):
+        self.hold_file = hold_file
+        self.run_bin = run_bin
+        self.timeout = timeout
+        self.env = build_env(base_env, settings, hold_file)
+
+    def _exec(self, args, stdin=None):
+        try:
+            proc = subprocess.run([self.run_bin] + args, input=stdin, env=self.env,
+                                  capture_output=True, text=True, timeout=self.timeout)
+        except OSError:
+            raise RunError("cannot execute run")
+        except subprocess.TimeoutExpired:
+            raise RunError("run timed out")
+        return proc
+
+    def _json(self, args, stdin=None):
+        proc = self._exec(args, stdin)
+        try:
+            doc = json.loads(proc.stdout)
+        except ValueError:
+            raise RunError("run failed: %s" % (_short(proc.stderr) or "invalid output"))
+        if not isinstance(doc, dict):
+            raise RunError("run returned an unexpected document")
+        if not doc.get("ok"):
+            err = doc.get("error")
+            msg = err.get("message") if isinstance(err, dict) else None
+            raise RunError("run: %s" % _short(str(msg or "failed")))
+        return doc
+
+    def _text(self, args):
+        proc = self._exec(args)
+        if proc.returncode != 0:
+            raise RunError("run failed: %s" % (_short(proc.stderr) or proc.returncode))
+        return proc.stdout
+
+    def start(self, bundle):
+        """Start a session from a bundle: card on the TTY, document via --json-out.
+
+        `--confirm` makes the card ask to continue or cancel (cancel: RunCancelled).
+        """
+        with tempfile.TemporaryDirectory(prefix="run-pi-start-") as tmp:
+            path = os.path.join(tmp, "start.json")
+            try:
+                subprocess.run([self.run_bin, "--start", "--confirm", "--json-out", path],
+                               input=bundle, env=self.env, text=True)
+            except OSError:
+                raise RunError("cannot execute run")
+            try:
+                with open(path, encoding="utf-8") as handle:
+                    doc = json.load(handle)
+            except (OSError, ValueError):
+                raise RunError("session was not started")
+        if not isinstance(doc, dict) or not doc.get("ok"):
+            err = doc.get("error") if isinstance(doc, dict) else None
+            if isinstance(err, dict) and err.get("code") == "cancelled":
+                raise RunCancelled("session start cancelled")
+            msg = err.get("message") if isinstance(err, dict) else None
+            raise RunError("run: %s" % _short(str(msg or "session start failed")))
+        session = doc.get("session")
+        if not isinstance(session, str) or not session:
+            raise RunError("run returned no session name")
+        return session
+
+    def propose(self, session, script, fix_target=None, reasoning_file=None):
+        args = ["--propose", "--json", "--session", session, "--transport", "api_tool"]
+        if fix_target:
+            args += ["--fix-target", fix_target]
+        if reasoning_file:
+            args += ["--reasoning-file", reasoning_file]
+        return self._json(args, stdin=script)
+
+    def execute(self, ref, sha256, json_out, fix=False):
+        """Run the proposed step on the inherited TTY; return the exit code."""
+        args = (["--fix"] if fix else []) + [
+            "--expect-sha256", sha256, "--json-out", json_out, ref]
+        try:
+            return subprocess.run([self.run_bin] + args, env=self.env).returncode
+        except OSError:
+            raise RunError("cannot execute run")
+
+    def reject(self, ref, note):
+        return self._json(["--reject", ref, "-m", note, "--json"])
+
+    def done(self, session, note, report_file=None):
+        args = ["--done", session, "--json", "--no-archive", "-m", note]
+        if report_file:
+            args += ["--report-file", report_file]
+        return self._json(args)
+
+    def show(self, session, scope):
+        """Return the raw [system] or [user] text (scope: 'system' or 'user')."""
+        if scope not in ("system", "user"):
+            raise RunError("invalid scope")
+        args = ["--show", session, "--" + scope]
+        if scope == "system":
+            args += ["--transport", "api_tool"]
+        return self._text(args)
+
+    def clean(self, session):
+        self._text(["--clean", session])

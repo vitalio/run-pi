@@ -1,0 +1,399 @@
+import contextlib
+import io
+import json
+import os
+import shlex
+import shutil
+import stat
+import sys
+import unittest
+
+from helpers import TmpDirCase, make_fake_run
+import launcher
+from config import defaults
+from launcher import LauncherError
+from runcli import RunCancelled, RunError
+
+FAKE_TMUX = '''#!%(py)s
+import json, os, shlex, subprocess, sys
+a = sys.argv[1:]
+if a == ["-V"]:
+    print(os.environ.get("FAKE_TMUX_VERSION", "tmux 3.5a"))
+    sys.exit(0)
+cmd = a[2:]
+if "new-session" in cmd:
+    cmd = cmd[cmd.index("new-session"):]
+entry = {"argv": a, "has_tmux_env": "TMUX" in os.environ,
+         "env": {k: v for k, v in os.environ.items() if k.startswith("RUN_PI_")}}
+if cmd[0] == "new-window":
+    path = shlex.split(cmd[-1])[-1]
+    with open(path) as f:
+        entry["handoff"] = json.load(f)
+    entry["handoff_mode"] = oct(os.stat(path).st_mode & 0o777)
+with open(os.environ["FAKE_TMUX_LOG"], "a") as f:
+    f.write(json.dumps(entry) + "\\n")
+if cmd[0] == "new-session":
+    if os.environ.get("FAKE_TMUX_MARK"):
+        open(os.environ["FAKE_TMUX_MARK"], "w").close()
+    if os.environ.get("FAKE_TMUX_FAIL"):
+        print("duplicate session: x", file=sys.stderr)
+        sys.exit(1)
+    subprocess.run(["sh", "-c", cmd[-1]], check=False)
+'''
+
+WRAPPER = '''#!%(py)s
+import json, os, sys
+with open(os.environ["WRAPPER_LOG"], "w") as f:
+    json.dump({"argv": sys.argv[1:], "env": {k: v for k, v in os.environ.items()
+                                             if k.startswith("RUN_PI_")}}, f)
+'''
+
+
+def make_script(path, template):
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(template % {"py": sys.executable})
+    os.chmod(path, 0o755)
+    return path
+
+
+def read(path):
+    with open(path, encoding="utf-8") as handle:
+        return handle.read()
+
+
+def read_json(path):
+    return json.loads(read(path))
+
+
+class LauncherCase(TmpDirCase):
+    def setUp(self):
+        super().setUp()
+        self.state = os.path.join(self.tmp, "state")
+        self.run_bin = make_fake_run(self.tmp)
+        self.tmux = make_script(os.path.join(self.tmp, "tmux"), FAKE_TMUX)
+        self.tmux_log = os.path.join(self.tmp, "tmux.log")
+        self.pi = make_script(os.path.join(self.tmp, "pi"), WRAPPER)
+        self.env = {"PATH": os.environ["PATH"], "FAKE_RUN_LOG": os.path.join(self.tmp, "run.log"),
+                    "FAKE_TMUX_LOG": self.tmux_log, "TMUX": "/tmp/outer,1,0",
+                    "RUN_PI_MODEL": "stale", "WRAPPER_LOG": os.path.join(self.tmp, "w.json")}
+        self.settings = defaults()
+        self.settings.update(state_dir=self.state, config_path="x")
+
+    def launch(self, cmd=None, **kw):
+        with contextlib.redirect_stdout(io.StringIO()):
+            return launcher.launch(self.settings, "S1", cmd, self.env, run_bin=self.run_bin,
+                                   pi_bin=self.pi, tmux_bin=self.tmux, serve_argv=["serve"],
+                                   **kw)
+
+    def log(self):
+        with open(self.tmux_log, encoding="utf-8") as handle:
+            return [json.loads(line) for line in handle]
+
+    def layout(self):
+        return launcher.Layout(self.settings, "S1")
+
+
+class PrepareTest(LauncherCase):
+    def test_dirs_files_and_bridge(self):
+        ext = os.path.join(self.tmp, "budget.js")
+        with open(ext, "w") as handle:
+            handle.write("// budget\n")
+        self.settings["extensions"] = [ext]
+        self.assertEqual(self.launch(), 0)
+        lay = self.layout()
+        mode = lambda p: stat.S_IMODE(os.stat(p).st_mode)  # noqa: E731
+        for d in (lay.base, lay.ro, lay.rw, lay.hold, lay.work, lay.history, lay.ext_dir):
+            with self.subTest(dir=d):
+                self.assertEqual(mode(d), 0o700)
+        copy = os.path.join(lay.ext_dir, "01-budget.js")
+        for f in (lay.system, lay.user, lay.ext_file, lay.bridge, copy):
+            with self.subTest(file=f):
+                self.assertEqual(mode(f), 0o400)
+        self.assertEqual(read(lay.system), "text\n")
+        self.assertEqual(read(copy), "// budget\n")
+        self.assertEqual(read(lay.ext_file), launcher.ext_source())
+        bridge = read_json(lay.bridge)
+        self.assertEqual(set(bridge), {"socket", "session", "token"})
+        self.assertEqual((bridge["session"], bridge["socket"]),
+                         ("S1", "../rw/run-pi.sock"))
+        self.assertEqual(os.path.normpath(os.path.join(lay.ro, bridge["socket"])),
+                         lay.socket)
+        self.assertEqual(len(bridge["token"]), 64)
+
+    def test_second_start_rewrites_ro(self):
+        self.launch()
+        self.launch()
+        self.assertEqual(stat.S_IMODE(os.stat(self.layout().system).st_mode), 0o400)
+
+    def test_bad_inputs_leave_state_untouched(self):
+        self.settings["extensions"] = [os.path.join(self.tmp, "missing.js")]
+        with self.assertRaises(LauncherError):
+            self.launch()
+        with self.assertRaises(LauncherError):
+            launcher.Layout(self.settings, "../x")
+        self.assertFalse(os.path.exists(self.state))
+
+
+class LaunchTest(LauncherCase):
+    def test_default_runner_and_env_contract(self):
+        self.settings.update(model="m1", thinking="high")
+        self.assertEqual(self.launch(), 0)
+        lay = self.layout()
+        entries = self.log()
+        session = entries[0]
+        self.assertFalse(session["has_tmux_env"])
+        self.assertEqual(session["argv"][:2], ["-L", "run-pi-S1"])
+        env = session["env"]
+        self.assertEqual(env["RUN_PI_SESSION"], "S1")
+        self.assertEqual(env["RUN_PI_RO_DIR"], lay.ro)
+        self.assertEqual(env["RUN_PI_RW_DIR"], lay.rw)
+        self.assertEqual(env["RUN_PI_SOCKET"], lay.socket)
+        self.assertEqual(env["RUN_PI_SYSTEM_FILE"], lay.system)
+        self.assertEqual(env["RUN_PI_USER_FILE"], lay.user)
+        self.assertEqual(env["RUN_PI_EXT_FILE"], lay.ext_file)
+        self.assertEqual((env["RUN_PI_MODEL"], env["RUN_PI_THINKING"]), ("m1", "high"))
+        self.assertEqual((env["RUN_PI_SESSION_DIR"], env["RUN_PI_RESUME"]), (lay.history, "0"))
+        shell = session["argv"][-1]
+        runner = shlex.split(shell.split(";")[0])
+        self.assertEqual(runner[:5], [self.pi, "--no-builtin-tools", "--no-extensions",
+                                      "-e", lay.ext_file])
+        self.assertIn("--model", runner)
+        self.assertEqual(runner[-1], "@" + lay.user)
+        self.assertNotIn("--continue", runner)
+        self.assertEqual(sum("kill-session" in e["argv"] for e in entries), 1)
+
+    def test_resume_uses_continue(self):
+        os.makedirs(self.layout().history)
+        open(os.path.join(self.layout().history, "h.jsonl"), "w").close()
+        self.launch()
+        entry = self.log()[0]
+        self.assertEqual(entry["env"]["RUN_PI_RESUME"], "1")
+        runner = shlex.split(entry["argv"][-1].split(";")[0])
+        self.assertIn("--continue", runner)
+        self.assertFalse(any(a.startswith("@") for a in runner))
+
+    def test_handoff_holds_token_and_is_removed(self):
+        self.launch()
+        handoff = [e for e in self.log() if "handoff" in e][0]
+        self.assertEqual(handoff["handoff_mode"], "0o600")
+        token = read_json(self.layout().bridge)["token"]
+        self.assertEqual(handoff["handoff"]["token"], token)
+        self.assertFalse(os.path.exists(self.layout().handoff))
+        self.assertNotIn(token, read(self.tmux_log).replace(handoff["handoff"]["token"], ""))
+        self.assertEqual(handoff["argv"][-1].split()[-2:], ["--serve-pane", self.layout().handoff])
+
+    def test_double_dash_runs_wrapper_with_env_only(self):
+        wrapper = make_script(os.path.join(self.tmp, "wrap"), WRAPPER)
+        self.assertEqual(self.launch([wrapper, "--flag", "a b"]), 0)
+        seen = read_json(self.env["WRAPPER_LOG"])
+        self.assertEqual(seen["argv"], ["--flag", "a b"])
+        self.assertEqual(seen["env"]["RUN_PI_SESSION"], "S1")
+        self.assertEqual(seen["env"]["RUN_PI_RESUME"], "0")
+        self.assertNotIn("RUN_PI_MODEL", seen["env"])
+        self.assertTrue(os.path.isfile(self.layout().system))
+
+    def key_argvs(self):
+        return [e["argv"][2:] for e in self.log()
+                if e["argv"][2] == "set-option" and "-s" in e["argv"][3]
+                or e["argv"][2:4] == ["set-option", "-as"]]
+
+    def test_extended_keys_with_csi_u(self):
+        self.assertEqual(self.launch(), 0)
+        name = "run-pi-S1"
+        self.assertEqual(self.key_argvs(), [
+            ["set-option", "-s", "extended-keys", "on"],
+            ["set-option", "-as", "terminal-features", "xterm*:extkeys"],
+            ["set-option", "-s", "extended-keys-format", "csi-u"]])
+        self.assertTrue(all(e["argv"][:2] == ["-L", name] for e in self.log()))
+
+    def test_extended_keys_on_old_tmux_skip_csi_u(self):
+        for ver in ("tmux 3.4", "tmux 2.9a", "tmux master", ""):
+            with self.subTest(ver=ver):
+                if os.path.exists(self.tmux_log):
+                    os.unlink(self.tmux_log)
+                self.env["FAKE_TMUX_VERSION"] = ver
+                shutil.rmtree(self.state, ignore_errors=True)
+                self.assertEqual(self.launch(), 0)
+                self.assertEqual(self.key_argvs(), [
+                    ["set-option", "-s", "extended-keys", "on"],
+                    ["set-option", "-as", "terminal-features", "xterm*:extkeys"]])
+
+    def test_tmux_failure_is_short_error(self):
+        self.env["FAKE_TMUX_FAIL"] = "1"
+        with self.assertRaises(LauncherError) as ctx:
+            self.launch()
+        self.assertEqual(str(ctx.exception), "tmux: duplicate session: x")
+        self.assertFalse(os.path.exists(self.layout().handoff))
+
+    def test_missing_executables(self):
+        for kw in ({"tmux_bin": "/nonexistent/tmux"}, {"pi_bin": "/nonexistent/pi"}):
+            with self.subTest(kw=kw):
+                args = dict(run_bin=self.run_bin, pi_bin=self.pi, tmux_bin=self.tmux,
+                            serve_argv=["serve"])
+                args.update(kw)
+                with self.assertRaises(LauncherError):
+                    launcher.launch(self.settings, "S1", None, self.env, **args)
+
+
+class DryRunTest(LauncherCase):
+    def test_prints_plan_without_side_effects(self):
+        out = io.StringIO()
+        self.settings["extensions"] = []
+        code = launcher.launch(self.settings, "S1", None, self.env, dry_run=True,
+                               run_bin=self.run_bin, pi_bin="pi", tmux_bin="tmux",
+                               serve_argv=["serve"], out=out)
+        text = out.getvalue()
+        self.assertEqual(code, 0)
+        for part in ("RUN_PI_SESSION=S1", "--no-extensions", "new-session", "new-window",
+                     "attach-session", "--serve-pane"):
+            with self.subTest(part=part):
+                self.assertEqual(text.count(part) >= 1, True)
+        self.assertIn("set-option -s extended-keys on", text)
+        self.assertIn("set-option -as terminal-features 'xterm*:extkeys'", text)
+        self.assertNotIn("token", text)
+        self.assertFalse(os.path.exists(self.state))
+        self.assertFalse(os.path.exists(self.tmux_log))
+
+    def test_dry_run_prints_prefix_bindings(self):
+        out = io.StringIO()
+        self.settings.update(extensions=[], prefix="C-a", hold_chord="F6")
+        launcher.launch(self.settings, "S1", None, self.env, dry_run=True,
+                        run_bin=self.run_bin, pi_bin="pi", tmux_bin="tmux",
+                        serve_argv=["serve"], out=out)
+        text = out.getvalue()
+        self.assertIn("set-option prefix C-a", text)
+        self.assertEqual(text.count("bind-key p "), 1)
+        self.assertEqual(text.count("bind-key h "), 1)
+        self.assertEqual(text.count("bind-key m "), 1)
+        self.assertEqual(text.count("bind-key -n F6 "), 1)
+        self.assertNotIn("bind-key -n F9", text)
+
+    def test_dry_run_validates_extensions(self):
+        self.settings["extensions"] = [os.path.join(self.tmp, "nope.js")]
+        with self.assertRaises(LauncherError):
+            launcher.launch(self.settings, "S1", None, self.env, dry_run=True)
+
+
+class ServePaneTest(LauncherCase):
+    def test_unreadable_handoff(self):
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(launcher.serve_pane(os.path.join(self.tmp, "none"), self.env), 1)
+        self.assertIn("launch state", err.getvalue())
+
+
+
+
+
+class SessionFlowTest(LauncherCase):
+    def run_log(self):
+        path = self.env["FAKE_RUN_LOG"]
+        if not os.path.exists(path):
+            return []
+        return [json.loads(line) for line in read(path).splitlines()]
+
+    def test_bundle_mode_starts_session_before_launch(self):
+        self.env["FAKE_RUN_START_SESSION"] = "N1"
+        with contextlib.redirect_stdout(io.StringIO()):
+            code = launcher.launch(self.settings, None, None, self.env, run_bin=self.run_bin,
+                                   pi_bin=self.pi, tmux_bin=self.tmux, serve_argv=["serve"],
+                                   bundle="the bundle")
+        self.assertEqual(code, 0)
+        rows = self.run_log()
+        self.assertEqual(rows[0]["args"][:3], ["--start", "--confirm", "--json-out"])
+        self.assertEqual(rows[0]["stdin"], "the bundle")
+        self.assertEqual(rows[1]["args"][:2], ["--show", "N1"])
+        self.assertTrue(os.path.isdir(os.path.join(self.state, "N1", "ro")))
+
+    def test_start_failure_launches_nothing(self):
+        self.env["FAKE_RUN_START_FAIL"] = "1"
+        with self.assertRaises(RunError):
+            launcher.launch(self.settings, None, None, self.env, run_bin=self.run_bin,
+                            pi_bin=self.pi, tmux_bin=self.tmux, bundle="b")
+        self.assertFalse(os.path.exists(self.state))
+        self.assertFalse(os.path.exists(self.tmux_log))
+
+    def test_cancelled_start_launches_nothing(self):
+        self.env["FAKE_RUN_START_CANCEL"] = "1"
+        with self.assertRaises(RunCancelled):
+            launcher.launch(self.settings, None, None, self.env, run_bin=self.run_bin,
+                            pi_bin=self.pi, tmux_bin=self.tmux, bundle="b")
+        self.assertFalse(os.path.exists(self.state))
+        self.assertFalse(os.path.exists(self.tmux_log))
+        self.assertEqual([r["args"][0] for r in self.run_log()], ["--start"])
+
+    def test_bound_session_never_confirms(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            launcher.launch(self.settings, "S1", None, self.env, run_bin=self.run_bin,
+                            pi_bin=self.pi, tmux_bin=self.tmux, serve_argv=["serve"])
+        for row in self.run_log():
+            self.assertNotIn("--confirm", row["args"])
+
+    def test_no_session_and_no_bundle(self):
+        with self.assertRaisesRegex(LauncherError, "no session"):
+            launcher.launch(self.settings, None, None, self.env, run_bin=self.run_bin)
+
+    def test_missing_session(self):
+        self.env["FAKE_RUN_MISSING"] = "S1"
+        with self.assertRaisesRegex(RunError, "no such session"):
+            self.launch()
+        self.assertFalse(os.path.exists(self.layout().ro))
+        self.assertFalse(os.path.exists(self.tmux_log))
+
+    def test_completed_session_is_packed_on_exit(self):
+        self.env["FAKE_TMUX_MARK"] = os.path.join(self.state, "S1", "work", "completed")
+        self.assertEqual(self.launch(), 0)
+        cleans = [r["args"] for r in self.run_log() if "--clean" in r["args"]]
+        self.assertEqual(cleans, [["--clean", "S1"]])
+        self.assertFalse(os.path.exists(os.path.join(self.layout().work, "completed")))
+
+    def test_open_session_is_not_packed(self):
+        self.assertEqual(self.launch(), 0)
+        self.assertFalse([r for r in self.run_log() if "--clean" in r["args"]])
+
+    def test_stale_marker_ignored_on_start(self):
+        self.launch()
+        with open(os.path.join(self.layout().work, "completed"), "w"):
+            pass
+        self.launch()
+        self.assertFalse([r for r in self.run_log() if "--clean" in r["args"]])
+
+    def test_pack_failure_is_a_warning(self):
+        self.env["FAKE_TMUX_MARK"] = os.path.join(self.state, "S1", "work", "completed")
+        bad = os.path.join(self.tmp, "gone")
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+            layout = self.layout()
+            os.makedirs(layout.work)
+            with open(os.path.join(layout.work, "completed"), "w"):
+                pass
+            cli = launcher.RunCli(self.settings, self.env, run_bin=bad)
+            launcher._pack_completed(layout, cli)
+        self.assertIn("cannot pack session S1", err.getvalue())
+
+    def test_continue_active_completed_archived(self):
+        for state in ("active", "completed", "archived"):
+            with self.subTest(state=state):
+                self.env["FAKE_RUN_SHOW_TEXT"] = "system-" + state
+                self.launch()
+                lay = self.layout()
+                self.assertEqual(read(lay.system), "system-%s\n" % state)
+                self.assertEqual(read(lay.user), "system-%s\n" % state)
+                with open(os.path.join(lay.history, "h.jsonl"), "w"):
+                    pass
+        wrapper = read_json(self.env["WRAPPER_LOG"])
+        self.assertIn("--continue", wrapper["argv"])
+        self.assertEqual(wrapper["argv"][wrapper["argv"].index("--session-dir") + 1],
+                         self.layout().history)
+        shows = [r["args"] for r in self.run_log() if "--show" in r["args"]]
+        self.assertEqual(len(shows), 6)
+        self.assertTrue(all(a[1] == "S1" for a in shows))
+
+    def test_second_instance_is_rejected(self):
+        with launcher.session_lock(self.layout()):
+            with self.assertRaisesRegex(LauncherError, "already running"):
+                self.launch()
+        self.assertEqual(self.launch(), 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

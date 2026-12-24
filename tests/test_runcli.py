@@ -1,0 +1,118 @@
+import json
+import os
+import unittest
+
+import helpers
+import config
+import runcli
+
+
+class RunCliTest(helpers.TmpDirCase):
+    def settings(self, **kw):
+        s = config.defaults()
+        s.update(kw)
+        return s
+
+    def test_env_contract_and_stripping(self):
+        base = {"PATH": "/bin", "RUN_BLOCK_HEADLESS": "1", "RUN_BLOCK_LABEL": "x",
+                "RUN_BLOCK_PARENT_ID": "1", "RUN_BLOCK_AUTO_CONFIRM_START": "clean",
+                "RUN_BLOCK_AUTO_CONFIRM_HOLD_FILE": "/evil"}
+        env = runcli.build_env(base, self.settings(auto_allow=["git-history", "x"],
+                                                    auto_end_bytes=7), "/h/hold")
+        self.assertEqual(env["PATH"], "/bin")
+        for gone in ("RUN_BLOCK_HEADLESS", "RUN_BLOCK_LABEL", "RUN_BLOCK_PARENT_ID"):
+            self.assertNotIn(gone, env)
+        self.assertEqual(env["RUN_BLOCK_AUTO_CONFIRM_START"], "off")
+        self.assertEqual(env["RUN_BLOCK_AUTO_CONFIRM_ALLOW"], "git-history,x")
+        self.assertEqual(env["RUN_BLOCK_AUTO_CONFIRM_END_BYTES"], "7")
+        self.assertEqual(env["RUN_BLOCK_LARGE_OUTPUT_BYTES"], "100000")
+        self.assertEqual(env["RUN_BLOCK_HANDOFF"], "tool")
+        self.assertEqual(env["RUN_BLOCK_AUTO_CONFIRM_HOLD_FILE"], "/h/hold")
+        self.assertNotIn("RUN_BLOCK_AUTO_CONFIRM_HOLD_FILE", runcli.build_env(base, self.settings()))
+
+    def test_reopen_only_when_enabled(self):
+        for value, want in (("off", "0"), ("on", "1")):
+            with self.subTest(auto_reopen=value):
+                env = runcli.build_env({}, self.settings(auto_reopen=value))
+                self.assertEqual(env["RUN_BLOCK_AUTO_CONFIRM_REOPEN"], want)
+
+    def test_calls_reach_run_with_env(self):
+        run = helpers.make_fake_run(self.tmp)
+        log = os.path.join(self.tmp, "log")
+        cli = runcli.RunCli(self.settings(auto_reopen="on"),
+                            {"FAKE_RUN_LOG": log}, run_bin=run)
+        cli.propose("S", "echo", "S/2", None)
+        cli.reject("S/3", "why")
+        cli.done("S", "n")
+        self.assertEqual(cli.show("S", "system").strip(), "text")
+        cli.clean("S")
+        with open(log) as handle:
+            rows = [json.loads(line) for line in handle]
+        self.assertEqual(len(rows), 5)
+        self.assertEqual(rows[0]["stdin"], "echo")
+        self.assertIn("--no-archive", rows[2]["args"])
+        self.assertEqual(rows[0]["env"]["RUN_BLOCK_AUTO_CONFIRM_REOPEN"], "1")
+
+    def test_show_argv_per_scope(self):
+        run = helpers.make_fake_run(self.tmp)
+        log = os.path.join(self.tmp, "log")
+        cli = runcli.RunCli(self.settings(), {"FAKE_RUN_LOG": log}, run_bin=run)
+        cli.show("S", "system")
+        cli.show("S", "user")
+        with open(log) as handle:
+            rows = [json.loads(line) for line in handle]
+        self.assertEqual(rows[0]["args"],
+                         ["--show", "S", "--system", "--transport", "api_tool"])
+        self.assertEqual(rows[1]["args"], ["--show", "S", "--user"])
+
+    def test_start_returns_session_and_feeds_bundle(self):
+        run = helpers.make_fake_run(self.tmp)
+        log = os.path.join(self.tmp, "log")
+        base = {"FAKE_RUN_LOG": log, "FAKE_RUN_START_SESSION": "N7"}
+        cli = runcli.RunCli(self.settings(), base, run_bin=run)
+        self.assertEqual(cli.start("bundle text"), "N7")
+        with open(log) as handle:
+            row = json.loads(handle.readline())
+        self.assertEqual(row["stdin"], "bundle text")
+        self.assertEqual(row["args"][:3], ["--start", "--confirm", "--json-out"])
+
+    def test_start_failures(self):
+        run = helpers.make_fake_run(self.tmp)
+        log = os.path.join(self.tmp, "log")
+        for extra, text in (({"FAKE_RUN_START_FAIL": "1"}, "start refused"),
+                            ({"FAKE_RUN_START_ABORT": "1"}, "not started")):
+            with self.subTest(extra=extra):
+                cli = runcli.RunCli(self.settings(), dict(extra, FAKE_RUN_LOG=log),
+                                    run_bin=run)
+                with self.assertRaisesRegex(runcli.RunError, text):
+                    cli.start("b")
+
+    def test_start_cancelled_is_distinct(self):
+        run = helpers.make_fake_run(self.tmp)
+        base = {"FAKE_RUN_START_CANCEL": "1", "FAKE_RUN_LOG": os.path.join(self.tmp, "log")}
+        cli = runcli.RunCli(self.settings(), base, run_bin=run)
+        with self.assertRaises(runcli.RunCancelled):
+            cli.start("b")
+        self.assertTrue(issubclass(runcli.RunCancelled, runcli.RunError))
+
+    def test_non_start_calls_never_confirm(self):
+        run = helpers.make_fake_run(self.tmp)
+        log = os.path.join(self.tmp, "log")
+        cli = runcli.RunCli(self.settings(), {"FAKE_RUN_LOG": log}, run_bin=run)
+        cli.show("S", "user")
+        cli.done("S", "n")
+        with open(log) as handle:
+            rows = [json.loads(line) for line in handle]
+        for row in rows:
+            self.assertNotIn("--confirm", row["args"])
+
+    def test_missing_binary(self):
+        cli = runcli.RunCli(self.settings(), {}, run_bin=os.path.join(self.tmp, "none"))
+        with self.assertRaises(runcli.RunError):
+            cli.reject("S/1", "x")
+        with self.assertRaises(runcli.RunError):
+            cli.show("S", "other")
+
+
+if __name__ == "__main__":
+    unittest.main()

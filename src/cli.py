@@ -1,0 +1,232 @@
+"""Command-line parsing and entry point."""
+import argparse
+import os
+import sys
+import textwrap
+
+from ctl import ctl_main  # build: local
+from config import ConfigError, load_settings  # build: local
+from launcher import LauncherError, launch, serve_pane  # build: local
+from selfmgmt import self_main  # build: local
+from runcli import RunCancelled, RunError  # build: local
+from tmuxctl import TmuxError  # build: local
+
+VERSION = "0.0.0-dev"  # build: version
+PROG = "run-pi"
+COL = 36
+WIDTH = 100
+
+_USAGE = [
+    "{prog} [-s SESSION] [options] [-- CMD...]",
+    "<bundle> | {prog} [options] [-- CMD...]",
+    "{prog} ctl -s SESSION <hold|sticky|help>",
+    "{prog} --update [--check|--force] | --uninstall [--purge]",
+]
+
+_COMMANDS = [
+    ("ctl -s S hold", "Hold the next step (host only; also the hold key)."),
+    ("ctl -s S sticky [on|off]", "Hold every step on/off; no argument toggles."),
+    ("ctl -s S help", "Print the key help (menu Help entry; takes --hold-key/--menu-key)."),
+    ("--update [--check|--force]", "Replace this executable with the latest release. "
+     "--check only reports (exit 10 when an update exists); --force reinstalls."),
+    ("--uninstall [--purge]", "Remove this executable; --purge also deletes the state "
+     "directory and the config file."),
+]
+
+_OPTIONS = [
+    ("-s, --session SESSION", "Bind an existing run-block session (active, completed, or "
+     "archived). Without it, a bundle on stdin starts a new session."),
+    ("-m, --model MODEL", "Model name (config: model)."),
+    ("-t, --thinking LEVEL", "Thinking level: off, minimal, low, medium, high, xhigh "
+     "(config: thinking)."),
+    ("-e, --extension PATH", "Extra pi extension; repeatable. Replaces config "
+     "'extensions'."),
+    ("--auto-start off|clean", "Skip Enter on START STEP without findings "
+     "(config: auto_start; default off)."),
+    ("--auto-allow CATS", "Comma-separated finding categories confirmed automatically "
+     "(config: auto_allow)."),
+    ("--auto-end-bytes N", "Auto-confirm END STEP up to N bytes "
+     "(config: auto_end_bytes; default 0)."),
+    ("-n, --dry-run", "Print the env contract, runner, and tmux commands; change nothing."),
+    ("--check", "With --update: report only; exit 10 when a newer version exists."),
+    ("--force", "With --update: reinstall even when the version is current."),
+    ("--purge", "With --uninstall: also delete state and config."),
+    ("-V, --version", "Print the version and exit."),
+    ("-h, --help", "Print this help and exit."),
+]
+
+_ENV = [
+    ("RUN_PI_CONFIG", "Config file (default ~/.config/run-pi/config); must exist "
+     "when set."),
+    ("RUN_PI_UPDATE_URL", "Override the download URL used by --update."),
+    ("RUN_PI_STATE_DIR", "State directory (default ~/.local/state/run-pi)."),
+]
+
+_NOTES = [
+    "Precedence: flag > [default] section of the config file > built-in default.",
+    "Config keys: model, thinking, extensions, auto_start, auto_allow, "
+    "auto_end_bytes, auto_reopen, large_output_bytes, tool_result_max_bytes, "
+    "mouse, prefix, hold_key, help_key, menu_key, hold_chord, help_chord, menu_chord.",
+    "Keys inside the tmux session are pressed after the prefix (default C-b): "
+    "hold_key (default p) holds the next step and shows the run window; help_key "
+    "(default h) opens the help popup; menu_key (default m) opens a menu with Hold "
+    "next step, Hold all steps on/off, and Help. 'none' disables a key. The optional "
+    "hold_chord, help_chord and menu_chord bind the same actions without the prefix "
+    "(default none). The status line shows the prefix, the keys and the effective "
+    "start/end settings; HOLD appears while a hold is set.",
+    "mouse (on|off, default on) sets the tmux mouse option: tabs are clickable and the "
+    "wheel scrolls tmux history. With the mouse on, terminal text selection needs "
+    "Shift+drag; when xclip is installed, a drag in copy mode copies to the clipboard.",
+    "run-pi enables tmux extended keys on its private server, so Shift+Enter inserts "
+    "a new line and Enter submits; if the terminal cannot report modifiers, use Ctrl+J.",
+    "A bundle on stdin starts the session through 'run --start'; [S] DONE closes "
+    "it and a completed session is packed with 'run --clean' on exit. One run-pi "
+    "per session at a time.",
+    "With '-- CMD...' run-pi exports the RUN_PI_* env contract and runs CMD "
+    "instead of pi.",
+    "Internal: '--serve-pane FILE' runs the broker in the tmux run window; "
+    "run-pi starts it itself.",
+]
+
+
+def _rows(rows):
+    out = []
+    for left, desc in rows:
+        lines = textwrap.wrap(desc, WIDTH - COL) or [""]
+        if len(left) + 2 < COL:
+            out.append(("  " + left).ljust(COL) + lines[0])
+        else:
+            out.append("  " + left)
+            out.append(" " * COL + lines[0])
+        out.extend(" " * COL + line for line in lines[1:])
+    return out
+
+
+def help_text():
+    lines = ["Usage:"]
+    lines += ["  " + u.format(prog=PROG) for u in _USAGE]
+    lines += ["", "Commands:"] + _rows(_COMMANDS)
+    lines += ["", "Options:"] + _rows(_OPTIONS)
+    lines += ["", "Environment:"] + _rows(_ENV) + [""]
+    for note in _NOTES:
+        lines += textwrap.wrap(note, 80) + [""]
+    return "\n".join(lines).rstrip("\n") + "\n"
+
+
+class _Parser(argparse.ArgumentParser):
+    def error(self, message):
+        raise ConfigError(message)
+
+
+def _build_parser():
+    p = _Parser(prog=PROG, add_help=False)
+    p.add_argument("-s", "--session")
+    p.add_argument("-m", "--model")
+    p.add_argument("-t", "--thinking")
+    p.add_argument("-e", "--extension", action="append")
+    p.add_argument("--auto-start")
+    p.add_argument("--auto-allow")
+    p.add_argument("--auto-end-bytes")
+    p.add_argument("-n", "--dry-run", action="store_true")
+    p.add_argument("--update", action="store_true")
+    p.add_argument("--uninstall", action="store_true")
+    p.add_argument("--check", action="store_true")
+    p.add_argument("--force", action="store_true")
+    p.add_argument("--purge", action="store_true")
+    p.add_argument("-V", "--version", action="store_true")
+    p.add_argument("-h", "--help", action="store_true")
+    return p
+
+
+def parse_args(argv):
+    """Return (namespace, cmd); cmd is None without '--'."""
+    cmd = None
+    if "--" in argv:
+        i = argv.index("--")
+        argv, cmd = argv[:i], argv[i + 1:]
+        if not cmd:
+            raise ConfigError("'--' requires a command")
+    ns, extra = _build_parser().parse_known_args(argv)
+    if extra:
+        raise ConfigError("unexpected argument: %s" % extra[0])
+    if ns.session is not None and not ns.session.strip():
+        raise ConfigError("--session must not be empty")
+    _check_self_flags(ns, cmd)
+    return ns, cmd
+
+
+def _check_self_flags(ns, cmd):
+    if ns.update and ns.uninstall:
+        raise ConfigError("--update and --uninstall are mutually exclusive")
+    if (ns.check or ns.force) and not ns.update:
+        raise ConfigError("--check and --force require --update")
+    if ns.check and ns.force:
+        raise ConfigError("--check and --force are mutually exclusive")
+    if ns.purge and not ns.uninstall:
+        raise ConfigError("--purge requires --uninstall")
+    if ns.update or ns.uninstall:
+        allowed = {"update", "uninstall", "check", "force", "purge", "help", "version"}
+        extras = [k for k, v in vars(ns).items() if v and k not in allowed]
+        if extras or cmd is not None:
+            raise ConfigError("--update and --uninstall take no other options")
+
+
+def flag_values(ns):
+    """Map parsed flags to raw config-key strings (None when absent)."""
+    return {
+        "model": ns.model,
+        "thinking": ns.thinking,
+        "extensions": "\n".join(ns.extension) if ns.extension else None,
+        "auto_start": ns.auto_start,
+        "auto_allow": ns.auto_allow,
+        "auto_end_bytes": ns.auto_end_bytes,
+    }
+
+
+def main(argv=None, env=None, stdin=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    env = dict(os.environ if env is None else env)
+    stdin = sys.stdin if stdin is None else stdin
+    if argv[:1] == ["ctl"]:
+        return ctl_main(argv[1:], env)
+    if argv[:1] == ["--serve-pane"]:
+        if len(argv) != 2:
+            print("%s: error: --serve-pane takes one file" % PROG, file=sys.stderr)
+            return 2
+        return serve_pane(argv[1], env)
+    try:
+        ns, cmd = parse_args(argv)
+        if ns.help:
+            sys.stdout.write(help_text())
+            return 0
+        if ns.version:
+            print("%s %s" % (PROG, VERSION))
+            return 0
+        if ns.update or ns.uninstall:
+            return self_main(ns, env, VERSION)
+        settings = load_settings(env, flag_values(ns))
+    except ConfigError as exc:
+        print("%s: error: %s" % (PROG, exc), file=sys.stderr)
+        return 2
+    bundle = None
+    if ns.session is None:
+        if stdin.isatty():
+            print("%s: error: bind a session with -s SESSION or pipe a bundle "
+                  "on stdin" % PROG, file=sys.stderr)
+            return 1
+        bundle = stdin.read()
+        if not bundle.strip():
+            print("%s: error: empty bundle on stdin" % PROG, file=sys.stderr)
+            return 1
+    try:
+        return launch(settings, ns.session, cmd, env, dry_run=ns.dry_run, bundle=bundle)
+    except RunCancelled:
+        print("%s: session start cancelled" % PROG, file=sys.stderr)
+        return 130
+    except (LauncherError, RunError, TmuxError) as exc:
+        print("%s: error: %s" % (PROG, exc), file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

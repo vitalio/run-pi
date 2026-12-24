@@ -1,0 +1,251 @@
+import json
+import os
+import socket
+import threading
+import unittest
+
+import helpers
+import config
+import broker
+import runcli
+
+TOKEN = "tok-123"
+
+
+class BrokerCase(helpers.TmpDirCase):
+    def start(self, mode="accept", allowed_uid=None, env=None, **settings):
+        for name in ("rw", "hold", "work"):
+            os.mkdir(os.path.join(self.tmp, name), 0o700)
+        self.log = os.path.join(self.tmp, "log")
+        self.hold_dir = os.path.join(self.tmp, "hold")
+        self.sock = os.path.join(self.tmp, "rw", "s.sock")
+        s = config.defaults()
+        s.update(settings)
+        cli = runcli.RunCli(s, dict(env or {}, FAKE_RUN_LOG=self.log, FAKE_RUN_MODE=mode),
+                            runcli.hold_path(self.hold_dir),
+                            run_bin=helpers.make_fake_run(self.tmp))
+        self.windows = []
+        self.broker = broker.Broker("S", TOKEN, self.sock, cli, s,
+                                    os.path.join(self.tmp, "work"),
+                                    self.windows.append, allowed_uid)
+        self.broker.bind()
+        thread = threading.Thread(target=self.broker.serve_forever)
+        thread.start()
+        self.addCleanup(self.broker.close)
+        self.addCleanup(thread.join)
+        self.addCleanup(self.broker.shutdown)
+
+    def call(self, **req):
+        req.setdefault("token", TOKEN)
+        req.setdefault("action", "run")
+        if req["action"] == "run":
+            req.setdefault("script", "echo hi")
+        return self.raw(json.dumps(req).encode() + b"\n")
+
+    def raw(self, data):
+        with socket.socket(socket.AF_UNIX) as conn:
+            conn.settimeout(10)
+            conn.connect(self.sock)
+            conn.sendall(data)
+            buf = b""
+            while not buf.endswith(b"\n"):
+                chunk = conn.recv(65536)
+                if not chunk:
+                    break
+                buf += chunk
+        return json.loads(buf)
+
+    def rows(self):
+        if not os.path.exists(self.log):
+            return []
+        with open(self.log) as handle:
+            return [json.loads(line) for line in handle]
+
+
+class BrokerTest(BrokerCase):
+    def test_accept_flow(self):
+        self.start()
+        res = self.call()
+        self.assertEqual((res["ok"], res["outcome"], res["output"], res["prompt"]),
+                         (True, "ok", "hello", None))
+        propose, execute = self.rows()
+        self.assertIn("--propose", propose["args"])
+        self.assertEqual(propose["stdin"], "echo hi")
+        self.assertEqual(execute["args"], ["--expect-sha256", "abc123", "--json-out",
+                                           execute["args"][3], "S/3"])
+        self.assertEqual(self.windows, ["run", "agent"])
+        self.assertEqual(execute["env"]["RUN_BLOCK_HANDOFF"], "tool")
+
+    def check_step(self, proposed, doc_step, expected):
+        self.start(env={"FAKE_RUN_PROPOSE_STEP": proposed, "FAKE_RUN_DOC_STEP": doc_step})
+        res = self.call()
+        self.assertEqual((res["step"], res["output"]),
+                         (expected, "result of " + doc_step))
+
+    def test_result_step_comes_from_document(self):
+        self.check_step("S/3", "S/4_1", "S/4_1")
+
+    def test_result_step_without_session_prefix(self):
+        self.check_step("S/3", "4", "S/4")
+
+    def test_archived_session_result_belongs_to_new_step(self):
+        self.check_step("S/1", "S/2", "S/2")
+
+    def test_socket_permissions(self):
+        self.start()
+        self.assertEqual(os.stat(self.sock).st_mode & 0o777, 0o600)
+
+    def test_rejects_insecure_directory(self):
+        os.mkdir(os.path.join(self.tmp, "open"), 0o755)
+        b = broker.Broker("S", TOKEN, os.path.join(self.tmp, "open", "s"), None,
+                          config.defaults(), self.tmp)
+        with self.assertRaises(runcli.RunError):
+            b.bind()
+
+    def test_prompt_returned_separately(self):
+        self.start("prompt")
+        res = self.call()
+        self.assertEqual((res["output"], res["prompt"]), ("hello", "please continue"))
+        self.assertNotIn("tool_result", res)
+
+    def check_not_run(self, mode, outcome):
+        self.start(mode)
+        res = self.call()
+        self.assertEqual(res["outcome"], outcome)
+        self.assertIn("NOT RUN", res["output"])
+
+    def test_human_reject(self):
+        self.check_not_run("reject", "not-run")
+
+    def test_abort(self):
+        self.check_not_run("abort", "aborted")
+
+    def test_missing_result_file_rejects(self):
+        self.start("missing")
+        res = self.call()
+        self.assertEqual((res["ok"], res["outcome"]), (True, "not-run"))
+        self.assertIn("NOT RUN", res["output"])
+        self.assertTrue(any("--reject" in r["args"] for r in self.rows()))
+        self.assertEqual(self.windows, ["run", "agent"])
+
+    def test_forbidden_fields_never_reach_run(self):
+        self.start()
+        for key in ("sandbox", "workdir", "approve_cmd", "config"):
+            with self.subTest(key=key):
+                res = self.call(**{key: "x"})
+                self.assertFalse(res["ok"])
+                self.assertIn("forbidden", res["error"])
+        self.assertFalse(self.call(action="settings")["ok"])
+        self.assertEqual(self.rows(), [])
+
+    def test_bad_token(self):
+        self.start()
+        for token in ("wrong", "", 5):
+            with self.subTest(token=token):
+                self.assertEqual(self.call(token=token)["error"], "unauthorized")
+        self.assertEqual(self.raw(b"garbage\n")["error"], "unauthorized")
+        self.assertEqual(self.rows(), [])
+
+    def test_wrong_peer_uid(self):
+        self.start(allowed_uid=os.getuid() + 1)
+        self.assertEqual(self.call()["error"], "forbidden peer")
+        self.assertEqual(self.rows(), [])
+
+    def test_cross_session_fix_target(self):
+        self.start()
+        self.assertIn("another session", self.call(fix_target="other/2")["error"])
+        self.assertEqual(self.rows(), [])
+        res = self.call(fix_target="S/3")
+        self.assertTrue(res["ok"])
+        propose, execute = self.rows()
+        self.assertEqual(propose["args"][propose["args"].index("--fix-target") + 1], "S/3")
+        self.assertEqual(execute["args"][0], "--fix")
+        self.assertEqual(res["step"], "S/3_1")
+
+    def test_output_capped(self):
+        self.start("big", tool_result_max_bytes=300)
+        out = self.call()["output"]
+        self.assertLessEqual(len(out.encode()), 300)
+        self.assertTrue(out.endswith("[output truncated]"))
+
+    def test_oversized_request(self):
+        self.start()
+        for _ in range(5):
+            with self.subTest():
+                res = self.raw(b'{"token":"%s","x":"' % TOKEN.encode()
+                               + b"a" * (broker.MAX_REQUEST_BYTES + 10) + b'"}\n')
+                self.assertFalse(res["ok"])
+                self.assertEqual(res["error"], "request too large")
+        self.assertEqual(self.rows(), [])
+
+    def test_limit_sized_request_with_trailing_bytes(self):
+        self.start()
+        head = b'{"token":"%s","action":"run","x":"' % TOKEN.encode()
+        pad = broker.MAX_REQUEST_BYTES - len(head) - 2
+        line = head + b"a" * pad + b'"}'
+        self.assertEqual(len(line), broker.MAX_REQUEST_BYTES)
+        res = self.raw(line + b"\n" + b"extra")
+        self.assertNotEqual(res.get("error"), "request too large")
+
+    def test_reasoning_sanitized_to_file(self):
+        self.start()
+        self.call(reasoning="think \x1b[31mred\x1b[0m\x07 done")
+        self.assertEqual(self.rows()[0]["reasoning"], "think red done")
+
+    def test_error_has_no_traceback(self):
+        self.start()
+        self.broker.cli.run_bin = os.path.join(self.tmp, "missing")
+        res = self.call()
+        self.assertFalse(res["ok"])
+        self.assertNotIn("Traceback", res["error"])
+
+    def test_done_action(self):
+        self.start()
+        self.assertTrue(self.call(action="done", note="finished", report="full")["ok"])
+        args = self.rows()[0]["args"]
+        self.assertIn("--no-archive", args)
+        self.assertIn("--report-file", args)
+        marker = os.path.join(self.tmp, "work", "completed")
+        self.assertTrue(os.path.exists(marker))
+        self.call()
+        self.assertFalse(os.path.exists(marker))
+
+
+class HoldLifecycleTest(BrokerCase):
+    def hold_file(self):
+        return runcli.hold_path(self.hold_dir)
+
+    def test_hold_file_env_in_host_dir_and_removed(self):
+        self.start("holdkey")
+        self.call()
+        execute = self.rows()[1]
+        self.assertEqual(execute["env"]["RUN_BLOCK_AUTO_CONFIRM_HOLD_FILE"], self.hold_file())
+        self.assertTrue(self.hold_file().startswith(self.hold_dir))
+        self.assertFalse(execute["hold_exists"])  # key pressed mid-step
+        self.assertFalse(os.path.exists(self.hold_file()))
+
+    def test_no_hold_file_when_not_requested(self):
+        self.start()
+        self.call()
+        self.assertFalse(self.rows()[1]["hold_exists"])
+
+    def test_sticky_keeps_hold(self):
+        self.start()
+        open(runcli.sticky_path(self.hold_dir), "w").close()
+        self.call()
+        self.assertTrue(self.rows()[1]["hold_exists"])
+        self.assertTrue(os.path.exists(self.hold_file()))
+        self.call()
+        os.unlink(runcli.sticky_path(self.hold_dir))
+        self.call()
+        self.assertFalse(os.path.exists(self.hold_file()))
+
+    def test_hold_removed_when_run_dies(self):
+        self.start("missing")
+        open(self.hold_file(), "w").close()
+        self.call()
+        self.assertFalse(os.path.exists(self.hold_file()))
+
+
+if __name__ == "__main__":
+    unittest.main()

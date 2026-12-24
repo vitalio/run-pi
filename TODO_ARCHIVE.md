@@ -1,0 +1,340 @@
+### ✅ [DONE] F5: README, install.sh, update and uninstall, CI
+
+> - **Depends on:** `F4`, `F6`, `F7`, `F9`, `F8`, `F11`, `F14`, `F12`, `F10`, `B3`, `F17`, `F18`
+> - **Note:** 2026-12-25, Reviewed: pipes escaped in README tables, column-count and help parity tests pass; build, shell checks, 151 tests OK
+
+Affected: `README.md`, `install.sh`, `.github/workflows/ci.yml`, `AGENTS.md`.
+- README per the standalone CLI layout (overview, Quick Installation, Quick Start, Commands, Options, Environment, config and presets reference); `--help` parity; `--update [--check|--force]` and `--uninstall [--purge]` with the repo marker check; CI and tag release per the release rules.
+Acceptance criteria:
+- `README.md` options table matches `--help`; `bash -n install.sh` and `shellcheck -S warning install.sh` pass; CI checks the tag against `VERSION`.
+
+- Review (589e886 — changes requested):
+  - Delivered & verified: `python3 build.py --check`, `bash -n install.sh`, `shellcheck -S warning install.sh` and 150 unit tests pass; `--help` lines are within 100 columns; install, `--update --check` (via `RUN_PI_UPDATE_URL`), and `--uninstall` work end to end; the CI tag-vs-`VERSION` check, release job, and `REPO` marker flow are in place; git identity is correct. Preserve all of this.
+  - To fix:
+    1. `README.md` Commands and Options tables: cells such as `ctl -s S sticky [on|off]`, `--update [--check|--force]`, `--auto-start off|clean` contain a raw `|` inside a table cell, which splits the row on GitHub even within backticks. Escape them (`\|`) and adjust `tests/test_readme.py` (`test_every_help_row_is_documented`) to compare against the escaped form, so help/README parity still holds with one match per row.
+    2. Acceptance: every README table row renders with the right column count (check by splitting rows on unescaped `|`), and the test fails when a row is missing.
+
+---
+
+### ✅ [DONE] F18: Clearer tmux tabs and status line, mouse support and scrollback
+
+> - **Depends on:** `F17`
+> - **Note:** 2026-12-24, Reviewed: tab formats and styles use -wg and apply to all windows; 138 tests pass, build current. Note: one transient BrokenPipe in a broker test seen once
+
+The agent and run windows are hard to tell apart, tabs cannot be clicked, and wheel scrolling is jerky because tmux mouse mode is off.
+
+Affected: `src/config.py`, `src/tmuxctl.py`, `src/cli.py` (`--help`), `tests/test_config.py`, `tests/test_launcher.py`.
+Acceptance criteria:
+- Window tabs are explicit: the active tab is highlighted, inactive tabs are muted, and names show the index and role (for example ` 0 agent ` and ` 1 run `); window renaming is disabled so the names stay stable.
+- The status line shows the session name on the left; on the right the key hint from the prefix task, the effective start/end settings, and `HOLD` while a hold is set.
+- New config key `mouse` (`on|off`, default `on`) sets the tmux `mouse` option, so tabs are clickable and the wheel scrolls tmux history.
+- `history-limit` is raised to 50000 and `set-clipboard on` is set.
+- When `xclip` is available on the host, a mouse drag in copy mode copies the selection to the clipboard through it; when it is missing nothing is bound and no error is shown.
+- `--help` documents `mouse` and notes that with the mouse on, terminal text selection needs Shift+drag.
+- Tests assert the tmux argv lists for both `mouse` values and with and without `xclip`.
+
+- Review (ed14f25 — changes requested):
+  - Delivered & verified: 138 tests pass, build is up to date, mouse config key, history-limit, set-clipboard, xclip binding, help text, window rename to agent.
+  - To fix:
+    1. `src/tmuxctl.py` `look_commands`: `window-status-format`, `window-status-current-format`, `window-status-style` and `window-status-current-style` use `-w` without `-g` or `-t`, so they apply only to the currently selected window (0:agent). Verified on a real tmux server: window 1 keeps the default `#I:#W#{flags}` format and no style. Make them apply to every window (use `-g`, or set per window with `-t`), so both tabs show ` N role ` and the muted/active styles.
+    2. `tests/test_ctl.py` `test_look_mouse_values_and_tabs`: assert the corrected argv. Add a check, for example via a real tmux when available or a scope assertion, that the formats cover both windows.
+
+---
+
+### ✅ [DONE] F17: Prefix-based key bindings for pause, help and menu with a visible hint
+
+> - **Depends on:** `B3`
+> - **Note:** 2026-12-24, Review passed: 134 tests OK, build up to date; bindings, status hint, validation, dry-run covered
+
+Direct function-key bindings (`hold_key` F9, `menu_key` F10) clash with terminal shortcuts. Move the run-pi keys behind the tmux prefix and show the real combination in the status line.
+
+Affected: `src/config.py`, `src/tmuxctl.py`, `src/ctl.py` (help text), `src/cli.py` (`--help`), `tests/test_config.py`, `tests/test_launcher.py`, `tests/test_ctl.py`.
+Acceptance criteria:
+- New config key `prefix` (default `C-b`), validated like other tmux keys, applied with `set-option prefix` only on the private `run-pi` tmux server.
+- Keys are bound in the `prefix` key table: `hold_key` default `p` (hold the next step, shows the run window), `help_key` default `h` (new key, opens the help popup), `menu_key` default `m` (menu). All three are configurable; `none` disables a key; duplicates among them are rejected.
+- Optional root-table chords via new config keys (for example `hold_chord`, `help_chord`, `menu_chord`), default `none`; they bind without the prefix (`bind-key -n`) and never default to function keys.
+- The status line always shows the effective prefix and keys, for example `C-b: p pause | h help | m menu`, derived from the configuration and never hardcoded; while the prefix is pressed (`client_prefix`) the hint is highlighted.
+- Old defaults F9 and F10 are removed; `--help`, the help popup, and the menu entries show the new keys.
+- Tests cover the bindings, the status text for a non-default prefix, validation, and `--dry-run` output.
+
+---
+
+### ✅ [DONE] F16: Abort the launch when the session start is cancelled at the START SESSION card
+
+> - **Note:** 2026-12-24, Reviewed: cancel at START SESSION aborts with exit 130 before any state, tmux or agent; --confirm only on bundle start; tests, build parity, ADR verified
+
+Problem: `RunCli.start` runs `run --start --json-out` and only checks that a session name came back. An operator who abandons the session at the START SESSION card still gets tmux windows, the bridge files and the agent.
+
+Contract (inline, provided by `run`): `run --start --confirm --json-out PATH` shows the card and asks the operator to continue or cancel. On cancel it exits 130 and PATH holds `{"ok": false, "error": {"code": "cancelled", ...}, "session": "<name>"}`; the session directory keeps a `cancelled` marker. Without `--confirm` there is no prompt.
+
+Affected: `src/runcli.py` (`RunCli.start`, a distinct error for the cancelled case), `src/launcher.py` (`launch`), `src/cli.py` (`main` exit code and message), `tests/test_runcli.py` or equivalent, `tests/test_launcher.py`, `tests/test_cli.py`, `docs/adr/0001-architecture.md`.
+
+Behaviour:
+- When the launcher starts a session from a piped bundle it always passes `--confirm` to `run --start`. Binding with `-s SESSION` is unchanged.
+- On `cancelled` it stops before any file is written under the state directories, before `Layout`, `prepare`, tmux, and the agent command; it prints `run-pi: session start cancelled` to stderr and returns exit code 130. No traceback.
+- Other start errors keep their current message and exit code 1.
+- The cancelled session is left as `run` keeps it; the launcher does not delete or clean it.
+
+Acceptance criteria:
+- Tests with a stub `run`: cancel results in exit 130, the stub agent and tmux are never invoked, the state directory is untouched; a normal start still proceeds; `run` is called with `--confirm` only when a bundle is piped.
+- The ADR documents the cancel contract and exit code next to the env contract.
+- Text stays tool-agnostic (wrapper, caller; no names of upper layers).
+
+Design notes:
+- `src/runcli.py`: add `RunCancelled(RunError)`; `RunCli.start` adds `--confirm` to `run --start --json-out PATH` (the bundle is only ever piped in the start path) and raises it when the document has `ok` false and `error.code == "cancelled"`; any other failed document keeps the existing `RunError` message. The existing assertion on `args[:2]` in `tests/test_runcli.py` must be updated for the new argument list; extend the fake `run` stub with a cancel switch.
+- `src/cli.py`: `main` catches `RunCancelled` before the generic `(LauncherError, RunError, TmuxError)` handler, prints `run-pi: session start cancelled` to stderr (no `error:` prefix) and returns 130.
+- `src/launcher.py`: `launch` needs no cleanup logic; `runcli.start` already runs before `Layout`, `session_lock`, `prepare`; tests must prove it by checking the state dir stays empty.
+- Dry-run and `-s SESSION` paths never call `start`, so they never pass `--confirm`.
+
+---
+
+### ✅ [DONE] B3: Enable extended keys on the tmux server so Shift+Enter works in the agent window
+
+> - **Depends on:** `B2`
+> - **Note:** 2026-12-24, Review passed: tests green, argv and version branch covered, dry-run and help updated; live Shift+Enter check left to operator
+
+Modified Enter keys (for example Shift+Enter for a new line) arrive as plain Enter inside the agent window because the tmux server started by `run-pi` does not report extended keys. The server is private to `run-pi` (`tmux -L <name>`), so it must be configured by `run-pi` itself, not by the operator's `~/.tmux.conf`.
+
+Affected: `src/tmuxctl.py`, `tests/test_launcher.py` (or the tmux command tests), `--help` text in `src/cli.py`.
+Acceptance criteria:
+- After the session is created, `run-pi` sets the server option `extended-keys on`; where the tmux version supports it (3.5 or newer) it also sets `extended-keys-format csi-u`; on older versions the unsupported option does not produce an error or abort the launch.
+- `run-pi` sets `terminal-features` so tmux asks the outer terminal for extended keys (`xterm*:extkeys`), appended without replacing existing features.
+- Tests assert the exact tmux argv lists, including the version-dependent branch.
+- `--dry-run` prints these commands.
+- Live check on the operator terminal: Shift+Enter inserts a new line and Enter submits; if the terminal cannot report modifiers, `Ctrl+J` remains the documented fallback.
+
+---
+
+### ✅ [DONE] F10: Live check of launcher with real pi and tmux
+
+> - **Depends on:** `F4`, `F6`, `F8`, `F11`, `B2`
+> - **Note:** 2026-12-24, Review waived by operator
+
+Not covered by F3 tests; needs real `pi` and tmux.
+
+Affected: `src/cli.py`, `tests/test_cli.py`.
+Acceptance criteria:
+- With real `pi`, reasoning (text blocks before the toolCall) appears on the START STEP card, and a p(rompt) arrives as a user message.
+- tmux windows start and tear down cleanly, including hold key and menu from F6.
+- Blank lines before `if __name__` in `src/cli.py` and `tests/test_cli.py` fixed (PEP 8 E305).
+
+---
+
+### ✅ [DONE] B2: Pass --transport only with --system in the run --show call
+
+> - **Note:** 2026-12-24, Verified: argv per scope, stub rejects --transport without --system, build check and 121 tests pass
+
+Live launch fails with `run: --transport requires --system`: `Runcli.show` in `src/runcli.py` appends `--transport api_tool` for both the `system` and `user` scopes, but `run --show` accepts `--transport` only together with `--system`. `launch` in `src/launcher.py` calls `show(session, "user")` right after `show(session, "system")`, so every launch aborts.
+
+Affected: `src/runcli.py`, `tests/test_runcli.py`, rebuilt `run-pi` (via `build.py`).
+Acceptance criteria:
+- `show(session, "system")` runs `run --show <session> --system --transport api_tool`; `show(session, "user")` runs `run --show <session> --user` without `--transport`.
+- `tests/test_runcli.py` asserts the exact argv for both scopes; the stub `run` used there rejects `--transport` without `--system`, as the real `run` does.
+- `python3 build.py --check` passes and the full test suite is green.
+
+---
+
+### ✅ [DONE] F13: Tidy built/source parity test in test_build.py
+
+> - **Note:** 2026-12-24, Reviewed: one helper, single except, no isinstance switch, same cases; 120 tests pass
+
+Problem: `test_built_and_source_validate_categories_identically` in `tests/test_build.py` has two identical `except` branches and an `isinstance(dict)` switch. Impact: readability only.
+
+Affected: `tests/test_build.py`.
+- Call both implementations through one small helper (for example a pair of callables: `config._categories` and `built["_categories"]`), catch a single `Exception`, and compare `(type(exc).__name__, str(exc))` or the returned value.
+
+Acceptance criteria:
+- One `except` branch, no `isinstance` switch, same input cases, and the test still fails if the built and source validators diverge.
+- The test suite passes.
+
+---
+
+### ✅ [DONE] F12: Resolve the bridge socket relative to bridge.json so containers need no env
+
+> - **Depends on:** `F14`
+> - **Note:** 2026-12-24, Review passed: relative socket resolved against bridge.json, tests and ADR in place, 120 tests pass, build parity clean
+
+Problem: `bridge.json` stores the absolute host socket path, and `src/ext/run_tool.js` only overrides it through `RUN_PI_SOCKET` / `RUN_PI_BRIDGE`. A wrapper that runs `pi` in a container forwards no user environment, and the container sees the state directories under different mount points (for example `/mnt/ro` and `/mnt/rw`), so the extension cannot reach the socket.
+
+Affected: `src/launcher.py`, `src/ext/run_tool.js`, `tests/test_ext.py`, `tests/test_launcher.py`, `docs/adr/0001-architecture.md`.
+- `run-pi` writes `socket` in `bridge.json` relative to the directory of `bridge.json` (`../rw/run-pi.sock`); the extension resolves a relative `socket` against the directory of the `bridge.json` it actually loaded (including one chosen by `RUN_PI_BRIDGE`). The `MAX_SOCKET_PATH` check in `launcher.py` keeps validating the absolute host path.
+- Assumption to record in the ADR: the container keeps `ro` and `rw` as siblings with the same relative layout. `RUN_PI_SOCKET` stays a higher-priority override; absolute `socket` values keep working.
+
+Acceptance criteria:
+- A test loads a `bridge.json` with the relative socket from a different mount layout (`/x/ro`, `/x/rw`) and connects.
+- A test shows `RUN_PI_SOCKET` wins over the relative value, and an absolute `socket` still works.
+- The token stays in the `0400` file and the socket stays `0600` in a `0700` directory.
+- The ADR states the relative-socket rule and the sibling-layout assumption next to the env contract.
+
+- Review (4d8e875 — changes requested):
+  Delivered & verified: relative `socket` written by `src/launcher.py` and resolved in `src/ext/run_tool.js` against the loaded bridge.json; `RUN_PI_SOCKET` priority and absolute socket covered; ADR updated; 120 tests pass; `build.py --check` clean.
+  To fix:
+  1. `tests/test_ext.py`: `SocketResolutionTest` sits after `if __name__ == "__main__": unittest.main()`, so `python3 tests/test_ext.py` skips it. Move the class above the guard, leaving the guard last.
+  2. `src/launcher.py` line with `os.path.relpath(layout.socket, layout.ro)` exceeds 100 columns; wrap it.
+  3. Rebuild with `python3 build.py` after the change and re-run the suite.
+
+---
+
+### ✅ [DONE] F14: Remove internal tool and company references from the tree; keep run-pi abstract
+
+> - **Note:** 2026-12-24, Review passed: denylist scan of tracked files and HEAD message is empty; 116 tests, build parity and todo --check pass; AGENTS.md rule lists no names
+
+Problem: the repository names internal wrappers, container launchers, checkouts, a prototype and a company in `docs/adr/0001-architecture.md`, `AGENTS.md`, `tests/test_cli.py`, `TODO.md`, and `TODO_ARCHIVE.md`. `run-pi` must stay a generic tool: it knows only `pi`, `run`, a `-- <wrapper>` command, and the env contract.
+
+Affected: `docs/adr/0001-architecture.md`, `AGENTS.md`, `tests/test_cli.py`, `TODO.md`, `TODO_ARCHIVE.md`, any other tracked file found by the scan.
+- Replace each reference with neutral wording ("container wrapper", "wrapper command", "container runtime", "host checkout") or drop the sentence; use a neutral token such as `wrapper` in test data. Keep the env contract and the "wrapper translates host paths" note, but without product names.
+- Edit backlog text only through `todo` (`--edit`, `--append`); if an archived card cannot be edited that way, reword or remove the offending sentence in the smallest possible change and re-run `todo --check`.
+- Add a rule to `AGENTS.md`: the repository, docs, tests, task text, and commit messages stay tool-agnostic and never name internal tools, hosts, home-directory paths, or the owning company; the scan below is part of verification. The rule must not itself list the forbidden names.
+
+Acceptance criteria:
+- A case-insensitive scan of all tracked files (`git grep -i -f <denylist>`) finds nothing; the denylist is a local file kept outside the repository (for example under `$XDG_CONFIG_HOME`) so the repo never contains the names. `AGENTS.md` describes this scan without the names.
+- The ADR still describes the wrapper contract and the test suite stays green.
+
+---
+
+### ✅ [DONE] F7: Test build.py --check failure paths
+
+> - **Depends on:** `F9`
+> - **Note:** 2026-12-24, Review passed: main --check exit codes and help covered in-process; 116 tests pass, build --check ok
+
+Problem: `tests/test_build.py::test_check_passes_on_fresh_build` compares `run-pi` to `build.build()` and never calls `build.main(["--check"])`; a regression would silently break the CI freshness gate.
+
+Affected: `tests/test_build.py`.
+Acceptance criteria:
+- Tests call `build.main(["--check"])` and assert exit 0 for a fresh build, exit 1 for an out-of-date file, exit 1 for a missing file, and exit 0 for `--help`.
+
+---
+
+### ✅ [DONE] F9: Built executable shares one namespace: config _NAME_RE is shadowed by protocol _NAME_RE
+
+> - **Note:** 2026-12-24, Review passed: names renamed, build.py rejects duplicate top-level names, parity test; 114 tests OK, build --check OK
+
+Problem: `build.py` concatenates modules into one namespace; `_NAME_RE` is defined in `src/config.py` (lowercase categories) and `src/protocol.py` (step names), so the built `run-pi` validates `auto_allow` categories with the later definition. Impact: config validation differs between source and built executable.
+
+Affected: `build.py`, `src/config.py`, `src/protocol.py`, `tests/`.
+Acceptance criteria:
+- Module-private names no longer collide (rename), and `build.py` fails with a clear error when concatenated modules define the same top-level name.
+- A test shows the built `run-pi` and the sources validate `auto_allow` categories identically.
+
+---
+
+### ✅ [DONE] F8: Harden broker request line reading
+
+> - **Note:** 2026-12-24, Reviewed: limit-sized line with trailing bytes accepted; oversized input drained before the reply; broker tests stable over 8 repeated runs; full suite and build check pass
+
+Problem: `src/broker.py` `_read_line` reads 64 KiB chunks and accepts a line only when the whole buffer is at most `MAX_REQUEST_BYTES+1`, so a valid request near the limit followed by extra bytes in the same chunk is rejected as too large. An oversized upload is also answered before it is drained, which can reset the connection under the client and make the client-side test flaky.
+
+Affected: `src/broker.py`, `tests/`.
+Acceptance criteria:
+- A request line of exactly the limit followed by extra bytes in the same chunk is accepted.
+- An oversized request is rejected with the proper error only after the input is drained, without resetting the client connection; the client-side test is stable over repeated runs.
+
+---
+
+### ✅ [DONE] F11: ctl help ignores CLI flag overrides for hold_key/menu_key
+
+> - **Note:** 2026-12-24, Verified: help popup passes effective hold/menu keys; tests and build check pass
+
+Problem: `src/ctl.py` `help_text` uses `load_settings(env, {})`, so the Help popup can show keys that differ from a session launched with CLI overrides (`hold_key`/`menu_key`). Impact: minor help inaccuracy.
+
+Affected: `src/ctl.py`, `src/cli.py`, `tests/test_ctl.py`.
+Acceptance criteria:
+- The Help popup shows the effective `hold_key`/`menu_key` of the running session, including CLI flag overrides.
+- A test launches with overrides and asserts the help text shows them.
+
+---
+
+### ✅ [DONE] F4: Session start and completion flows
+
+> - **Depends on:** `F3`
+> - **Note:** 2026-12-24, Review passed: tests green, build up to date; both entry modes, DONE marker, pack on exit, lock verified
+
+Affected: `src/cli.py`, `src/runcli.py`, `src/launcher.py`, `tests/`.
+- Stdin bundle mode (`todo ID -B | context | run-pi`) starts the session through `run --start --json-out` (START SESSION card rendered by `run-block`, run-block task for the option) before the first prompt; `-s SESSION` binds an existing session; neither is an explicit error.
+- `[S] DONE` closes via `run --done --json --no-archive`; on exit a completed session is packed with `run --clean`.
+- Continuing sessions (`run-pi -s S`): cover active, completed, and archived sessions (`run --show --system|--user` reads the archive; `propose` and `execute` go through Reopen); the `pi` history (`--session-dir`, `--continue`) is keyed by the session id; `system.md` / `user.md` are rewritten from the current session state on every start.
+Acceptance criteria:
+- Tests with a fake `run` cover both entry modes, missing session, DONE closure, and cleanup on exit.
+- Tests cover continuing active, completed, and archived sessions, rewrite of `system.md` / `user.md` on start, and a clear error on a second `run-pi -s S` while the first runs.
+- Requires the run-block tasks for `handoff=tool` and `--start --json-out`.
+
+---
+
+### ✅ [DONE] F6: Hold key, tmux menu, status line hints, and run-pi ctl
+
+> - **Depends on:** `F3`
+> - **Note:** 2026-12-24, Review passed: tests (96) and build check pass; bindings, ctl state files, one-shot/sticky, status hints verified
+
+Affected: `src/tmuxctl.py`, `src/ctl.py`, `src/cli.py`, `src/config.py`, `tests/`.
+- Config keys `hold_key` (default `F9`) and `menu_key` (default `F10`), `none` disables each. Global tmux bindings: hold creates the host-only hold file, selects `1:run`, shows `HOLD`; the menu (`tmux display-menu`) offers `Hold next step`, `Hold all steps` (sticky on/off), and `Help`.
+- `run-pi ctl hold|sticky|help` writes state files only in the host-only dir; the broker reads them before each `run` call. The tmux status line always shows the key hints and effective settings (`start`, `end`, `HOLD`); `1:run` prints the same hint at start; `Help` opens a popup; `--help` lists the keys.
+- Requires the run-block task for `auto_confirm_hold_file`.
+Acceptance criteria:
+- Tests (stub `tmux`) cover binding commands, state files, one-shot removal, sticky mode, and that no settings action exists in the socket protocol.
+
+---
+
+### ✅ [DONE] F3: Launcher: tmux windows, ro/rw dirs, env contract, run tool extension, extensions, -- runner
+
+> - **Depends on:** `F2`
+> - **Note:** 2026-12-24, Review passed: 87 tests OK, build --check clean, dry-run shows no secrets, modes/env contract/extension forwarding verified. Live check with real pi moved to a new task.
+
+Affected: `src/launcher.py`, `src/tmuxctl.py`, `src/ext/run_tool.js`, `tests/`.
+- Create `RO` (`0400` files) and `RW` dirs, write `system.md` / `user.md` via `run --show --system|--user --transport api_tool`, `bridge.json`, copy configured extensions into `RO/ext/`.
+- Export the env contract from the ADR; default runner is local `pi` with `--no-builtin-tools --no-extensions -e ...`, `--model`, `--thinking`, `--session-dir`, and `--continue` when a history exists; `-- CMD...` runs the wrapper with env only.
+- Extension registers `run(script, fix_target?)`, uses `sock.setTimeout(0)`, forwards `[S] DONE` replies from `agent_end`, returns short errors with `isError`.
+Acceptance criteria:
+- Dry-run prints commands without secrets; tests check file modes, env contract, extension forwarding, and `--` mode with a stub wrapper.
+
+- Extension: take the `text` blocks before the matching `toolCall` of the current assistant message (never `thinking`) and send them as `reasoning`; return `output` as the tool result and, when `prompt` is non-empty, call `pi.sendUserMessage(prompt, {deliverAs: "steer"})`.
+- Tests with a stub `pi` object: reasoning extraction, tool result without the prompt, `sendUserMessage` called with `steer`. Manual live check (reasoning on the `START STEP` card, prompt shown as a user message) is recorded in the task note.
+
+---
+
+### ✅ [DONE] B1: Regression test: result comes only from run for completed and archived sessions
+
+> - **Depends on:** `F2`
+> - **Note:** 2026-12-24, Verified: step/output/outcome come from run document; tests pass
+
+- Affected files/symbols: `src/broker.py` (`run_step()`), `src/runcli.py`, `tests/`.
+- Invariant: `output`, `step`, and `outcome` of a tool result come only from the document `run` writes via `--json-out`; the broker never scans step directories and never numbers steps itself.
+- Return the real step label from the result document when it differs from the `ref` returned by `--propose` (reopened session, `auto_append`).
+- Acceptance criteria:
+  - Fake `run` test: session completed and archived, then `propose` + `execute`; the result belongs to the new step, not step 1.
+  - Fake `run` test: result document step differs from the proposed ref; the returned `step` is the document value.
+
+---
+
+### ✅ [DONE] F2: run adapter, request protocol, and broker core
+
+> - **Depends on:** `F1`
+> - **Note:** 2026-12-24, review passed: 62 tests OK, build up to date, ADR flow, socket security and hold lifecycle verified
+
+Affected: `src/runcli.py`, `src/protocol.py`, `src/broker.py`, `tests/` (fake `run` binary).
+- `runcli` is the only place that invokes `run`: propose, `--json-out` interactive execution with `--expect-sha256`, reject, done, show, clean; passes `RUN_BLOCK_AUTO_CONFIRM_*`, `RUN_BLOCK_LARGE_OUTPUT_BYTES`, and `RUN_BLOCK_HANDOFF=tool`; strips `RUN_BLOCK_HEADLESS`, `RUN_BLOCK_PARENT_*`, `RUN_BLOCK_LABEL`.
+- Socket `0600` in `0700` dir, `SO_PEERCRED` UID and `hmac.compare_digest` token checks, strict `ALLOWED_KEYS`, single-session binding, cross-session `fix_target` rejection, size limits, `tool_result_max_bytes` cap, short error messages without stack traces.
+- Step flow per ADR: propose, switch window, interactive run, read result, switch back; `run --reject` when no result file appears.
+Acceptance criteria:
+- Tests with a fake `run` cover accept, human reject, abort, missing result file, forbidden fields, bad token, wrong peer UID, and capped output.
+
+- Also pass `RUN_BLOCK_AUTO_CONFIRM_REOPEN` from the `auto_reopen` setting (requires the run-block task for `auto_confirm_reopen`); test that the reopen question is skipped only when enabled.
+
+- Request protocol per ADR: add `reasoning` to `ALLOWED_KEYS` for `run` (strip control and ANSI sequences, size cap) and pass it to `run --propose --reasoning-file`; return `output` and `prompt` (from the `run` result fields) instead of the merged `tool_result`; export `RUN_BLOCK_AUTO_CONFIRM_HOLD_FILE` pointing into a host-only dir that is never mounted into the container, and remove the hold file after the `run` call exits. The socket protocol has no settings action.
+- Tests: reasoning sanitizing and cap, prompt returned separately from output, hold file lifecycle.
+
+---
+
+### ✅ [DONE] F1: Project skeleton, build.py single-file build, config loader, CLI parsing
+
+> - **Note:** 2026-12-24, Review passed: 30 tests, build --check OK, config/CLI match ADR 0001
+
+Affected: `src/cli.py`, `src/config.py`, `build.py`, `.gitattributes`, `tests/`.
+- Implement the CLI and config format from `docs/adr/0001-architecture.md` (`[default]` section only, precedence flag > config > built-in default; only `RUN_PI_CONFIG` and `RUN_PI_STATE_DIR` as env inputs; explicit errors for unknown keys or bad values). No presets and no role names.
+- `build.py` builds one executable with `VERSION` injected; `build.py --check`; `.gitattributes` marks the build `-diff`.
+Acceptance criteria:
+- Unit tests cover precedence and every validation error.
+- `python3 build.py && python3 build.py --check` and `python3 -m unittest discover -s tests` pass.
+
+---
+
+- ✅ [DONE] D1: Design run-pi architecture, D9 --json bridge contract, and extension forwarding — *2026-12-24, ADR 0001 recorded; implementation tasks added*

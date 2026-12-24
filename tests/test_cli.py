@@ -1,0 +1,120 @@
+import io
+import os
+import unittest
+import unicodedata
+
+from helpers import TmpDirCase, run_cli
+import cli
+from config import ConfigError
+
+
+def width(line):
+    return sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in line)
+
+
+class ParseArgsTest(unittest.TestCase):
+    def test_flags_and_command(self):
+        ns, cmd = cli.parse_args(["-s", "s1", "-m", "m", "-e", "a", "-e", "b",
+                                  "--auto-start", "clean", "--", "wrapper", "-x"])
+        self.assertEqual((ns.session, ns.model, ns.extension), ("s1", "m", ["a", "b"]))
+        self.assertEqual(cmd, ["wrapper", "-x"])
+        self.assertEqual(cli.flag_values(ns)["extensions"], "a\nb")
+
+    def test_no_command(self):
+        self.assertIsNone(cli.parse_args(["-s", "s"])[1])
+
+    def test_errors(self):
+        for argv in (["--"], ["--bogus"], ["stray"], ["-s"], ["-s", " "]):
+            with self.subTest(argv=argv):
+                with self.assertRaises(ConfigError):
+                    cli.parse_args(argv)
+
+
+class MainTest(TmpDirCase):
+    def env(self, text=""):
+        return {"RUN_PI_CONFIG": self.write_config(text)}
+
+    def test_version_and_help(self):
+        code, out, err = run_cli(["-V"])
+        self.assertEqual((code, out.strip(), err), (0, "run-pi " + cli.VERSION, ""))
+        code, out, err = run_cli(["--help"])
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("Usage:", out)
+        self.assertIn("Environment:", out)
+        self.assertEqual(out.count("RUN_PI_CONFIG"), 1)
+
+    def test_help_layout(self):
+        text = cli.help_text()
+        for line in text.splitlines():
+            self.assertLessEqual(width(line), 100, line)
+        for flag in ("--session", "--model", "--thinking", "--extension", "--auto-start",
+                     "--auto-allow", "--auto-end-bytes", "--dry-run", "--version", "--help"):
+            self.assertIn(flag, text)
+
+    def test_argument_error_exit_2(self):
+        code, out, err = run_cli(["--nope"], self.env())
+        self.assertEqual((code, out), (2, ""))
+        self.assertTrue(err.startswith("run-pi: error:"))
+
+    def test_config_error_exit_2(self):
+        code, _, err = run_cli([], self.env("[default]\nbad = 1\n"))
+        self.assertEqual(code, 2)
+        self.assertIn("unknown key 'bad'", err)
+
+    def test_flag_validation_error(self):
+        code, _, err = run_cli(["--auto-start", "x"], self.env())
+        self.assertEqual(code, 2)
+        self.assertIn("auto_start", err)
+
+    def test_missing_explicit_config(self):
+        code, _, err = run_cli([], {"RUN_PI_CONFIG": os.path.join(self.tmp, "no")})
+        self.assertEqual(code, 2)
+        self.assertIn("cannot read", err)
+
+    def test_session_or_bundle_is_required(self):
+        class Tty(io.StringIO):
+            def isatty(self):
+                return True
+
+        code, out, err = run_cli([], self.env("[default]\nmodel = m\n"), Tty())
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("-s SESSION", err)
+        code, out, err = run_cli([], self.env(), io.StringIO(" \n"))
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("empty bundle", err)
+
+    def test_dry_run_needs_session_for_bundle(self):
+        code, _, err = run_cli(["-n"], self.env(), io.StringIO("bundle"))
+        self.assertEqual(code, 1)
+        self.assertIn("--dry-run needs -s", err)
+
+    def test_dry_run_reaches_launcher(self):
+        state = os.path.join(self.tmp, "state")
+        env = dict(self.env("[default]\nmodel = m\n"), RUN_PI_STATE_DIR=state)
+        code, out, err = run_cli(["-s", "s1", "-n"], env)
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("RUN_PI_MODEL=m", out)
+        self.assertFalse(os.path.exists(state))
+
+    def test_cancelled_start_exit_130(self):
+        from unittest import mock
+        from runcli import RunCancelled
+        with mock.patch.object(cli, "launch", side_effect=RunCancelled("x")):
+            code, out, err = run_cli([], self.env(), io.StringIO("bundle"))
+        self.assertEqual((code, out), (130, ""))
+        self.assertEqual(err, "run-pi: session start cancelled\n")
+
+    def test_launcher_error_exit_1(self):
+        code, _, err = run_cli(["-s", "bad/name", "-n"], self.env())
+        self.assertEqual(code, 1)
+        self.assertIn("invalid session name", err)
+
+    def test_serve_pane_arguments(self):
+        self.assertEqual(run_cli(["--serve-pane"])[0], 2)
+        code, _, err = run_cli(["--serve-pane", os.path.join(self.tmp, "none")])
+        self.assertEqual(code, 1)
+        self.assertIn("launch state", err)
+
+
+if __name__ == "__main__":
+    unittest.main()

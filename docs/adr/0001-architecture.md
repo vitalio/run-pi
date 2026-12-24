@@ -1,0 +1,257 @@
+# ADR 0001: run-pi architecture
+
+Status: accepted (design session D1)
+
+## Context
+
+An earlier internal prototype runs `pi` inside a container and
+bridges its `run(script, fix_target?)` tool to `run-block` over a Unix socket
+and two `tmux` windows. It mixes two concerns: the generic bridge between
+`pi` and `run`, and deployment specifics (container runtime, host checkout,
+mounts, gateway status line). The bridge is worth publishing; the rest is not.
+
+`run-block` 0.66 now provides the contract the prototype lacked
+(`docs/adr/0005` in `run-block`): `run --start --json`, `run --propose --json`,
+`run --reject --json`, `run --json-out PATH <ref>` for interactive steps,
+`run --done --json --no-archive`, `run --show --system --transport api_tool`,
+and the settings `auto_confirm_start`, `auto_confirm_allow`,
+`auto_confirm_end_bytes`, `large_output_bytes`.
+
+## Decision
+
+### Split
+
+- `run-pi` (this repository, public): launcher, broker, `pi` extension, config.
+  Knows nothing about container runtimes, checkouts, VCS, or mounts.
+- Container wrapper (internal, separate): thin command that `run-pi ... --
+  <wrapper>` invokes; it builds the container `pi` command line from the
+  env contract. Owns mounts, the host checkout check, and gateway extensions.
+
+### CLI
+
+    run-pi [-s SESSION] [-m MODEL] [-t THINKING] [-e EXT]...
+           [--auto-start off|clean] [--auto-allow CATS]
+           [--auto-end-bytes N] [-- CMD...]
+
+- Without `-s`, a bundle must arrive on stdin (`todo ID -B | context | run-pi`);
+  run-pi starts the session itself. With `-s`, it binds an existing session.
+  No "latest session" discovery. No clipboard mode.
+- Default runner is local `pi`. With `-- CMD...` run-pi only exports the env
+  contract and executes CMD; it never appends `pi` flags, because paths seen
+  inside a container differ from host paths. The wrapper builds the `pi`
+  command (`--no-extensions -e ...`) from the env.
+- Precedence: flag > `[default]` config section > built-in default.
+- No presets and no role concepts (plan/work/review) in run-pi: callers such
+  as the wrapper choose settings through flags or their own `RUN_PI_CONFIG`.
+  The only env inputs are `RUN_PI_CONFIG` and `RUN_PI_STATE_DIR`.
+
+### Host-to-wrapper env contract
+
+`RUN_PI_SESSION`, `RUN_PI_RO_DIR`, `RUN_PI_RW_DIR`, `RUN_PI_SOCKET`,
+`RUN_PI_SYSTEM_FILE`, `RUN_PI_USER_FILE`, `RUN_PI_EXT_FILE` (the run tool
+extension), `RUN_PI_EXTENSIONS` (newline-separated extra extension paths),
+`RUN_PI_MODEL`, `RUN_PI_THINKING`, `RUN_PI_SESSION_DIR` (per-session `pi`
+history), `RUN_PI_RESUME` (`0`|`1`). All paths are host paths. The bridge
+token is delivered through `bridge.json` in the read-only dir, not env.
+
+`bridge.json` stores `socket` relative to its own directory (`../rw/run-pi.sock`);
+the extension resolves it against the `bridge.json` it loaded (also one chosen
+by `RUN_PI_BRIDGE`), so a container needs no env. Assumption: the container
+keeps `ro` and `rw` as siblings with the same relative layout, wherever they
+are mounted. `RUN_PI_SOCKET` stays a higher-priority override and absolute
+`socket` values keep working. The host-side `MAX_SOCKET_PATH` check still
+validates the absolute path.
+
+### Session start and cancel contract
+
+When a session is started from a piped bundle, the wrapper calls
+`run --start --confirm --json-out PATH`, so the operator can continue or
+cancel at the START SESSION card. On cancel `run` exits 130 and PATH holds
+`{"ok": false, "error": {"code": "cancelled", ...}, "session": "<name>"}`;
+the session directory keeps a `cancelled` marker. run-pi then stops before
+creating any state directory, window or agent process, prints
+`run-pi: session start cancelled` to stderr and exits 130 (no `error:`
+prefix). It never deletes the cancelled session. Other start failures keep
+exit code 1. Binding with `-s SESSION` and `--dry-run` never start a
+session and never pass `--confirm`.
+
+### Read-only and read-write dirs
+
+- `RO` (`0700` dir, files `0400`): `system.md` and `user.md` (from
+  `run --show --system|--user --transport api_tool`), the run tool extension,
+  `ext/` copies of configured extensions, `bridge.json` (socket, session,
+  token). `RW` (`0700`): only the `0600` socket.
+- `system.md` already carries the tool-call rule through
+  `--transport api_tool`, so the prototype `tool-note.md` is dropped.
+
+### Config
+
+`~/.config/run-pi/config` (INI, stdlib `configparser`):
+
+    [default]
+    model = ...
+    thinking = ...
+    extensions = /path/pi-agent-budget.js, ...
+    auto_start = off | clean
+    auto_allow = git-history, ...
+    auto_end_bytes = 0
+    auto_reopen = off | on
+    large_output_bytes = 100000
+    tool_result_max_bytes = 524288
+    prefix = C-b           ; tmux prefix of the private run-pi server
+    hold_key = p           ; prefix-table keys; tmux key name, none = off
+    help_key = h
+    menu_key = m
+    hold_chord = none      ; optional root-table chords (no prefix)
+    help_chord = none
+    menu_chord = none
+
+### Approval levels
+
+The broker exports the effective values to every `run` call as
+`RUN_BLOCK_AUTO_CONFIRM_START`, `RUN_BLOCK_AUTO_CONFIRM_ALLOW`,
+`RUN_BLOCK_AUTO_CONFIRM_END_BYTES`, `RUN_BLOCK_AUTO_CONFIRM_REOPEN`,
+`RUN_BLOCK_LARGE_OUTPUT_BYTES` (env wins over `run` config files; the user `run` config is never edited).
+
+- START STEP without findings: `auto_start=clean` skips Enter.
+- START STEP with findings: needs an explicit `y` unless every finding is in
+  `auto_allow`. Never auto-confirmed: findings outside `auto_allow`,
+  `unicode-spoof`, step conflicts, syntax errors. `--fix` uses the same card
+  and settings; `max_fix_attempts` stays a `run` setting.
+- END STEP: auto-confirmed up to `min(auto_end_bytes, large_output_bytes)`
+  bytes; above `large_output_bytes` an explicit `y` stays.
+- Bytes, not tokens: `run` does not count tokens. Spend budgeting is
+  `pi-agent-budget`'s job.
+- `tool_result_max_bytes` caps the text returned to the model. It is
+  independent from the approval budget.
+- Reopening a completed session (the human continues the chat after a
+  `[S] DONE`): `run` asks `Reopen session?` (default No) and only `-y`
+  skips it, which would also skip START STEP. `auto_reopen=on` maps to a new
+  `run-block` setting that skips just this question (run-block task).
+- Not applicable: step conflicts (the broker allocates steps through
+  `--propose`).
+
+### Step flow (per `run` tool call)
+
+1. Validate the request (below).
+2. `run --propose --json [--fix-target REF] --reasoning-file ...` writes the
+   candidate step and returns `proposed_sha256` and findings.
+3. `tmux select-window` to `1:run`; run
+   `run --expect-sha256 H --json-out PATH <session>/<step>` (or the `--fix`
+   form) on the TTY, so `START STEP`, `END STEP`, `e(dit)`, `i(nfo)`, and
+   scrollback behave as in plain `run`.
+4. Read PATH, return `output` (capped) and `prompt` (see below), select `0:agent`.
+5. If `run` died without PATH, call `run --reject` and return `NOT RUN`.
+6. A model reply ending in `[S] DONE` goes through `agent_end` to the broker,
+   which calls `run --done --json --no-archive -m NOTE --report-file F`.
+   On exit run-pi packs a completed session with `run --clean S`.
+
+### Hand-off label (run-block dependency)
+
+END STEP and START SESSION cards say `Copy to clipboard?`, hard-coded in
+`run-block` (`src/ui.py`, `_clipboard_prompt_line()`), and Enter really copies
+to the clipboard. `clipboard=never` would remove the END STEP card. run-block
+gets a `handoff=tool` setting (`RUN_BLOCK_HANDOFF`): a model-oriented label,
+no clipboard use. The broker sets it for every `run` call.
+Starting a session with a card and a machine-readable result needs
+`run --start --json-out PATH` (today `--start` shows the card without data and
+`--start --json` returns data without the card). Both are run-block tasks.
+
+### Reasoning and prompt
+
+- Reasoning (display only): the extension takes the `text` blocks that precede
+  the matching `toolCall` in the current assistant message (via
+  `ctx.sessionManager`; `thinking` blocks are never used) and sends them to
+  the broker as `reasoning`. The broker strips control and ANSI sequences,
+  caps the size, and passes it to `run --propose --reasoning-file`, so it
+  shows in the `START STEP` reasoning field and in `plan.md`. It is never
+  returned to the model.
+- Prompt: text the human writes with `p(rompt)` (`<step>/prompt.md`) must reach
+  the model as a user message, not inside the tool result. `run` reports
+  `output` (without the prompt) and `prompt` (or null) next to the unchanged
+  `tool_result`. The broker returns both; the extension returns `output` as
+  the tool result and calls `pi.sendUserMessage(prompt, {deliverAs: "steer"})`,
+  which `pi` delivers after the tool results of the turn and before the next
+  model request. A skipped step (`NOT RUN`) with a prompt works the same way.
+
+### Hold and keys
+
+- Hold: `run` gets `RUN_BLOCK_AUTO_CONFIRM_HOLD_FILE=<host path>`. While that
+  file exists at decision time, every `auto_confirm_*` decision (start, allow,
+  end, reopen) is ignored and the normal cards with `p(rompt)` are shown. It
+  is checked at each decision, so pressing the key while a step runs still
+  affects `END STEP`.
+- `hold_key` (default `p`, pressed after `prefix`, default `C-b`): a tmux
+  binding that creates the file, selects `1:run`, and shows `HOLD`. One-shot:
+  the broker removes the file when that `run` call exits. `help_key` (default
+  `h`) opens the help popup; `menu_key` (default `m`): `tmux display-menu` with
+  `Hold next step`, `Hold all steps` (sticky on/off), and `Help`. The optional
+  `*_chord` keys bind the same actions without the prefix; no function keys
+  are bound by default. The prefix is set only on the private server.
+- Discoverability: the tmux status line always shows the key hints and the
+  effective settings (`C-b: p pause | h help | m menu | start=clean end=20000`,
+  plus `HOLD`; highlighted while the prefix is pressed); `1:run` prints the same hint at start; `Help` opens a popup
+  (`run-pi ctl help`); `--help` and the README list the keys.
+- `run-pi ctl hold|sticky|help` is the same executable, invoked by tmux on the
+  host. It only writes state files in a host-only dir (not mounted into the
+  container); the broker reads them before each `run` call.
+- The container can never change approval settings: the socket protocol has
+  no settings action (neither loosening nor tightening).
+
+### Security invariants
+
+Socket `0600` in a `0700` dir; `SO_PEERCRED` UID check plus per-launch token
+via `hmac.compare_digest`; strict `ALLOWED_KEYS` per action (reject
+`sandbox`, `workdir`, `approve_cmd`, `config`, cross-session `fix_target`);
+one session per broker; extension uses `sock.setTimeout(0)` (human review may
+take minutes); errors returned with `isError` carry a short message, never a
+stack trace.
+
+### Extensions
+
+Configured `extensions` are copied into `RO/ext/` (`0400`) and passed as
+`--no-extensions -e ...` for local `pi`, or listed in `RUN_PI_EXTENSIONS` for
+wrappers (e.g. `pi-agent-budget`).
+
+### Layout and build
+
+`src/` modules: `cli`, `config`, `runcli` (all `run`
+invocations, one canonical place), `protocol` (request validation), `broker`,
+`tmuxctl` (windows, keys, status line), `ctl` (`run-pi ctl`), `launcher` (dirs, env contract, extensions), `ext/run_tool.js`.
+`build.py` concatenates them into one executable `run-pi` with `VERSION`
+injected and the JS embedded as a string; `.gitattributes` marks the built
+file `-diff`. Standard-library Python only (3.9+).
+
+## Prior art
+
+Checked the examples shipped with the installed `pi` (1.11.0) that load via
+`--no-extensions -e`:
+
+- `permission-gate.ts`: regex list (`rm -rf`, `sudo`, `chmod 777`) on the
+  built-in `bash` tool, `ui.select` Yes/No, blocks without UI.
+- `confirm-destructive.ts`: confirms session clear/switch only.
+- `plan-mode/`: read-only allowlist and plan tracking, no approval ledger.
+- `preset.ts`: named presets for model, thinking, tools, prompt (pi-level;
+  run-pi has none, see CLI).
+
+None offers risk categories with per-category allowance, a persisted step
+ledger, `e(dit)` before run, `i(nfo)`, sandbox modes, or `--fix` repair.
+`run-block` is therefore kept. Not surveyed: third-party `pi` packages (needs
+network access); revisit if a candidate appears.
+
+## Rejected alternatives
+
+- Appending `pi` flags to the `--` command: breaks with container paths.
+- Env overrides for every setting: collide with the `RUN_PI_*` host contract.
+- Presets in run-pi: role names belong to callers, not to the bridge.
+- Settings actions in the container socket: a compromised container could
+  weaken approvals.
+- Rendering cards in run-pi: duplicates `run-block` and loses scrollback.
+- `clipboard=never` to avoid clipboard use: removes the END STEP card.
+
+## Consequences
+
+- run-pi depends on `run-block` >= the release that adds `handoff=tool`,
+  `--start --json-out`, `auto_confirm_reopen`, `auto_confirm_hold_file`, and
+  the `output` / `prompt` result fields; until then labels say `Copy to clipboard?`.
+- The wrapper must translate host paths from the env contract for its container.
