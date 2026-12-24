@@ -1,4 +1,6 @@
-### 🎯 [NEXT] F19: Attach to the session terminal when the bundle is piped on stdin
+### 🔎 [REVIEW] F19: Attach to the session terminal when the bundle is piped on stdin
+
+> - **Note:** Attach uses /dev/tty; missing terminal fails before session start
 
 Problem: when the launcher is started with the bundle piped on stdin, it reads stdin to the end and later runs the final terminal-multiplexer attach command with the inherited stdin. That stdin is the exhausted pipe, not a terminal, so the attach fails right after the session card with `open terminal failed: not a terminal` and the agent window never appears. The session was already started, so a stale session is left behind.
 

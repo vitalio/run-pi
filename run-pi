@@ -1065,6 +1065,14 @@ def prepare(layout, settings, runcli, token):
     return [name for _, name in exts]
 
 
+def open_tty():
+    """Open the controlling terminal for the attach, whatever stdin is."""
+    try:
+        return open("/dev/tty", "rb")
+    except OSError:
+        raise LauncherError("no controlling terminal: run-pi must be started from a terminal")
+
+
 def _child_env(base, contract):
     env = {k: v for k, v in base.items() if k != "TMUX" and k not in CONTRACT_KEYS}
     env.update(contract)
@@ -1116,7 +1124,26 @@ def launch(settings, session, cmd, env, dry_run=False, run_bin="run", pi_bin="pi
         for binary in (tmux_bin, cmd[0] if cmd else pi_bin):
             if not shutil.which(binary):
                 raise LauncherError("cannot find executable: %s" % binary)
-        session = runcli.start(bundle)
+        tty = open_tty()
+        try:
+            session = runcli.start(bundle)
+        except BaseException:
+            tty.close()
+            raise
+    elif not dry_run:
+        tty = open_tty()
+    else:
+        tty = None
+    try:
+        return _launch_bound(settings, session, cmd, env, dry_run, run_bin, pi_bin,
+                             tmux_bin, serve_argv, out, runcli, tty)
+    finally:
+        if tty is not None:
+            tty.close()
+
+
+def _launch_bound(settings, session, cmd, env, dry_run, run_bin, pi_bin, tmux_bin,
+                  serve_argv, out, runcli, tty):
     layout = Layout(settings, session)
     ext_names = [n for _, n in extension_sources(settings)]
     contract = env_contract(layout, settings, ext_names)
@@ -1141,13 +1168,13 @@ def launch(settings, session, cmd, env, dry_run=False, run_bin="run", pi_bin="pi
     try:
         with session_lock(layout):
             return _run_locked(layout, settings, runcli, env, contract, commands,
-                               tmux, run_bin, tmux_bin)
+                               tmux, run_bin, tmux_bin, tty)
     except OSError as exc:
         raise LauncherError("cannot prepare %s: %s" % (layout.base, exc.strerror or exc))
 
 
 def _run_locked(layout, settings, runcli, env, contract, commands, tmux, run_bin,
-                tmux_bin):
+                tmux_bin, tty):
     token = secrets.token_hex(32)
     prepare(layout, settings, runcli, token)
     _clear_marker(layout)
@@ -1163,7 +1190,7 @@ def _run_locked(layout, settings, runcli, env, contract, commands, tmux, run_bin
                 tmux.execute(argv, child)
         except TmuxError as exc:
             raise LauncherError(str(exc))
-        return subprocess.run(commands[-1], env=child).returncode
+        return subprocess.run(commands[-1], env=child, stdin=tty).returncode
     finally:
         if os.path.exists(layout.handoff):
             os.unlink(layout.handoff)

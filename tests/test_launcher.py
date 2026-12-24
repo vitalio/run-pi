@@ -7,6 +7,7 @@ import shutil
 import stat
 import sys
 import unittest
+from unittest import mock
 
 from helpers import TmpDirCase, make_fake_run
 import launcher
@@ -65,6 +66,9 @@ def read_json(path):
     return json.loads(read(path))
 
 
+REAL_OPEN_TTY = launcher.open_tty
+
+
 class LauncherCase(TmpDirCase):
     def setUp(self):
         super().setUp()
@@ -78,6 +82,14 @@ class LauncherCase(TmpDirCase):
                     "RUN_PI_MODEL": "stale", "WRAPPER_LOG": os.path.join(self.tmp, "w.json")}
         self.settings = defaults()
         self.settings.update(state_dir=self.state, config_path="x")
+        self.tty = None
+        patcher = mock.patch.object(launcher, "open_tty", side_effect=self.fake_tty)
+        self.open_tty = patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def fake_tty(self):
+        self.tty = open(os.devnull, "rb")
+        return self.tty
 
     def launch(self, cmd=None, **kw):
         with contextlib.redirect_stdout(io.StringIO()):
@@ -303,6 +315,34 @@ class SessionFlowTest(LauncherCase):
         self.assertEqual(rows[0]["stdin"], "the bundle")
         self.assertEqual(rows[1]["args"][:2], ["--show", "N1"])
         self.assertTrue(os.path.isdir(os.path.join(self.state, "N1", "ro")))
+
+    def test_attach_gets_terminal_stdin_for_piped_bundle(self):
+        self.env["FAKE_RUN_START_SESSION"] = "N1"
+        real = launcher.subprocess.run
+        with mock.patch.object(launcher.subprocess, "run", wraps=real) as spy:
+            with contextlib.redirect_stdout(io.StringIO()):
+                code = launcher.launch(self.settings, None, None, self.env,
+                                       run_bin=self.run_bin, pi_bin=self.pi,
+                                       tmux_bin=self.tmux, serve_argv=["serve"],
+                                       bundle="the bundle")
+        self.assertEqual(code, 0)
+        self.assertIn("attach-session", spy.call_args.args[0])
+        self.assertIs(spy.call_args.kwargs["stdin"], self.tty)
+
+    def test_missing_terminal_fails_before_session_start(self):
+        self.open_tty.side_effect = LauncherError("no controlling terminal: x")
+        with self.assertRaisesRegex(LauncherError, "no controlling terminal"):
+            launcher.launch(self.settings, None, None, self.env, run_bin=self.run_bin,
+                            pi_bin=self.pi, tmux_bin=self.tmux, bundle="b")
+        self.assertEqual(self.run_log(), [])
+        self.assertFalse(os.path.exists(self.state))
+        self.assertFalse(os.path.exists(self.tmux_log))
+
+    def test_open_tty_without_terminal_is_one_line_error(self):
+        with mock.patch("builtins.open", side_effect=OSError("no tty")):
+            with self.assertRaises(LauncherError) as ctx:
+                REAL_OPEN_TTY()
+        self.assertNotIn("\n", str(ctx.exception))
 
     def test_start_failure_launches_nothing(self):
         self.env["FAKE_RUN_START_FAIL"] = "1"

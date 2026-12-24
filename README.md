@@ -140,6 +140,10 @@ settings; HOLD appears while a hold is set. With the mouse on, terminal text
 selection needs Shift+drag. Shift+Enter inserts a new line; use Ctrl+J if the
 terminal cannot report modifiers.
 
+A controlling terminal is required, even when the bundle is piped on stdin:
+the tmux attach uses `/dev/tty`. Without one, `run-pi` fails before starting
+any session.
+
 ## Exit codes
 
 | Code | Meaning |
