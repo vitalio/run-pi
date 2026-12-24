@@ -339,10 +339,53 @@ class SessionFlowTest(LauncherCase):
         self.assertFalse(os.path.exists(self.tmux_log))
 
     def test_open_tty_without_terminal_is_one_line_error(self):
-        with mock.patch("builtins.open", side_effect=OSError("no tty")):
+        with mock.patch.object(launcher, "tty_path", return_value=None):
             with self.assertRaises(LauncherError) as ctx:
                 REAL_OPEN_TTY()
         self.assertNotIn("\n", str(ctx.exception))
+
+    def test_tty_path_resolution_order(self):
+        names = {0: "/dev/pts/0", 1: "/dev/pts/1", 2: "/dev/pts/2"}
+
+        def fake(fd):
+            if fd in names:
+                return names[fd]
+            raise OSError("not a tty")
+
+        with mock.patch("os.ttyname", side_effect=fake):
+            self.assertEqual(launcher.tty_path(), "/dev/pts/1")
+            del names[1]
+            self.assertEqual(launcher.tty_path(), "/dev/pts/2")
+            del names[2]
+            self.assertEqual(launcher.tty_path(), "/dev/pts/0")
+            names[1] = "/dev/tty"
+            names[0] = "/dev/tty"
+            with mock.patch.object(launcher, "_proc_tty_path", return_value="/dev/pts/9"):
+                self.assertEqual(launcher.tty_path(), "/dev/pts/9")
+            del names[0], names[1]
+            with mock.patch.object(launcher, "_proc_tty_path", return_value=None):
+                self.assertIsNone(launcher.tty_path())
+
+    def test_proc_tty_number_maps_to_pts(self):
+        def stat(number):
+            return "1 (a b) S 1 1 1 %d 0 0" % number
+
+        for number, want in ((136 << 8 | 22, "/dev/pts/22"),
+                             (136 << 8 | 5 | (3 << 20), "/dev/pts/773"),
+                             (4 << 8 | 1, None), (0, None)):
+            with self.subTest(number=number):
+                with mock.patch("builtins.open", mock.mock_open(read_data=stat(number))):
+                    self.assertEqual(launcher._proc_tty_path(), want)
+        with mock.patch("builtins.open", side_effect=OSError("x")):
+            self.assertIsNone(launcher._proc_tty_path())
+
+    def test_open_tty_opens_resolved_device(self):
+        with mock.patch.object(launcher, "tty_path", return_value=os.devnull):
+            with REAL_OPEN_TTY() as handle:
+                self.assertEqual(handle.name, os.devnull)
+        with mock.patch.object(launcher, "tty_path", return_value=self.tmp + "/none"):
+            with self.assertRaisesRegex(LauncherError, "cannot open terminal"):
+                REAL_OPEN_TTY()
 
     def test_start_failure_launches_nothing(self):
         self.env["FAKE_RUN_START_FAIL"] = "1"

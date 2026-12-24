@@ -1,4 +1,6 @@
-### 🎯 [NEXT] F20: Attach with the real terminal device, not /dev/tty
+### 🔎 [REVIEW] F20: Attach with the real terminal device, not /dev/tty
+
+> - **Note:** open_tty resolves the real terminal device path; pty attach test added
 
 Problem: since the attach was changed to take its stdin from `open("/dev/tty")` (`open_tty()` in `run-pi`), starting the launcher with the bundle piped on stdin still fails right after the session card, now with `open terminal failed: can't use /dev/tty`. The terminal multiplexer client resolves the name of its stdin with `ttyname()` and rejects the literal name `/dev/tty`; a descriptor opened from `/dev/tty` always reports that name. The session was already started, so a stale session is left behind.
 

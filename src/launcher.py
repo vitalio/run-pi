@@ -169,12 +169,42 @@ def prepare(layout, settings, runcli, token):
     return [name for _, name in exts]
 
 
-def open_tty():
-    """Open the controlling terminal for the attach, whatever stdin is."""
+def _proc_tty_path():
+    """Device path of the controlling terminal from /proc/self/stat, or None."""
     try:
-        return open("/dev/tty", "rb")
-    except OSError:
+        with open("/proc/self/stat", encoding="ascii") as handle:
+            stat = handle.read()
+        number = int(stat[stat.rindex(")") + 2:].split()[4])
+    except (OSError, ValueError, IndexError):
+        return None
+    major = (number >> 8) & 0xfff
+    minor = (number & 0xff) | ((number >> 12) & 0xfff00)
+    if number > 0 and major == 136:
+        return "/dev/pts/%d" % minor
+    return None
+
+
+def tty_path():
+    """Real device path of the controlling terminal (never /dev/tty), or None."""
+    for fd in (1, 2, 0):
+        try:
+            name = os.ttyname(fd)
+        except OSError:
+            continue
+        if name != "/dev/tty":
+            return name
+    return _proc_tty_path()
+
+
+def open_tty():
+    """Open the controlling terminal by its real device path for the attach."""
+    path = tty_path()
+    if path is None:
         raise LauncherError("no controlling terminal: run-pi must be started from a terminal")
+    try:
+        return open(path, "rb")
+    except OSError as exc:
+        raise LauncherError("cannot open terminal %s: %s" % (path, exc.strerror or exc))
 
 
 def _child_env(base, contract):
