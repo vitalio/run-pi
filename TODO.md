@@ -1,6 +1,6 @@
-### 🔎 [REVIEW] F21: Continue a completed session when it is bound with -s
+### 🎯 [NEXT] F21: Continue a completed session when it is bound with -s
 
-> - **Note:** Bound completed or archived sessions are reopened explicitly before the retry
+> - **Note:** changes requested: reopen tests are placed after the __main__ guard
 
 Problem: the README says `-s SESSION` binds an existing session that may be active, completed, or archived, and `auto_reopen` is documented as confirming the reopen. The broker, however, obtains every step with `run --propose --json --session S`, and for a completed session that command exits with code 2 and `{"error": {"code": "session_completed"}}` (for an archived session it first unpacks the archive and then fails the same way). No code path in the launcher reopens the session, so the first tool call in a bound completed session fails and the session cannot be continued.
 
@@ -18,3 +18,8 @@ Acceptance criteria:
 - Tests cover `auto_reopen` on and off (env passed to `run`) and the declined case (not-run result, no proposal made).
 - An already active session never calls reopen.
 - `python3 build.py --check` and the test suite pass.
+
+- Review (e30a4de — changes requested):
+  Delivered & verified: `RunCli.reopen`, `Broker._propose`/`_reopen` (once per completed state, retry once, hold and window handling), declined -> not-run, ADR and README text, `FAKE_RUN` extensions; 166 tests pass, `build.py --check` ok, denylist scan clean.
+  To fix:
+  1. `tests/test_broker.py`: `BrokerReopenTest` is defined after the `if __name__ == "__main__": unittest.main()` guard, so running the file directly skips it. Move the class above the guard (the guard stays last in the file); the full suite must still pass.
