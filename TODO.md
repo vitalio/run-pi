@@ -1,4 +1,6 @@
-### 🎯 [NEXT] F22: Cut the first release: verify release readiness on a green main
+### 🔎 [REVIEW] F22: Cut the first release: verify release readiness on a green main
+
+> - **Note:** Readiness verified: CI green on latest main commit, build --check and 166 tests pass, release job files run-pi and install.sh exist and match README install instructions (raw main URL), VERSION 0.1.0. Release tag to be cut on review pass.
 
 - Bump: `MINOR`
 - Affected files/symbols: `VERSION`, `run-pi` (built executable), `.github/workflows/ci.yml`, `README.md`, `install.sh`.
