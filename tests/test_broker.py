@@ -247,10 +247,6 @@ class HoldLifecycleTest(BrokerCase):
         self.assertFalse(os.path.exists(self.hold_file()))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class BrokerReopenTest(BrokerCase):
     def reopens(self):
         return [r for r in self.rows() if "--reopen" in r["args"]]
@@ -298,3 +294,7 @@ class BrokerReopenTest(BrokerCase):
         self.start()
         self.call()
         self.assertEqual(self.reopens(), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
