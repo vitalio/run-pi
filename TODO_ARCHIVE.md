@@ -1,3 +1,31 @@
+### ✅ [DONE] F21: Continue a completed session when it is bound with -s
+
+> - **Note:** 2026-12-25, Reopen of bound completed/archived sessions verified; tests moved above main guard; 166 tests pass
+
+Problem: the README says `-s SESSION` binds an existing session that may be active, completed, or archived, and `auto_reopen` is documented as confirming the reopen. The broker, however, obtains every step with `run --propose --json --session S`, and for a completed session that command exits with code 2 and `{"error": {"code": "session_completed"}}` (for an archived session it first unpacks the archive and then fails the same way). No code path in the launcher reopens the session, so the first tool call in a bound completed session fails and the session cannot be continued.
+
+Impact: continuing a finished session after a follow-up request, the documented use of `-s`, does not work; an archived session is left unpacked after the failed attempt.
+
+External prerequisite (run-block F183) is delivered: `run --reopen SESSION [-y] (--json | --json-out PATH)` unpacks an archived session, clears the completed mark, asks unless `-y`, `--headless` or `RUN_BLOCK_AUTO_CONFIRM_REOPEN` is on, and reports `reopened` or an error code `declined` / `not_found` / `usage` / `session_cancelled` (there is no `not_completed` code; verify the exact envelope and the behavior for an already active session against `run --help` and a real call before coding). Session state stays owned by run-block; run-pi must not touch session files or marker layout.
+
+Changes (`src/runcli.py`, `src/broker.py`, `docs/adr/0001-architecture.md`, `README.md`, `tests/helpers.py`):
+- `RunCli.reopen(session)` runs `run --reopen SESSION --json-out PATH` like `RunCli.execute` (inherited TTY because the question needs a real TTY, result read from the `--json-out` file, not captured stdout), with the env from `build_env`. It returns normally on `reopened`, raises a distinct error for `declined`, and a generic error for other codes.
+- `Broker.run_step` reopens at most once per bound session, only after `propose` fails with `session_completed`, then retries the proposal once. The broker selects the `1:run` window around the reopen and honors a hold, as for execute. A declined reopen returns an `outcome: not-run` result with a clear message and no step is proposed.
+- Update the ADR reopen paragraph (currently describing `-y` and `auto_reopen` mapping) and README `-s` / `auto_reopen` text to describe the explicit reopen.
+
+Acceptance criteria:
+- Tests (extend `FAKE_RUN` in `tests/helpers.py`) bind a completed session and an archived one, send a tool call, and get the output of the new step, not an error and not an older step.
+- Tests cover `auto_reopen` on and off (env passed to `run`) and the declined case (not-run result, no proposal made).
+- An already active session never calls reopen.
+- `python3 build.py --check` and the test suite pass.
+
+- Review (e30a4de — changes requested):
+  Delivered & verified: `RunCli.reopen`, `Broker._propose`/`_reopen` (once per completed state, retry once, hold and window handling), declined -> not-run, ADR and README text, `FAKE_RUN` extensions; 166 tests pass, `build.py --check` ok, denylist scan clean.
+  To fix:
+  1. `tests/test_broker.py`: `BrokerReopenTest` is defined after the `if __name__ == "__main__": unittest.main()` guard, so running the file directly skips it. Move the class above the guard (the guard stays last in the file); the full suite must still pass.
+
+---
+
 ### ✅ [DONE] F20: Attach with the real terminal device, not /dev/tty
 
 > - **Note:** 2026-12-25, Pass: real device path resolved (stdout/stderr/stdin, then /proc stat), early failure before start, pty test with real tmux, 160 tests OK, build up to date
@@ -329,23 +357,7 @@ Acceptance criteria:
 
 ---
 
-### ✅ [DONE] F3: Launcher: tmux windows, ro/rw dirs, env contract, run tool extension, extensions, -- runner
-
-> - **Depends on:** `F2`
-> - **Note:** 2026-12-24, Review passed: 87 tests OK, build --check clean, dry-run shows no secrets, modes/env contract/extension forwarding verified. Live check with real pi moved to a new task.
-
-Affected: `src/launcher.py`, `src/tmuxctl.py`, `src/ext/run_tool.js`, `tests/`.
-- Create `RO` (`0400` files) and `RW` dirs, write `system.md` / `user.md` via `run --show --system|--user --transport api_tool`, `bridge.json`, copy configured extensions into `RO/ext/`.
-- Export the env contract from the ADR; default runner is local `pi` with `--no-builtin-tools --no-extensions -e ...`, `--model`, `--thinking`, `--session-dir`, and `--continue` when a history exists; `-- CMD...` runs the wrapper with env only.
-- Extension registers `run(script, fix_target?)`, uses `sock.setTimeout(0)`, forwards `[S] DONE` replies from `agent_end`, returns short errors with `isError`.
-Acceptance criteria:
-- Dry-run prints commands without secrets; tests check file modes, env contract, extension forwarding, and `--` mode with a stub wrapper.
-
-- Extension: take the `text` blocks before the matching `toolCall` of the current assistant message (never `thinking`) and send them as `reasoning`; return `output` as the tool result and, when `prompt` is non-empty, call `pi.sendUserMessage(prompt, {deliverAs: "steer"})`.
-- Tests with a stub `pi` object: reasoning extraction, tool result without the prompt, `sendUserMessage` called with `steer`. Manual live check (reasoning on the `START STEP` card, prompt shown as a user message) is recorded in the task note.
-
----
-
+- ✅ [DONE] F3: Launcher: tmux windows, ro/rw dirs, env contract, run tool extension, extensions, -- runner — *2026-12-24, Review passed: 87 tests OK, build --check clean, dry-run shows no secrets, modes/env contract/extension forwarding verified. Live check with real pi moved to a new task.* · depends: `F2`
 - ✅ [DONE] B1: Regression test: result comes only from run for completed and archived sessions — *2026-12-24, Verified: step/output/outcome come from run document; tests pass* · depends: `F2`
 - ✅ [DONE] F2: run adapter, request protocol, and broker core — *2026-12-24, review passed: 62 tests OK, build up to date, ADR flow, socket security and hold lifecycle verified* · depends: `F1`
 - ✅ [DONE] F1: Project skeleton, build.py single-file build, config loader, CLI parsing — *2026-12-24, Review passed: 30 tests, build --check OK, config/CLI match ADR 0001*
