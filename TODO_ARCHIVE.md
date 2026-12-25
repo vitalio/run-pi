@@ -1,3 +1,18 @@
+### ✅ [DONE] F22: Cut the first release: verify release readiness on a green main
+
+> - **Note:** 2026-12-25, Review pass: build --check and 166 tests pass; release artifacts run-pi and install.sh exist and match README; VERSION 0.1.0 is the first release, tagged without further bump
+
+- Bump: `MINOR`
+- Affected files/symbols: `VERSION`, `run-pi` (built executable), `.github/workflows/ci.yml`, `README.md`, `install.sh`.
+- Problem: the project has 19 commits, a `ci.yml` with a tag-gated `release` job and a `VERSION` file, but no release tag has ever been created, so the release job never ran and `install.sh` has nothing to download.
+- Change: confirm release readiness so the review of this task produces the first annotated release tag: CI on `main` is green, `VERSION` matches the intended build, `python3 build.py --check` passes, and the `README.md` install instructions match what a tagged release publishes (artifacts listed in the `release` job).
+- Acceptance criteria:
+  - CI on `main` is green on the latest commit.
+  - `python3 build.py --check` and `python3 -m unittest discover -s tests` pass.
+  - The files attached by the `release` job exist in the repository and are named as in the install instructions.
+
+---
+
 ### ✅ [DONE] F21: Continue a completed session when it is bound with -s
 
 > - **Note:** 2026-12-25, Reopen of bound completed/archived sessions verified; tests moved above main guard; 166 tests pass
@@ -343,20 +358,7 @@ Acceptance criteria:
 
 ---
 
-### ✅ [DONE] F6: Hold key, tmux menu, status line hints, and run-pi ctl
-
-> - **Depends on:** `F3`
-> - **Note:** 2026-12-24, Review passed: tests (96) and build check pass; bindings, ctl state files, one-shot/sticky, status hints verified
-
-Affected: `src/tmuxctl.py`, `src/ctl.py`, `src/cli.py`, `src/config.py`, `tests/`.
-- Config keys `hold_key` (default `F9`) and `menu_key` (default `F10`), `none` disables each. Global tmux bindings: hold creates the host-only hold file, selects `1:run`, shows `HOLD`; the menu (`tmux display-menu`) offers `Hold next step`, `Hold all steps` (sticky on/off), and `Help`.
-- `run-pi ctl hold|sticky|help` writes state files only in the host-only dir; the broker reads them before each `run` call. The tmux status line always shows the key hints and effective settings (`start`, `end`, `HOLD`); `1:run` prints the same hint at start; `Help` opens a popup; `--help` lists the keys.
-- Requires the run-block task for `auto_confirm_hold_file`.
-Acceptance criteria:
-- Tests (stub `tmux`) cover binding commands, state files, one-shot removal, sticky mode, and that no settings action exists in the socket protocol.
-
----
-
+- ✅ [DONE] F6: Hold key, tmux menu, status line hints, and run-pi ctl — *2026-12-24, Review passed: tests (96) and build check pass; bindings, ctl state files, one-shot/sticky, status hints verified* · depends: `F3`
 - ✅ [DONE] F3: Launcher: tmux windows, ro/rw dirs, env contract, run tool extension, extensions, -- runner — *2026-12-24, Review passed: 87 tests OK, build --check clean, dry-run shows no secrets, modes/env contract/extension forwarding verified. Live check with real pi moved to a new task.* · depends: `F2`
 - ✅ [DONE] B1: Regression test: result comes only from run for completed and archived sessions — *2026-12-24, Verified: step/output/outcome come from run document; tests pass* · depends: `F2`
 - ✅ [DONE] F2: run adapter, request protocol, and broker core — *2026-12-24, review passed: 62 tests OK, build up to date, ADR flow, socket security and hold lifecycle verified* · depends: `F1`
