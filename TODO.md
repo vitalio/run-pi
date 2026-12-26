@@ -1,7 +1,7 @@
-### 🎯 [NEXT] F30: Limit consecutive auto-confirmed steps, then hold every step until the operator releases it
+### 🔎 [REVIEW] F30: Limit consecutive auto-confirmed steps, then hold every step until the operator releases it
 
 > - **Depends on:** `F29`
-> - **Note:** changes requested: AutoLimitTest placed after __main__ guard
+> - **Note:** Review remediation: test guard placement, hint_line test moved, touch helper
 
 Wish: auto-confirmation must not run unattended without bound. After N steps in a row that ran without a manual confirmation, run-pi switches on the sticky hold (confirm every step) and keeps it until the operator explicitly switches it off.
 

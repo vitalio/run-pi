@@ -52,6 +52,12 @@ def read_auto(hold_dir):
     return count, limit
 
 
+def touch(path):
+    """Create an empty marker file (idempotent)."""
+    with open(path, "a"):
+        pass
+
+
 def write_auto(hold_dir, count, limit):
     path = os.path.join(hold_dir, AUTO_NAME)
     with open(path + ".tmp", "w", encoding="ascii") as handle:

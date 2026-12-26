@@ -6,7 +6,7 @@ from config import ConfigError, load_settings, state_dir  # build: local
 from config import BINDINGS, KEY_NAMES  # build: local
 from launcher import Layout, LauncherError  # build: local
 from runcli import hold_path, limit_path, sticky_path  # build: local
-from runcli import read_auto, write_auto  # build: local
+from runcli import read_auto, touch, write_auto  # build: local
 
 COMMANDS = ("hold", "sticky", "help", "status")
 USAGE = "usage: run-pi ctl -s SESSION hold | sticky [on|off|toggle] | help [--prefix K ...] | status\n"
@@ -33,7 +33,7 @@ def set_sticky(hold_dir, mode):
     path = sticky_path(hold_dir)
     on = (not os.path.exists(path)) if mode == "toggle" else mode == "on"
     if on:
-        open(path, "a").close()
+        touch(path)
     elif os.path.exists(path):
         os.unlink(path)
     if not on:

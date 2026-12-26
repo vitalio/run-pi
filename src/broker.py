@@ -11,7 +11,7 @@ import threading
 from protocol import MAX_REQUEST_BYTES, ProtocolError  # build: local
 from protocol import cap_text, parse_request  # build: local
 from runcli import ReopenDeclined, RunError, done_path, sticky_path  # build: local
-from runcli import clear_auto, limit_path, read_auto, write_auto  # build: local
+from runcli import clear_auto, limit_path, read_auto, touch, write_auto  # build: local
 from tmuxctl import WINDOW_PI, WINDOW_RUN  # build: local
 
 READ_TIMEOUT = 10.0
@@ -187,8 +187,8 @@ class Broker:
         hold_dir = self._hold_dir()
         auto = read_auto(hold_dir)
         if limit and auto and auto[0] >= limit and not os.path.exists(sticky_path(hold_dir)):
-            open(limit_path(hold_dir), "a").close()
-            open(sticky_path(hold_dir), "a").close()
+            touch(limit_path(hold_dir))
+            touch(sticky_path(hold_dir))
 
     def _hold_prepare(self):
         sticky = sticky_path(os.path.dirname(self.cli.hold_file))

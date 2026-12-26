@@ -26,12 +26,6 @@ class CtlCase(TmpDirCase):
 
 
 class CtlStateTest(CtlCase):
-    def test_hint_line_shows_limit_only_when_set(self):
-        self.assertNotIn("max=", tmuxctl.hint_line(defaults()))
-        s = defaults()
-        s["auto_max_steps"] = 7
-        self.assertIn(" max=7", tmuxctl.hint_line(s))
-
     def test_sticky_off_releases_limit_and_resets_count(self):
         runcli.write_auto(self.hold_dir, 3, 3)
         for name in ("sticky", "sticky-limit"):

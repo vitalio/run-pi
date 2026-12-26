@@ -248,6 +248,12 @@ def read_auto(hold_dir):
     return count, limit
 
 
+def touch(path):
+    """Create an empty marker file (idempotent)."""
+    with open(path, "a"):
+        pass
+
+
 def write_auto(hold_dir, count, limit):
     path = os.path.join(hold_dir, AUTO_NAME)
     with open(path + ".tmp", "w", encoding="ascii") as handle:
@@ -714,8 +720,8 @@ class Broker:
         hold_dir = self._hold_dir()
         auto = read_auto(hold_dir)
         if limit and auto and auto[0] >= limit and not os.path.exists(sticky_path(hold_dir)):
-            open(limit_path(hold_dir), "a").close()
-            open(sticky_path(hold_dir), "a").close()
+            touch(limit_path(hold_dir))
+            touch(sticky_path(hold_dir))
 
     def _hold_prepare(self):
         sticky = sticky_path(os.path.dirname(self.cli.hold_file))
@@ -1441,7 +1447,7 @@ def set_sticky(hold_dir, mode):
     path = sticky_path(hold_dir)
     on = (not os.path.exists(path)) if mode == "toggle" else mode == "on"
     if on:
-        open(path, "a").close()
+        touch(path)
     elif os.path.exists(path):
         os.unlink(path)
     if not on:

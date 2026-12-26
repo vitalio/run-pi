@@ -296,10 +296,6 @@ class BrokerReopenTest(BrokerCase):
         self.assertEqual(self.reopens(), [])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class AutoLimitTest(BrokerCase):
     def sticky(self):
         return os.path.exists(runcli.sticky_path(self.hold_dir))
@@ -374,3 +370,7 @@ class AutoLimitTest(BrokerCase):
         open(runcli.sticky_path(self.hold_dir), "w").close()
         self.broker._reset_auto()
         self.assertTrue(self.sticky())
+
+
+if __name__ == "__main__":
+    unittest.main()
