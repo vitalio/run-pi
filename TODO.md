@@ -1,20 +1,3 @@
-### 🔎 [REVIEW] B9: test_ext node harness times out in the full suite
-
-> - **Note:** Harness env now strips inherited RUN_PI_* via shared helper
-
-Root cause: `tests/test_ext.py` `ExtensionTest.setUpClass` builds the harness env as `dict(os.environ, RUN_PI_BRIDGE=...)`. When the suite runs inside a live run-pi session, an inherited `RUN_PI_SOCKET` (which `src/ext/run_tool.js` `loadBridge` prefers over the socket in `bridge.json`) points the harness at the real broker; the request waits for human review (no timeout by design) and the 60 s subprocess timeout fires. Not a node v24 problem. The sibling test at `tests/test_ext.py:162` already strips `RUN_PI_*`.
-
-Scope:
-- In `tests/test_ext.py`, build the `ExtensionTest` harness env from `os.environ` without any `RUN_PI_*` keys, then set `RUN_PI_BRIDGE` (share one small helper with the existing strip at line ~162, no duplication).
-- Keep `src/ext/run_tool.js` precedence unchanged (env socket wins is intended and tested).
-
-Acceptance criteria:
-- `python3 -m unittest discover -s tests` passes when run inside a session that exports `RUN_PI_SOCKET`, `RUN_PI_SESSION`, etc., and when run with a clean env.
-- `tests.test_ext` finishes in seconds, not at the 60 s timeout.
-- No other test relies on inherited `RUN_PI_*` variables (checked via grep of `os.environ` use in `tests/`).
-
----
-
 ### 🎯 [NEXT] F29: Add --auto-reopen flag matching the auto_reopen config key
 
 > - **Note:** Bump: MINOR

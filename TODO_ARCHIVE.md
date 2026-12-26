@@ -1,3 +1,20 @@
+### ✅ [DONE] B9: test_ext node harness times out in the full suite
+
+> - **Note:** 2026-12-26, Review pass: harness env strips inherited RUN_PI_* via shared helper; full suite green with polluted and clean env; no release (tests-only change)
+
+Root cause: `tests/test_ext.py` `ExtensionTest.setUpClass` builds the harness env as `dict(os.environ, RUN_PI_BRIDGE=...)`. When the suite runs inside a live run-pi session, an inherited `RUN_PI_SOCKET` (which `src/ext/run_tool.js` `loadBridge` prefers over the socket in `bridge.json`) points the harness at the real broker; the request waits for human review (no timeout by design) and the 60 s subprocess timeout fires. Not a node v24 problem. The sibling test at `tests/test_ext.py:162` already strips `RUN_PI_*`.
+
+Scope:
+- In `tests/test_ext.py`, build the `ExtensionTest` harness env from `os.environ` without any `RUN_PI_*` keys, then set `RUN_PI_BRIDGE` (share one small helper with the existing strip at line ~162, no duplication).
+- Keep `src/ext/run_tool.js` precedence unchanged (env socket wins is intended and tested).
+
+Acceptance criteria:
+- `python3 -m unittest discover -s tests` passes when run inside a session that exports `RUN_PI_SOCKET`, `RUN_PI_SESSION`, etc., and when run with a clean env.
+- `tests.test_ext` finishes in seconds, not at the 60 s timeout.
+- No other test relies on inherited `RUN_PI_*` variables (checked via grep of `os.environ` use in `tests/`).
+
+---
+
 ### ✅ [DONE] B8: Startup output of the wrapped agent launcher is not visible in the agent window
 
 > - **Note:** 2026-12-26, review passed: hold binding separator escaped; PTY test with stub wrapper shows startup lines and answerable prompt; build check, ctl/attach/launch tests pass. test_ext node-harness timeout is unrelated (recorded separately)
@@ -348,19 +365,7 @@ Acceptance criteria:
 
 ---
 
-### ✅ [DONE] F8: Harden broker request line reading
-
-> - **Note:** 2026-12-24, Reviewed: limit-sized line with trailing bytes accepted; oversized input drained before the reply; broker tests stable over 8 repeated runs; full suite and build check pass
-
-Problem: `src/broker.py` `_read_line` reads 64 KiB chunks and accepts a line only when the whole buffer is at most `MAX_REQUEST_BYTES+1`, so a valid request near the limit followed by extra bytes in the same chunk is rejected as too large. An oversized upload is also answered before it is drained, which can reset the connection under the client and make the client-side test flaky.
-
-Affected: `src/broker.py`, `tests/`.
-Acceptance criteria:
-- A request line of exactly the limit followed by extra bytes in the same chunk is accepted.
-- An oversized request is rejected with the proper error only after the input is drained, without resetting the client connection; the client-side test is stable over repeated runs.
-
----
-
+- ✅ [DONE] F8: Harden broker request line reading — *2026-12-24, Reviewed: limit-sized line with trailing bytes accepted; oversized input drained before the reply; broker tests stable over 8 repeated runs; full suite and build check pass*
 - ✅ [DONE] F11: ctl help ignores CLI flag overrides for hold_key/menu_key — *2026-12-24, Verified: help popup passes effective hold/menu keys; tests and build check pass*
 - ✅ [DONE] F4: Session start and completion flows — *2026-12-24, Review passed: tests green, build up to date; both entry modes, DONE marker, pack on exit, lock verified* · depends: `F3`
 - ✅ [DONE] F6: Hold key, tmux menu, status line hints, and run-pi ctl — *2026-12-24, Review passed: tests (96) and build check pass; bindings, ctl state files, one-shot/sticky, status hints verified* · depends: `F3`
