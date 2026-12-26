@@ -26,6 +26,28 @@ class CtlCase(TmpDirCase):
 
 
 class CtlStateTest(CtlCase):
+    def test_hint_line_shows_limit_only_when_set(self):
+        self.assertNotIn("max=", tmuxctl.hint_line(defaults()))
+        s = defaults()
+        s["auto_max_steps"] = 7
+        self.assertIn(" max=7", tmuxctl.hint_line(s))
+
+    def test_sticky_off_releases_limit_and_resets_count(self):
+        runcli.write_auto(self.hold_dir, 3, 3)
+        for name in ("sticky", "sticky-limit"):
+            open(os.path.join(self.hold_dir, name), "w").close()
+        self.assertEqual(self.ctl("-s", "S1", "status")[1],
+                         "HOLD all (auto limit reached)\n")
+        self.ctl("-s", "S1", "sticky", "off")
+        self.assertFalse(os.path.exists(runcli.limit_path(self.hold_dir)))
+        self.assertEqual(runcli.read_auto(self.hold_dir), (0, 3))
+        self.assertEqual(self.ctl("-s", "S1", "status")[1], "auto 3 left\n")
+
+    def test_status_shows_remaining_with_hold(self):
+        runcli.write_auto(self.hold_dir, 1, 4)
+        self.ctl("-s", "S1", "hold")
+        self.assertEqual(self.ctl("-s", "S1", "status")[1], "HOLD | auto 3 left\n")
+
     def test_hold_creates_one_shot_file_only_in_hold_dir(self):
         self.assertEqual(self.ctl("-s", "S1", "hold")[0], 0)
         self.assertEqual(os.listdir(self.hold_dir), ["hold"])

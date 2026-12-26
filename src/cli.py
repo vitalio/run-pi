@@ -49,6 +49,8 @@ _OPTIONS = [
      "(config: auto_end_bytes; default 0)."),
     ("--auto-reopen on|off", "Reopen a completed or archived bound session without asking "
      "(config: auto_reopen; default off)."),
+    ("--auto-max-steps N", "After N auto-confirmed steps in a row, hold every step until "
+     "'ctl sticky off' (config: auto_max_steps; default 0 = no limit)."),
     ("-n, --dry-run", "Print the env contract, runner, and tmux commands; change nothing."),
     ("--check", "With --update: report only; exit 10 when a newer version exists."),
     ("--force", "With --update: reinstall even when the version is current."),
@@ -67,15 +69,16 @@ _ENV = [
 _NOTES = [
     "Precedence: flag > [default] section of the config file > built-in default.",
     "Config keys: model, thinking, extensions, auto_start, auto_allow, "
-    "auto_end_bytes, auto_reopen, large_output_bytes, tool_result_max_bytes, "
-    "mouse, prefix, hold_key, help_key, menu_key, hold_chord, help_chord, menu_chord.",
+    "auto_end_bytes, auto_reopen, auto_max_steps, large_output_bytes, "
+    "tool_result_max_bytes, mouse, prefix, hold_key, help_key, menu_key, hold_chord, help_chord, menu_chord.",
     "Keys inside the tmux session are pressed after the prefix (default C-b): "
     "hold_key (default p) holds the next step and shows the run window; help_key "
     "(default h) opens the help popup; menu_key (default m) opens a menu with Hold "
     "next step, Hold all steps on/off, and Help. 'none' disables a key. The optional "
     "hold_chord, help_chord and menu_chord bind the same actions without the prefix "
     "(default none). The status line shows the prefix, the keys and the effective "
-    "start/end settings; HOLD appears while a hold is set.",
+    "start/end settings; HOLD appears while a hold is set, and with auto_max_steps "
+    "the remaining auto-confirmed steps (or HOLD all when the limit caused it).",
     "mouse (on|off, default on) sets the tmux mouse option: tabs are clickable and the "
     "wheel scrolls tmux history. With the mouse on, terminal text selection needs "
     "Shift+drag; when xclip is installed, a drag in copy mode copies to the clipboard.",
@@ -130,6 +133,7 @@ def _build_parser():
     p.add_argument("--auto-allow")
     p.add_argument("--auto-end-bytes")
     p.add_argument("--auto-reopen")
+    p.add_argument("--auto-max-steps")
     p.add_argument("-n", "--dry-run", action="store_true")
     p.add_argument("--update", action="store_true")
     p.add_argument("--uninstall", action="store_true")
@@ -184,6 +188,7 @@ def flag_values(ns):
         "auto_allow": ns.auto_allow,
         "auto_end_bytes": ns.auto_end_bytes,
         "auto_reopen": ns.auto_reopen,
+        "auto_max_steps": ns.auto_max_steps,
     }
 
 

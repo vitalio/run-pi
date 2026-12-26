@@ -6,6 +6,8 @@ import tempfile
 
 HOLD_NAME = "hold"
 STICKY_NAME = "sticky"
+LIMIT_NAME = "sticky-limit"
+AUTO_NAME = "auto-count"
 DONE_NAME = "completed"
 _STRIP_EXACT = ("RUN_BLOCK_HEADLESS", "RUN_BLOCK_LABEL")
 _STRIP_PREFIX = ("RUN_BLOCK_PARENT_",)
@@ -33,6 +35,36 @@ def hold_path(hold_dir):
 
 def sticky_path(hold_dir):
     return os.path.join(hold_dir, STICKY_NAME)
+
+
+def limit_path(hold_dir):
+    """Marker next to the sticky flag: the step limit switched it on."""
+    return os.path.join(hold_dir, LIMIT_NAME)
+
+
+def read_auto(hold_dir):
+    """Return (count, limit) of the auto-confirm step counter, or None."""
+    try:
+        with open(os.path.join(hold_dir, AUTO_NAME), encoding="ascii") as handle:
+            count, limit = (int(x) for x in handle.read().split())
+    except (OSError, ValueError):
+        return None
+    return count, limit
+
+
+def write_auto(hold_dir, count, limit):
+    path = os.path.join(hold_dir, AUTO_NAME)
+    with open(path + ".tmp", "w", encoding="ascii") as handle:
+        handle.write("%d %d\n" % (count, limit))
+    os.replace(path + ".tmp", path)
+
+
+def clear_auto(hold_dir):
+    for path in (os.path.join(hold_dir, AUTO_NAME), limit_path(hold_dir)):
+        try:
+            os.unlink(path)
+        except FileNotFoundError:
+            pass
 
 
 def done_path(work_dir):

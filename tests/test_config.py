@@ -82,6 +82,7 @@ class LoadSettingsTest(TmpDirCase):
             "auto_allow": ["Git", "a b", "-x"],
             "auto_end_bytes": ["-1", "x", "1.5", "", "\u0663"],
             "auto_reopen": ["yes"],
+            "auto_max_steps": ["-1", "x", ""],
             "large_output_bytes": ["0", "abc"],
             "tool_result_max_bytes": ["0"],
             "hold_key": ["F 9", "-x", ""],

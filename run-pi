@@ -88,6 +88,7 @@ SCHEMA = {
     "auto_allow": ([], _categories),
     "auto_end_bytes": (0, _int(0)),
     "auto_reopen": ("off", _choice(("off", "on"))),
+    "auto_max_steps": (0, _int(0)),
     "large_output_bytes": (100000, _int(1)),
     "tool_result_max_bytes": (524288, _int(1)),
     "mouse": ("on", _choice(("on", "off"))),
@@ -201,6 +202,8 @@ import tempfile
 
 HOLD_NAME = "hold"
 STICKY_NAME = "sticky"
+LIMIT_NAME = "sticky-limit"
+AUTO_NAME = "auto-count"
 DONE_NAME = "completed"
 _STRIP_EXACT = ("RUN_BLOCK_HEADLESS", "RUN_BLOCK_LABEL")
 _STRIP_PREFIX = ("RUN_BLOCK_PARENT_",)
@@ -228,6 +231,36 @@ def hold_path(hold_dir):
 
 def sticky_path(hold_dir):
     return os.path.join(hold_dir, STICKY_NAME)
+
+
+def limit_path(hold_dir):
+    """Marker next to the sticky flag: the step limit switched it on."""
+    return os.path.join(hold_dir, LIMIT_NAME)
+
+
+def read_auto(hold_dir):
+    """Return (count, limit) of the auto-confirm step counter, or None."""
+    try:
+        with open(os.path.join(hold_dir, AUTO_NAME), encoding="ascii") as handle:
+            count, limit = (int(x) for x in handle.read().split())
+    except (OSError, ValueError):
+        return None
+    return count, limit
+
+
+def write_auto(hold_dir, count, limit):
+    path = os.path.join(hold_dir, AUTO_NAME)
+    with open(path + ".tmp", "w", encoding="ascii") as handle:
+        handle.write("%d %d\n" % (count, limit))
+    os.replace(path + ".tmp", path)
+
+
+def clear_auto(hold_dir):
+    for path in (os.path.join(hold_dir, AUTO_NAME), limit_path(hold_dir)):
+        try:
+            os.unlink(path)
+        except FileNotFoundError:
+            pass
 
 
 def done_path(work_dir):
@@ -573,6 +606,7 @@ class Broker:
             os.umask(old)
         os.chmod(self.sock_path, 0o600)
         self._sock.listen(4)
+        self._reset_auto()
         self._sock.settimeout(0.2)
 
     def serve_forever(self):
@@ -640,6 +674,48 @@ class Broker:
     # -- actions ----------------------------------------------------------
     def _cap(self, text):
         return cap_text(text or "", self.settings["tool_result_max_bytes"])
+
+    def _hold_dir(self):
+        return os.path.dirname(self.cli.hold_file)
+
+    def _auto_limit(self):
+        """Step limit; 0 unless an auto-confirm setting is active."""
+        s = self.settings
+        if s["auto_start"] != "off" or s["auto_allow"] or s["auto_end_bytes"] > 0:
+            return s["auto_max_steps"]
+        return 0
+
+    def _reset_auto(self):
+        """Start from zero: no counter and no limit-caused sticky hold."""
+        hold_dir = self._hold_dir()
+        if os.path.exists(limit_path(hold_dir)) and os.path.exists(sticky_path(hold_dir)):
+            os.unlink(sticky_path(hold_dir))
+        clear_auto(hold_dir)
+        limit = self._auto_limit()
+        if limit:
+            write_auto(hold_dir, 0, limit)
+
+    def _count_step(self):
+        """Count a step starting without any hold; return the limit or 0."""
+        limit = self._auto_limit()
+        if not limit:
+            return 0
+        hold_dir = self._hold_dir()
+        auto = read_auto(hold_dir)
+        count = auto[0] if auto else 0
+        if os.path.exists(sticky_path(hold_dir)):
+            return limit
+        count = 0 if os.path.exists(self.cli.hold_file) else count + 1
+        write_auto(hold_dir, count, limit)
+        return limit
+
+    def _limit_check(self, limit):
+        """After a counted step: switch the sticky hold on when the limit is reached."""
+        hold_dir = self._hold_dir()
+        auto = read_auto(hold_dir)
+        if limit and auto and auto[0] >= limit and not os.path.exists(sticky_path(hold_dir)):
+            open(limit_path(hold_dir), "a").close()
+            open(sticky_path(hold_dir), "a").close()
 
     def _hold_prepare(self):
         sticky = sticky_path(os.path.dirname(self.cli.hold_file))
@@ -711,6 +787,7 @@ class Broker:
         self._reopened = True
 
     def _interactive(self, ref, sha, path, fix):
+        limit = self._count_step()
         self._hold_prepare()
         self.select_window(WINDOW_RUN)
         try:
@@ -718,6 +795,7 @@ class Broker:
         finally:
             self.select_window(WINDOW_PI)
             self._hold_release()
+            self._limit_check(limit)
         try:
             with open(path, encoding="utf-8") as handle:
                 doc = json.load(handle)
@@ -813,6 +891,8 @@ def hint_line(settings):
     """Key hints and effective approval settings, shown in the status line."""
     state = "start=%s end=%s reopen=%s" % (
         settings["auto_start"], settings["auto_end_bytes"], settings["auto_reopen"])
+    if settings["auto_max_steps"]:
+        state += " max=%d" % settings["auto_max_steps"]
     keys = key_hint(settings)
     return "%s | %s" % (keys, state) if keys else state
 
@@ -1364,13 +1444,30 @@ def set_sticky(hold_dir, mode):
         open(path, "a").close()
     elif os.path.exists(path):
         os.unlink(path)
+    if not on:
+        _release_limit(hold_dir)
     return on
+
+
+def _release_limit(hold_dir):
+    """Sticky off: drop the limit marker and restart the auto-confirm count."""
+    if os.path.exists(limit_path(hold_dir)):
+        os.unlink(limit_path(hold_dir))
+    auto = read_auto(hold_dir)
+    if auto:
+        write_auto(hold_dir, 0, auto[1])
 
 
 def status_text(hold_dir):
     if os.path.exists(sticky_path(hold_dir)):
+        if os.path.exists(limit_path(hold_dir)):
+            return "HOLD all (auto limit reached)"
         return "HOLD all"
-    return "HOLD" if os.path.exists(hold_path(hold_dir)) else ""
+    text = "HOLD" if os.path.exists(hold_path(hold_dir)) else ""
+    auto = read_auto(hold_dir)
+    if auto:
+        text = ("%s | " % text if text else "") + "auto %d left" % max(auto[1] - auto[0], 0)
+    return text
 
 
 def ctl_help_text(settings):
@@ -1622,6 +1719,8 @@ _OPTIONS = [
      "(config: auto_end_bytes; default 0)."),
     ("--auto-reopen on|off", "Reopen a completed or archived bound session without asking "
      "(config: auto_reopen; default off)."),
+    ("--auto-max-steps N", "After N auto-confirmed steps in a row, hold every step until "
+     "'ctl sticky off' (config: auto_max_steps; default 0 = no limit)."),
     ("-n, --dry-run", "Print the env contract, runner, and tmux commands; change nothing."),
     ("--check", "With --update: report only; exit 10 when a newer version exists."),
     ("--force", "With --update: reinstall even when the version is current."),
@@ -1640,15 +1739,16 @@ _ENV = [
 _NOTES = [
     "Precedence: flag > [default] section of the config file > built-in default.",
     "Config keys: model, thinking, extensions, auto_start, auto_allow, "
-    "auto_end_bytes, auto_reopen, large_output_bytes, tool_result_max_bytes, "
-    "mouse, prefix, hold_key, help_key, menu_key, hold_chord, help_chord, menu_chord.",
+    "auto_end_bytes, auto_reopen, auto_max_steps, large_output_bytes, "
+    "tool_result_max_bytes, mouse, prefix, hold_key, help_key, menu_key, hold_chord, help_chord, menu_chord.",
     "Keys inside the tmux session are pressed after the prefix (default C-b): "
     "hold_key (default p) holds the next step and shows the run window; help_key "
     "(default h) opens the help popup; menu_key (default m) opens a menu with Hold "
     "next step, Hold all steps on/off, and Help. 'none' disables a key. The optional "
     "hold_chord, help_chord and menu_chord bind the same actions without the prefix "
     "(default none). The status line shows the prefix, the keys and the effective "
-    "start/end settings; HOLD appears while a hold is set.",
+    "start/end settings; HOLD appears while a hold is set, and with auto_max_steps "
+    "the remaining auto-confirmed steps (or HOLD all when the limit caused it).",
     "mouse (on|off, default on) sets the tmux mouse option: tabs are clickable and the "
     "wheel scrolls tmux history. With the mouse on, terminal text selection needs "
     "Shift+drag; when xclip is installed, a drag in copy mode copies to the clipboard.",
@@ -1703,6 +1803,7 @@ def _build_parser():
     p.add_argument("--auto-allow")
     p.add_argument("--auto-end-bytes")
     p.add_argument("--auto-reopen")
+    p.add_argument("--auto-max-steps")
     p.add_argument("-n", "--dry-run", action="store_true")
     p.add_argument("--update", action="store_true")
     p.add_argument("--uninstall", action="store_true")
@@ -1757,6 +1858,7 @@ def flag_values(ns):
         "auto_allow": ns.auto_allow,
         "auto_end_bytes": ns.auto_end_bytes,
         "auto_reopen": ns.auto_reopen,
+        "auto_max_steps": ns.auto_max_steps,
     }
 
 

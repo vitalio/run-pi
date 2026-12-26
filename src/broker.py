@@ -11,6 +11,7 @@ import threading
 from protocol import MAX_REQUEST_BYTES, ProtocolError  # build: local
 from protocol import cap_text, parse_request  # build: local
 from runcli import ReopenDeclined, RunError, done_path, sticky_path  # build: local
+from runcli import clear_auto, limit_path, read_auto, write_auto  # build: local
 from tmuxctl import WINDOW_PI, WINDOW_RUN  # build: local
 
 READ_TIMEOUT = 10.0
@@ -78,6 +79,7 @@ class Broker:
             os.umask(old)
         os.chmod(self.sock_path, 0o600)
         self._sock.listen(4)
+        self._reset_auto()
         self._sock.settimeout(0.2)
 
     def serve_forever(self):
@@ -145,6 +147,48 @@ class Broker:
     # -- actions ----------------------------------------------------------
     def _cap(self, text):
         return cap_text(text or "", self.settings["tool_result_max_bytes"])
+
+    def _hold_dir(self):
+        return os.path.dirname(self.cli.hold_file)
+
+    def _auto_limit(self):
+        """Step limit; 0 unless an auto-confirm setting is active."""
+        s = self.settings
+        if s["auto_start"] != "off" or s["auto_allow"] or s["auto_end_bytes"] > 0:
+            return s["auto_max_steps"]
+        return 0
+
+    def _reset_auto(self):
+        """Start from zero: no counter and no limit-caused sticky hold."""
+        hold_dir = self._hold_dir()
+        if os.path.exists(limit_path(hold_dir)) and os.path.exists(sticky_path(hold_dir)):
+            os.unlink(sticky_path(hold_dir))
+        clear_auto(hold_dir)
+        limit = self._auto_limit()
+        if limit:
+            write_auto(hold_dir, 0, limit)
+
+    def _count_step(self):
+        """Count a step starting without any hold; return the limit or 0."""
+        limit = self._auto_limit()
+        if not limit:
+            return 0
+        hold_dir = self._hold_dir()
+        auto = read_auto(hold_dir)
+        count = auto[0] if auto else 0
+        if os.path.exists(sticky_path(hold_dir)):
+            return limit
+        count = 0 if os.path.exists(self.cli.hold_file) else count + 1
+        write_auto(hold_dir, count, limit)
+        return limit
+
+    def _limit_check(self, limit):
+        """After a counted step: switch the sticky hold on when the limit is reached."""
+        hold_dir = self._hold_dir()
+        auto = read_auto(hold_dir)
+        if limit and auto and auto[0] >= limit and not os.path.exists(sticky_path(hold_dir)):
+            open(limit_path(hold_dir), "a").close()
+            open(sticky_path(hold_dir), "a").close()
 
     def _hold_prepare(self):
         sticky = sticky_path(os.path.dirname(self.cli.hold_file))
@@ -216,6 +260,7 @@ class Broker:
         self._reopened = True
 
     def _interactive(self, ref, sha, path, fix):
+        limit = self._count_step()
         self._hold_prepare()
         self.select_window(WINDOW_RUN)
         try:
@@ -223,6 +268,7 @@ class Broker:
         finally:
             self.select_window(WINDOW_PI)
             self._hold_release()
+            self._limit_check(limit)
         try:
             with open(path, encoding="utf-8") as handle:
                 doc = json.load(handle)

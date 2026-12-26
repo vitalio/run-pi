@@ -298,3 +298,79 @@ class BrokerReopenTest(BrokerCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AutoLimitTest(BrokerCase):
+    def sticky(self):
+        return os.path.exists(runcli.sticky_path(self.hold_dir))
+
+    def held(self):
+        return [r["hold_exists"] for r in self.rows() if "--json-out" in r["args"]
+                and "--propose" not in r["args"]]
+
+    def steps(self, n):
+        for _ in range(n):
+            self.call()
+
+    def test_limit_zero_never_holds(self):
+        self.start(auto_start="clean")
+        self.steps(4)
+        self.assertFalse(self.sticky())
+        self.assertIsNone(runcli.read_auto(self.hold_dir))
+
+    def test_limit_reached_holds_once_and_every_later_step(self):
+        self.start(auto_start="clean", auto_max_steps=2)
+        self.steps(2)
+        self.assertEqual(self.held(), [False, False])
+        self.assertTrue(self.sticky())
+        self.assertTrue(os.path.exists(runcli.limit_path(self.hold_dir)))
+        self.steps(3)
+        self.assertEqual(self.held(), [False, False, True, True, True])
+        self.assertEqual(runcli.read_auto(self.hold_dir), (2, 2))
+
+    def test_manual_confirmation_does_not_release(self):
+        self.start("holdkey", auto_end_bytes=10, auto_max_steps=1)
+        self.steps(3)
+        self.assertTrue(self.sticky())
+        self.assertTrue(os.path.exists(runcli.limit_path(self.hold_dir)))
+
+    def test_sticky_off_resets_and_resumes(self):
+        self.start(auto_allow=["docs"], auto_max_steps=2)
+        self.steps(2)
+        os.unlink(runcli.sticky_path(self.hold_dir))
+        os.unlink(runcli.limit_path(self.hold_dir))
+        runcli.write_auto(self.hold_dir, 0, 2)
+        self.steps(1)
+        self.assertFalse(self.sticky())
+        self.assertEqual(runcli.read_auto(self.hold_dir), (1, 2))
+        self.assertEqual(self.held()[2:], [False])
+        self.steps(1)
+        self.assertTrue(self.sticky())
+
+    def test_one_shot_hold_resets_counter(self):
+        self.start(auto_start="clean", auto_max_steps=3)
+        self.steps(2)
+        open(runcli.hold_path(self.hold_dir), "w").close()
+        self.steps(1)
+        self.assertEqual(runcli.read_auto(self.hold_dir), (0, 3))
+        self.assertFalse(self.sticky())
+
+    def test_no_counting_without_auto_settings(self):
+        self.start(auto_max_steps=1)
+        self.steps(3)
+        self.assertFalse(self.sticky())
+        self.assertIsNone(runcli.read_auto(self.hold_dir))
+
+    def test_bind_starts_from_zero_and_drops_limit_hold(self):
+        self.start(auto_start="clean", auto_max_steps=1)
+        self.steps(1)
+        self.assertTrue(self.sticky())
+        self.broker._reset_auto()
+        self.assertFalse(self.sticky())
+        self.assertEqual(runcli.read_auto(self.hold_dir), (0, 1))
+
+    def test_operator_sticky_survives_reset(self):
+        self.start(auto_start="clean", auto_max_steps=1)
+        open(runcli.sticky_path(self.hold_dir), "w").close()
+        self.broker._reset_auto()
+        self.assertTrue(self.sticky())

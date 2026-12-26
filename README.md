@@ -81,6 +81,7 @@ run-pi --update --check
 | `--auto-allow CATS` | Comma-separated finding categories confirmed automatically (config: auto_allow). |
 | `--auto-end-bytes N` | Auto-confirm END STEP up to N bytes (config: auto_end_bytes; default 0). |
 | `--auto-reopen on\|off` | Reopen a completed or archived bound session without asking (config: auto_reopen; default off). |
+| `--auto-max-steps N` | After N auto-confirmed steps in a row, hold every step until 'ctl sticky off' (config: auto_max_steps; default 0 = no limit). |
 | `-n, --dry-run` | Print the env contract, runner, and tmux commands; change nothing. |
 | `--check` | With --update: report only; exit 10 when a newer version exists. |
 | `--force` | With --update: reinstall even when the version is current. |
@@ -124,6 +125,7 @@ auto_allow = docs, tests
 | `auto_allow` | `none` | Finding categories confirmed automatically. |
 | `auto_end_bytes` | `0` | Auto-confirm END STEP up to N bytes. |
 | `auto_reopen` | `off` | `on` reopens a completed or archived bound session without asking. |
+| `auto_max_steps` | `0` | After N auto-confirmed steps in a row, hold every step until `ctl sticky off` (0 = no limit). |
 | `large_output_bytes` | `100000` | Output size treated as large by the step runner. |
 | `tool_result_max_bytes` | `524288` | Cap on a tool result returned to pi. |
 | `mouse` | `on` | tmux mouse support (`on`/`off`). |
@@ -137,9 +139,10 @@ auto_allow = docs, tests
 
 Keys inside the tmux session are pressed after the prefix. `none` disables a
 key. The status line shows the prefix, the keys, and the effective start/end
-settings; HOLD appears while a hold is set. With the mouse on, terminal text
-selection needs Shift+drag. Shift+Enter inserts a new line; use Ctrl+J if the
-terminal cannot report modifiers.
+settings; HOLD appears while a hold is set, and with `auto_max_steps` the
+remaining auto-confirmed steps (or HOLD all when the limit caused it). With
+the mouse on, terminal text selection needs Shift+drag. Shift+Enter inserts a
+new line; use Ctrl+J if the terminal cannot report modifiers.
 
 A controlling terminal is required, even when the bundle is piped on stdin:
 the tmux attach reads the real device path of that terminal (never the

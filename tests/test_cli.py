@@ -50,7 +50,7 @@ class MainTest(TmpDirCase):
         for line in text.splitlines():
             self.assertLessEqual(width(line), 100, line)
         for flag in ("--session", "--model", "--thinking", "--extension", "--auto-start",
-                     "--auto-allow", "--auto-end-bytes", "--auto-reopen", "--dry-run",
+                     "--auto-allow", "--auto-end-bytes", "--auto-reopen", "--auto-max-steps", "--dry-run",
                      "--version", "--help"):
             self.assertIn(flag, text)
 
@@ -87,6 +87,22 @@ class MainTest(TmpDirCase):
         code, _, err = run_cli(["--auto-reopen", "yes"], self.env())
         self.assertEqual(code, 2)
         self.assertIn("auto_reopen", err)
+
+    def test_auto_max_steps_flag_precedence_and_invalid(self):
+        for cfg, args, want in (("", [], 0),
+                                ("[default]\nauto_max_steps = 5\n", [], 5),
+                                ("[default]\nauto_max_steps = 5\n",
+                                 ["--auto-max-steps", "2"], 2)):
+            with self.subTest(cfg=cfg, args=args):
+                with mock.patch.object(cli, "launch", return_value=0) as launch:
+                    code, _, err = run_cli(["-s", "S1"] + args, self.env(cfg))
+                self.assertEqual(code, 0, msg=err)
+                self.assertEqual(launch.call_args[0][0]["auto_max_steps"], want)
+        for args in (["--auto-max-steps", "x"], ["--auto-max-steps", "-1"]):
+            with self.subTest(args=args):
+                code, _, err = run_cli(args, self.env())
+                self.assertEqual(code, 2)
+                self.assertIn("auto_max_steps", err)
 
     def test_missing_explicit_config(self):
         code, _, err = run_cli([], {"RUN_PI_CONFIG": os.path.join(self.tmp, "no")})

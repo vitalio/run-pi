@@ -1,21 +1,7 @@
-### 🎯 [NEXT] B6: Menu 'Hold all steps' blanks the agent window
-
-> - **Note:** Bump: PATCH
-
-Problem: choosing the menu entry that sets hold-all-steps on replaces the content of the agent window with the text "sticky on"; the agent output disappears and the tmux session had to be closed.
-
-Required: menu actions call the host control command without writing into the agent pane terminal; the result is shown only in the status line or a transient tmux message, and the agent window stays untouched.
-
-Acceptance criteria:
-- No menu or key binding sends output to the agent pane.
-- Unit tests cover the emitted menu commands for every entry.
-
----
-
-### 🎯 [NEXT] F30: Limit consecutive auto-confirmed steps, then hold every step until the operator releases it
+### 🔎 [REVIEW] F30: Limit consecutive auto-confirmed steps, then hold every step until the operator releases it
 
 > - **Depends on:** `F29`
-> - **Note:** Bump: MINOR
+> - **Note:** auto_max_steps limit implemented; tests, help and README updated
 
 Wish: auto-confirmation must not run unattended without bound. After N steps in a row that ran without a manual confirmation, run-pi switches on the sticky hold (confirm every step) and keeps it until the operator explicitly switches it off.
 
@@ -31,6 +17,20 @@ Required:
 Acceptance criteria:
 - Tests cover: limit 0; limit reached switches sticky on exactly once and every later step is held; a manual confirmation does not release it; explicit sticky off releases it, resets the counter and resumes auto-confirmation; one-shot hold resets the counter; invalid value; flag over config; no counting when auto settings are off.
 - --help rows, README flag and config tables, and the status line text change together.
+
+---
+
+### 🎯 [NEXT] B6: Menu 'Hold all steps' blanks the agent window
+
+> - **Note:** Bump: PATCH
+
+Problem: choosing the menu entry that sets hold-all-steps on replaces the content of the agent window with the text "sticky on"; the agent output disappears and the tmux session had to be closed.
+
+Required: menu actions call the host control command without writing into the agent pane terminal; the result is shown only in the status line or a transient tmux message, and the agent window stays untouched.
+
+Acceptance criteria:
+- No menu or key binding sends output to the agent pane.
+- Unit tests cover the emitted menu commands for every entry.
 
 ---
 

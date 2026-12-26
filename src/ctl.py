@@ -5,7 +5,8 @@ import sys
 from config import ConfigError, load_settings, state_dir  # build: local
 from config import BINDINGS, KEY_NAMES  # build: local
 from launcher import Layout, LauncherError  # build: local
-from runcli import hold_path, sticky_path  # build: local
+from runcli import hold_path, limit_path, sticky_path  # build: local
+from runcli import read_auto, write_auto  # build: local
 
 COMMANDS = ("hold", "sticky", "help", "status")
 USAGE = "usage: run-pi ctl -s SESSION hold | sticky [on|off|toggle] | help [--prefix K ...] | status\n"
@@ -35,13 +36,30 @@ def set_sticky(hold_dir, mode):
         open(path, "a").close()
     elif os.path.exists(path):
         os.unlink(path)
+    if not on:
+        _release_limit(hold_dir)
     return on
+
+
+def _release_limit(hold_dir):
+    """Sticky off: drop the limit marker and restart the auto-confirm count."""
+    if os.path.exists(limit_path(hold_dir)):
+        os.unlink(limit_path(hold_dir))
+    auto = read_auto(hold_dir)
+    if auto:
+        write_auto(hold_dir, 0, auto[1])
 
 
 def status_text(hold_dir):
     if os.path.exists(sticky_path(hold_dir)):
+        if os.path.exists(limit_path(hold_dir)):
+            return "HOLD all (auto limit reached)"
         return "HOLD all"
-    return "HOLD" if os.path.exists(hold_path(hold_dir)) else ""
+    text = "HOLD" if os.path.exists(hold_path(hold_dir)) else ""
+    auto = read_auto(hold_dir)
+    if auto:
+        text = ("%s | " % text if text else "") + "auto %d left" % max(auto[1] - auto[0], 0)
+    return text
 
 
 def ctl_help_text(settings):
