@@ -1,4 +1,4 @@
-### 🎯 [NEXT] B8: Startup output of the wrapped agent launcher is not visible in the agent window
+### 🔵 [WIP] B8: Startup output of the wrapped agent launcher is not visible in the agent window
 
 > - **Note:** Bump: PATCH
 
@@ -37,6 +37,26 @@ Required: menu actions call the host control command without writing into the ag
 Acceptance criteria:
 - No menu or key binding sends output to the agent pane.
 - Unit tests cover the emitted menu commands for every entry.
+
+---
+
+### 🎯 [NEXT] F30: Limit the number of consecutive auto-confirmed steps
+
+> - **Depends on:** `F29`
+> - **Note:** Bump: MINOR
+
+Wish: auto-confirmation must not run unattended without bound. After N steps in a row that ran without a manual confirmation, the next step is held so the operator confirms it by hand; a manual confirmation starts a new run of N.
+
+Required:
+- Config key auto_max_steps (integer, default 0 = no limit) and flag --auto-max-steps N (flag > config > default); invalid values are a usage error (exit 2).
+- The broker keeps a per-session counter of steps that started while no hold was set; when it reaches N, the broker sets the one-shot hold before the next step (same mechanism as the hold key, so the step runner shows its normal prompts and ignores all auto-confirm decisions), and resets the counter once that step was confirmed. A step that ran under a hold (one-shot or sticky) resets the counter.
+- The counter is not persisted: a restart or session re-bind starts from zero.
+- The status line shows the limit and the remaining count while auto-confirmation is active, and HOLD appears when the limit forced a hold.
+- Only meaningful when an auto-confirm setting is active; with all auto settings off the counter is not touched.
+
+Acceptance criteria:
+- Tests cover: limit 0, limit reached forces exactly one hold, reset after a manual confirmation, reset after a sticky or one-shot hold step, invalid value, flag over config, and no counting when auto settings are off.
+- --help rows, README flag and config tables, and the status line text change together.
 
 ---
 
