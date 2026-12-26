@@ -1,5 +1,73 @@
+### 🎯 [NEXT] B6: Menu 'Hold all steps' blanks the agent window
+
+> - **Note:** Bump: PATCH
+
+Problem: choosing the menu entry that sets hold-all-steps on replaces the content of the agent window with the text "sticky on"; the agent output disappears and the tmux session had to be closed.
+
+Required: menu actions call the host control command without writing into the agent pane terminal; the result is shown only in the status line or a transient tmux message, and the agent window stays untouched.
+
+Acceptance criteria:
+- No menu or key binding sends output to the agent pane.
+- Unit tests cover the emitted menu commands for every entry.
+
+---
+
+### 🎯 [NEXT] B7: Keep focus on the agent window and return to it after a card
+
+> - **Depends on:** `B6`
+> - **Note:** Bump: PATCH
+
+Problem: after start the run window is the active one and focus stays there, so the agent output (including the launcher status lines) is not visible and the operator does not know where input goes.
+
+Required: the agent window is active right after start; the broker moves focus to the run window only when a card needs input and returns it to the agent window once the card is resolved.
+
+Acceptance criteria:
+- Start state: agent window selected.
+- Focus returns to the agent window after a resolved card; tests with a stub tmux cover both transitions.
+
+---
+
+### 🎯 [NEXT] B5: Make the active tmux window tab clearly distinct from the status bar
+
+> - **Depends on:** `B7`
+> - **Note:** Bump: PATCH
+
+Problem: the tab style of the current window is `fg=black,bg=green,bold`, which equals the default tmux status bar fill (green), so the active tab looks unfilled while inactive tabs (`fg=colour245,bg=colour236`) look like highlighted buttons. The active window is easy to misread.
+
+Required:
+- Set an explicit status bar fill (`status-style`) so the bar background is neutral and never equal to the active tab fill.
+- Give the active tab a fill and text color that differ from both the bar and the inactive tabs (for example bold light text on a saturated background), with inactive tabs dimmer than the bar text.
+- Keep the look in one place in the tmux look commands; update `--dry-run` output expectations and tests that assert the style options; document the colors in `README.md` if mentioned.
+
+Acceptance criteria:
+- `--dry-run` shows `status-style`, `window-status-style` and `window-status-current-style` with three pairwise different backgrounds or clearly different foregrounds.
+- Unit tests cover the emitted options; `python3 build.py --check` passes.
+
+---
+
+### 🎯 [NEXT] F24: Clear status line and key help: Ctrl+b, p(ause), q(uit), readable settings
+
+> - **Depends on:** `B5`
+> - **Note:** Bump: MINOR
+
+Problem: the status line shows "C-b: p pause | h help | m menu | start=clean end=20000". "C-b" is unclear, and "start=clean end=20000" does not say what it means or which modes exist.
+
+Required:
+- Write the prefix as "Ctrl+b" (map tmux key names to readable form) in the status line and help.
+- Show keys as p(ause), h(elp), m(enu), q(uit).
+- Add a quit key (config quit_key, default q, plus quit_chord like the other keys) that asks for confirmation and then ends the session cleanly (stops the agent and closes the tmux session).
+- Replace "start=... end=..." with self-explanatory text, for example "auto-start: off|clean" and "auto-end: up to N bytes", and document the allowed modes in the help popup and README.
+- Menu content (labels, check marks, explanations) belongs to the interactive menu task, not here.
+
+Acceptance criteria:
+- --help rows, README tables, help popup and tests change together.
+- Quit works from the key, and an unconfirmed quit changes nothing.
+
+---
+
 ### 🎯 [NEXT] F26: Interactive session menu: checkmarks, inline help, per-session changes, hideable entries
 
+> - **Depends on:** `F24`
 > - **Note:** Bump: MINOR
 
 Wish: the tmux menu should show the current state of every switchable setting and let the operator change it for the running session, with a short explanation of each entry shown in the menu itself.
@@ -18,72 +86,9 @@ Acceptance criteria:
 
 ---
 
-### 🎯 [NEXT] F24: Clear status line and key help: Ctrl+b, p(ause), q(uit), readable settings
-
-> - **Note:** Bump: MINOR
-
-Problem: the status line shows "C-b: p pause | h help | m menu | start=clean end=20000". "C-b" is unclear, and "start=clean end=20000" does not say what it means or which modes exist.
-
-Required:
-- Write the prefix as "Ctrl+b" (map tmux key names to readable form) in the status line and help.
-- Show keys as p(ause), h(elp), m(enu), q(uit).
-- Add a quit key (config quit_key, default q, plus quit_chord like the other keys) that asks for confirmation and then ends the session cleanly (stops the agent and closes the tmux session).
-- Replace "start=... end=..." with self-explanatory text, for example "auto-start: off|clean" and "auto-end: up to N bytes", and document the allowed modes in the help popup and README.
-- Menu content (labels, check marks, explanations) belongs to the interactive menu task, not here.
-
-Acceptance criteria:
-- --help rows, README tables, help popup and tests change together.
-- Quit works from the key, and an unconfirmed quit changes nothing.
-
----
-
-### 🎯 [NEXT] B7: Keep focus on the agent window and return to it after a card
-
-> - **Note:** Bump: PATCH
-
-Problem: after start the run window is the active one and focus stays there, so the agent output (including the launcher status lines) is not visible and the operator does not know where input goes.
-
-Required: the agent window is active right after start; the broker moves focus to the run window only when a card needs input and returns it to the agent window once the card is resolved.
-
-Acceptance criteria:
-- Start state: agent window selected.
-- Focus returns to the agent window after a resolved card; tests with a stub tmux cover both transitions.
-
----
-
-### 🎯 [NEXT] B6: Menu 'Hold all steps' blanks the agent window
-
-> - **Note:** Bump: PATCH
-
-Problem: choosing the menu entry that sets hold-all-steps on replaces the content of the agent window with the text "sticky on"; the agent output disappears and the tmux session had to be closed.
-
-Required: menu actions call the host control command without writing into the agent pane terminal; the result is shown only in the status line or a transient tmux message, and the agent window stays untouched.
-
-Acceptance criteria:
-- No menu or key binding sends output to the agent pane.
-- Unit tests cover the emitted menu commands for every entry.
-
----
-
-### 🎯 [NEXT] B5: Make the active tmux window tab clearly distinct from the status bar
-
-> - **Note:** Bump: PATCH
-
-Problem: the tab style of the current window is `fg=black,bg=green,bold`, which equals the default tmux status bar fill (green), so the active tab looks unfilled while inactive tabs (`fg=colour245,bg=colour236`) look like highlighted buttons. The active window is easy to misread.
-
-Required:
-- Set an explicit status bar fill (`status-style`) so the bar background is neutral and never equal to the active tab fill.
-- Give the active tab a fill and text color that differ from both the bar and the inactive tabs (for example bold light text on a saturated background), with inactive tabs dimmer than the bar text.
-- Keep the look in one place in the tmux look commands; update `--dry-run` output expectations and tests that assert the style options; document the colors in `README.md` if mentioned.
-
-Acceptance criteria:
-- `--dry-run` shows `status-style`, `window-status-style` and `window-status-current-style` with three pairwise different backgrounds or clearly different foregrounds.
-- Unit tests cover the emitted options; `python3 build.py --check` passes.
-
----
-
 ### ⚪ [NEW] F23: Optional side-by-side layout: agent pane left, run pane right
 
+> - **Depends on:** `F26`
 > - **Note:** Bump: MINOR
 
 Today the session has two windows (`0:agent`, `1:run`) and only one is visible, so the run card is hidden unless the user switches tabs. Add a config key `layout` (`tabs` default, `split`): with `split`, one window holds the agent pane on the left and the run pane on the right (vertical divider, `split-window -h`), the agent pane focused at start.
@@ -118,3 +123,23 @@ Acceptance criteria:
 Wish: when a session is bound again with -s, the run window should show the earlier log with all cards, and if the session stopped on a card that needs confirmation, show that same card and wait at that point.
 
 To settle: which data the step store already keeps (cards, outputs, pending confirmation), whether the card renderer can replay a finished step, how a pending confirmation is detected and re-issued to the agent, and what changes the owning step-runner needs. Split into follow-up tasks per repository once feasibility is known.
+
+---
+
+### ⚪ [NEW] F27: Host shell window in the session workdir, pane zoom, and window-to-pane placement
+
+> - **Depends on:** `F23`
+> - **Note:** Bump: MINOR
+
+Wish: besides the agent and run windows, a third window with a plain host terminal started in the session workdir, so the operator can run commands without leaving the session; and in the split layout, any pane can be zoomed to the full screen and back.
+
+Notes for scoping:
+- Zoom is native tmux (resize-pane -Z, default prefix + z) once two panes share one window; add it to the key help and optionally a configurable key.
+- The shell window is a normal tmux window (new-window with the workdir as start directory) running the operator login shell on the host; it never goes through the broker and never receives tokens or socket paths in its environment.
+- Placement: in the tabs layout it is a third tab. In the split layout the window cannot be shown in two places at once, so choosing which pane displays it means swapping it with the content of the chosen pane (swap-pane or join-pane) and swapping back; settle the UX (menu entries "Shell in left pane" / "Shell in right pane" / "Back") and make the focus calls of the broker follow the moved panes.
+- Config: key shell (on/off, default off), key for the shell window, and a menu entry name for the session menu list.
+
+Acceptance criteria:
+- With shell on, a third window starts in the workdir; with it off the session is unchanged.
+- Zoom and un-zoom work in the split layout and are listed in the key help.
+- Tests with a stub tmux cover the emitted commands, the swap and swap-back, and the broker focus calls after a swap; README, --help rows and the help popup change together.
