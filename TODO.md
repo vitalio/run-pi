@@ -1,19 +1,3 @@
-### 🔎 [REVIEW] B8: Startup output of the wrapped agent launcher is not visible in the agent window
-
-> - **Note:** Cause: the hold key binding was split at the unescaped ';', so select-window run executed during setup and the run window was shown on attach, hiding the wrapper output. The tail of the binding is now escaped. Verified with a PTY test with a stub wrapper.
-
-Problem: when run-pi starts the agent through a wrapper (-- <wrapper>), the status lines that the wrapped launcher prints to stderr before the agent starts (sign-in status of its gateways, and possibly a request to press Enter) are not visible in the agent window. The same launcher started from a plain terminal script shows them. The operator cannot tell whether the launcher waits for input.
-
-Cause not proven. Suspects in the pane start sequence: the agent pane command starts in a detached session of default size before the client attaches (no gate on attach, unlike a start that waits for the broker socket), later tmux commands and a resize on attach, and the active window being the run window at start (see the focus task).
-
-Required: reproduce with a stub wrapper that prints two lines to stderr, waits for Enter and then starts a full-screen program; find which step hides the lines; fix so the lines stay visible in window 0 after attach (for example start the pane command only after the client attached and the size is known).
-
-Acceptance criteria:
-- A test with a stub wrapper (PTY attach, as in the existing attach test) shows both lines in the agent pane contents after attach, and a prompt waiting for Enter is visible and answerable there.
-- No change to the wrapper contract; README notes the startup order if it changes.
-
----
-
 ### 🎯 [NEXT] F29: Add --auto-reopen flag matching the auto_reopen config key
 
 > - **Note:** Bump: MINOR
@@ -224,3 +208,9 @@ Acceptance criteria:
 - Tests with a stub tmux cover the emitted commands, the swap and swap-back, and the broker focus calls after a swap; README, --help rows and the help popup change together.
 
 Independence: the shell window is not part of the session steps or the broker; commands typed there never become steps and its state is not shown by the activity indication.
+
+---
+
+### ⚪ [NEW] B9: test_ext node harness times out in the full suite
+
+tests/test_ext.py: the node harness call (tests/ext_harness.js) hits the 60 s subprocess timeout and one test errors deterministically with node v24; unrelated to the launch changes. Impact: the suite is not green.

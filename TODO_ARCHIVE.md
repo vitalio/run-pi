@@ -1,3 +1,19 @@
+### ✅ [DONE] B8: Startup output of the wrapped agent launcher is not visible in the agent window
+
+> - **Note:** 2026-12-26, review passed: hold binding separator escaped; PTY test with stub wrapper shows startup lines and answerable prompt; build check, ctl/attach/launch tests pass. test_ext node-harness timeout is unrelated (recorded separately)
+
+Problem: when run-pi starts the agent through a wrapper (-- <wrapper>), the status lines that the wrapped launcher prints to stderr before the agent starts (sign-in status of its gateways, and possibly a request to press Enter) are not visible in the agent window. The same launcher started from a plain terminal script shows them. The operator cannot tell whether the launcher waits for input.
+
+Cause not proven. Suspects in the pane start sequence: the agent pane command starts in a detached session of default size before the client attaches (no gate on attach, unlike a start that waits for the broker socket), later tmux commands and a resize on attach, and the active window being the run window at start (see the focus task).
+
+Required: reproduce with a stub wrapper that prints two lines to stderr, waits for Enter and then starts a full-screen program; find which step hides the lines; fix so the lines stay visible in window 0 after attach (for example start the pane command only after the client attached and the size is known).
+
+Acceptance criteria:
+- A test with a stub wrapper (PTY attach, as in the existing attach test) shows both lines in the agent pane contents after attach, and a prompt waiting for Enter is visible and answerable there.
+- No change to the wrapper contract; README notes the startup order if it changes.
+
+---
+
 ### ✅ [DONE] B4: Terminal attach shows nothing: controlling terminal is opened read-only
 
 > - **Note:** 2026-12-26, review passed: open_tty read-write; pty test observes drawn tmux screen; suite and build check pass
@@ -345,19 +361,7 @@ Acceptance criteria:
 
 ---
 
-### ✅ [DONE] F11: ctl help ignores CLI flag overrides for hold_key/menu_key
-
-> - **Note:** 2026-12-24, Verified: help popup passes effective hold/menu keys; tests and build check pass
-
-Problem: `src/ctl.py` `help_text` uses `load_settings(env, {})`, so the Help popup can show keys that differ from a session launched with CLI overrides (`hold_key`/`menu_key`). Impact: minor help inaccuracy.
-
-Affected: `src/ctl.py`, `src/cli.py`, `tests/test_ctl.py`.
-Acceptance criteria:
-- The Help popup shows the effective `hold_key`/`menu_key` of the running session, including CLI flag overrides.
-- A test launches with overrides and asserts the help text shows them.
-
----
-
+- ✅ [DONE] F11: ctl help ignores CLI flag overrides for hold_key/menu_key — *2026-12-24, Verified: help popup passes effective hold/menu keys; tests and build check pass*
 - ✅ [DONE] F4: Session start and completion flows — *2026-12-24, Review passed: tests green, build up to date; both entry modes, DONE marker, pack on exit, lock verified* · depends: `F3`
 - ✅ [DONE] F6: Hold key, tmux menu, status line hints, and run-pi ctl — *2026-12-24, Review passed: tests (96) and build check pass; bindings, ctl state files, one-shot/sticky, status hints verified* · depends: `F3`
 - ✅ [DONE] F3: Launcher: tmux windows, ro/rw dirs, env contract, run tool extension, extensions, -- runner — *2026-12-24, Review passed: 87 tests OK, build --check clean, dry-run shows no secrets, modes/env contract/extension forwarding verified. Live check with real pi moved to a new task.* · depends: `F2`
