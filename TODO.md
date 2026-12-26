@@ -1,3 +1,50 @@
+### 🎯 [NEXT] F24: Clear status line and key help: Ctrl+b, p(ause), q(uit), readable settings
+
+> - **Note:** Bump: MINOR
+
+Problem: the status line shows "C-b: p pause | h help | m menu | start=clean end=20000". "C-b" is unclear, and "start=clean end=20000" does not say what it means or which modes exist.
+
+Required:
+- Write the prefix as "Ctrl+b" (map tmux key names to readable form) in the status line and help.
+- Show keys as p(ause), h(elp), m(enu), q(uit).
+- Add a quit key (config quit_key, default q, plus quit_chord like the other keys) that asks for confirmation and then ends the session cleanly (stops the agent and closes the tmux session).
+- Replace "start=... end=..." with self-explanatory text, for example "auto-start: off|clean" and "auto-end: up to N bytes", and document the allowed modes in the help popup and README.
+- Give menu entries descriptive labels (state shown as on/off).
+
+Acceptance criteria:
+- --help rows, README tables, help popup and tests change together.
+- Quit works from the key and the menu, and an unconfirmed quit changes nothing.
+
+---
+
+### 🎯 [NEXT] B7: Keep focus on the agent window and return to it after a card
+
+> - **Note:** Bump: PATCH
+
+Problem: after start the run window is the active one and focus stays there, so the agent output (including the launcher status lines) is not visible and the operator does not know where input goes.
+
+Required: the agent window is active right after start; the broker moves focus to the run window only when a card needs input and returns it to the agent window once the card is resolved.
+
+Acceptance criteria:
+- Start state: agent window selected.
+- Focus returns to the agent window after a resolved card; tests with a stub tmux cover both transitions.
+
+---
+
+### 🎯 [NEXT] B6: Menu 'Hold all steps' blanks the agent window
+
+> - **Note:** Bump: PATCH
+
+Problem: choosing the menu entry that sets hold-all-steps on replaces the content of the agent window with the text "sticky on"; the agent output disappears and the tmux session had to be closed.
+
+Required: menu actions call the host control command without writing into the agent pane terminal; the result is shown only in the status line or a transient tmux message, and the agent window stays untouched.
+
+Acceptance criteria:
+- No menu or key binding sends output to the agent pane.
+- Unit tests cover the emitted menu commands for every entry.
+
+---
+
 ### 🎯 [NEXT] B5: Make the active tmux window tab clearly distinct from the status bar
 
 > - **Note:** Bump: PATCH
@@ -27,3 +74,27 @@ Acceptance criteria:
 - `layout=tabs` behaves exactly as now.
 - `layout=split` starts both panes in one window, agent left and focused; HOLD and the broker focus calls work with panes.
 - `--dry-run`, README config table, `--help` rows and tests updated together.
+
+---
+
+### ⚪ [NEW] F25: Show effective settings and their sources
+
+> - **Note:** Bump: MINOR
+
+Problem: the operator cannot see where run-pi settings come from (flag, config file, built-in default) or which config file is in use.
+
+Required: a menu entry and a host command (for example "run-pi config") print every effective setting with its source and the config file path; secrets never appear.
+
+Acceptance criteria:
+- Output lists all keys of the config table with value and source.
+- Tests cover flag, config and default sources.
+
+---
+
+### ⚪ [NEW] D2: Restore run window history and the pending card when resuming a session
+
+> - **Note:** Bump: MINOR
+
+Wish: when a session is bound again with -s, the run window should show the earlier log with all cards, and if the session stopped on a card that needs confirmation, show that same card and wait at that point.
+
+To settle: which data the step store already keeps (cards, outputs, pending confirmation), whether the card renderer can replay a finished step, how a pending confirmation is detected and re-issued to the agent, and what changes the owning step-runner needs. Split into follow-up tasks per repository once feasibility is known.
