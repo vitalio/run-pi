@@ -40,22 +40,24 @@ Acceptance criteria:
 
 ---
 
-### 🎯 [NEXT] F30: Limit the number of consecutive auto-confirmed steps
+### 🎯 [NEXT] F30: Limit consecutive auto-confirmed steps, then hold every step until the operator releases it
 
 > - **Depends on:** `F29`
 > - **Note:** Bump: MINOR
 
-Wish: auto-confirmation must not run unattended without bound. After N steps in a row that ran without a manual confirmation, the next step is held so the operator confirms it by hand; a manual confirmation starts a new run of N.
+Wish: auto-confirmation must not run unattended without bound. After N steps in a row that ran without a manual confirmation, run-pi switches on the sticky hold (confirm every step) and keeps it until the operator explicitly switches it off.
 
 Required:
 - Config key auto_max_steps (integer, default 0 = no limit) and flag --auto-max-steps N (flag > config > default); invalid values are a usage error (exit 2).
-- The broker keeps a per-session counter of steps that started while no hold was set; when it reaches N, the broker sets the one-shot hold before the next step (same mechanism as the hold key, so the step runner shows its normal prompts and ignores all auto-confirm decisions), and resets the counter once that step was confirmed. A step that ran under a hold (one-shot or sticky) resets the counter.
-- The counter is not persisted: a restart or session re-bind starts from zero.
-- The status line shows the limit and the remaining count while auto-confirmation is active, and HOLD appears when the limit forced a hold.
+- The broker keeps a per-session counter of steps that started while no hold was set. When it reaches N, the broker switches the sticky hold on (the same state the sticky command and menu entry control), so the step runner shows its normal prompts and ignores all auto-confirm decisions for every following step.
+- The sticky hold stays on until the operator switches it off explicitly (sticky off command, menu entry, or key); nothing releases it automatically, and a manual confirmation of a step does not release it. Switching it off (by any means) resets the counter to zero and automatic confirmation resumes.
+- A step that ran under a one-shot hold also resets the counter.
+- The status line shows the limit and the remaining count while auto-confirmation is active, and shows HOLD all with a note that the limit caused it (a marker file next to the sticky flag records the reason; switching sticky off removes it).
+- The counter is not persisted: a restart or session re-bind starts from zero; a sticky hold set by the limit does not survive it either.
 - Only meaningful when an auto-confirm setting is active; with all auto settings off the counter is not touched.
 
 Acceptance criteria:
-- Tests cover: limit 0, limit reached forces exactly one hold, reset after a manual confirmation, reset after a sticky or one-shot hold step, invalid value, flag over config, and no counting when auto settings are off.
+- Tests cover: limit 0; limit reached switches sticky on exactly once and every later step is held; a manual confirmation does not release it; explicit sticky off releases it, resets the counter and resumes auto-confirmation; one-shot hold resets the counter; invalid value; flag over config; no counting when auto settings are off.
 - --help rows, README flag and config tables, and the status line text change together.
 
 ---
