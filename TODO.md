@@ -1,3 +1,15 @@
+### 🎯 [NEXT] F29: Add --auto-reopen flag matching the auto_reopen config key
+
+> - **Note:** Bump: MINOR
+
+The auto-confirm settings auto_start, auto_allow and auto_end_bytes have launch flags, but auto_reopen (on/off) is config-only. Add --auto-reopen on|off with the same precedence (flag > config > default off), a row in --help, the README flag table and the status line, and validation of the value (usage error, exit 2).
+
+Acceptance criteria:
+- Tests cover flag over config, invalid value, and the env contract passed to the step runner.
+- README flag table and --help stay in sync (the readme test passes).
+
+---
+
 ### 🎯 [NEXT] B6: Menu 'Hold all steps' blanks the agent window
 
 > - **Note:** Bump: PATCH
@@ -19,11 +31,10 @@ Acceptance criteria:
 
 Problem: after start the run window is the active one and focus stays there, so the agent output (including the launcher status lines) is not visible and the operator does not know where input goes.
 
-Required: the agent window is active right after start; the broker moves focus to the run window only when a card needs input and returns it to the agent window once the card is resolved.
+Required: the agent window is active right after start. Keeping or returning focus after a card is governed by the focus setting of the activity indication task (auto mode only).
 
 Acceptance criteria:
-- Start state: agent window selected.
-- Focus returns to the agent window after a resolved card; tests with a stub tmux cover both transitions.
+- Start state: agent window selected; a test with a stub tmux covers it.
 
 ---
 
@@ -63,6 +74,11 @@ Acceptance criteria:
 - --help rows, README tables, help popup and tests change together.
 - Quit works from the key, and an unconfirmed quit changes nothing.
 
+Additional required (mode indication, like vi):
+- While the prefix is held, the whole status bar changes color and shows a mode label (for example PREFIX), via a client_prefix conditional on status-style; it returns to normal after the key.
+- Highlight each key letter of the hint individually (the p in p(ause), and so on) instead of reversing the whole hint block.
+- Tests cover the emitted conditional format; README documents the colors.
+
 ---
 
 ### 🎯 [NEXT] F26: Interactive session menu: checkmarks, inline help, per-session changes, hideable entries
@@ -86,9 +102,31 @@ Acceptance criteria:
 
 ---
 
-### ⚪ [NEW] F23: Optional side-by-side layout: agent pane left, run pane right
+### 🎯 [NEXT] F28: Session activity indication and goto key instead of automatic focus switching
 
 > - **Depends on:** `F26`
+> - **Note:** Bump: MINOR
+
+Wish: the broker must not switch the visible window by itself; instead tmux shows what is happening and where attention is needed.
+
+Required:
+- Config key focus (manual|auto, default manual). manual: no automatic window switching at all; auto: today behavior (run window while a card needs input, agent window afterwards).
+- Per-window state shown on the tab label and in the status line: running (a step is executing), confirm (the run window waits for the operator: START STEP, END STEP, reopen), reply (the model finished its turn and waits for the operator in the chat). The state lives in a window option written by the broker; the tab formats read it.
+- The reply state comes from the pi extension: on the end-of-turn event it sends a state notification to the broker and clears it on the next tool call or turn start (use a turn-start event if pi exposes one). The socket action carries only a fixed enum of display states (no settings), stays token-authenticated and subject to the strict key allow-list.
+- Bell per state: config keys bell_confirm and bell_reply (on/off) ring the tmux bell on the matching window so the tab flashes; running never rings.
+- Goto key: config goto_key (default Tab, after the prefix) and goto_chord (default none) select the window that needs attention (confirm first, then reply); no-op when nothing waits.
+- Known limit: the broker cannot tell an interactive card from an auto-confirmed one, so with auto-confirm settings the confirm mark may flash briefly while a step runs; an exact signal would need support from the step runner and is out of scope here.
+
+Acceptance criteria:
+- manual mode never emits a select-window call from the broker; auto mode keeps the existing calls.
+- Tests with a stub tmux cover the three states, bells on and off, goto priority, the new socket action (valid, unknown value, wrong token), and clearing of the reply state.
+- --help rows, README tables, key help and the menu entry list (goto) change together.
+
+---
+
+### ⚪ [NEW] F23: Optional side-by-side layout: agent pane left, run pane right
+
+> - **Depends on:** `F28`
 > - **Note:** Bump: MINOR
 
 Today the session has two windows (`0:agent`, `1:run`) and only one is visible, so the run card is hidden unless the user switches tabs. Add a config key `layout` (`tabs` default, `split`): with `split`, one window holds the agent pane on the left and the run pane on the right (vertical divider, `split-window -h`), the agent pane focused at start.
@@ -143,3 +181,5 @@ Acceptance criteria:
 - With shell on, a third window starts in the workdir; with it off the session is unchanged.
 - Zoom and un-zoom work in the split layout and are listed in the key help.
 - Tests with a stub tmux cover the emitted commands, the swap and swap-back, and the broker focus calls after a swap; README, --help rows and the help popup change together.
+
+Independence: the shell window is not part of the session steps or the broker; commands typed there never become steps and its state is not shown by the activity indication.
