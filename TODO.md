@@ -1,3 +1,23 @@
+### 🎯 [NEXT] F26: Interactive session menu: checkmarks, inline help, per-session changes, hideable entries
+
+> - **Note:** Bump: MINOR
+
+Wish: the tmux menu should show the current state of every switchable setting and let the operator change it for the running session, with a short explanation of each entry shown in the menu itself.
+
+Required:
+- Entries (names used by the config list below): hold (hold next step), hold_all (hold every step), auto_start (skip Enter on clean START STEP), auto_end (auto-confirm END STEP up to N bytes), auto_reopen (reopen a completed session without asking), help, quit.
+- A check mark prefix is shown while an on/off setting is on and is absent while it is off. The menu is built when it opens from the live state (not a static list), and reopens after a toggle so the new state is visible.
+- Every entry carries a short one-line explanation in the menu label or a dim line under it.
+- Changes apply to the current session only: they live in per-session host state, are read by the broker for each step, and never rewrite the config file; a restart returns to the config values. Toggling auto_end uses the configured byte limit (or a documented default when the config value is 0).
+- Hideable entries: config key menu_items (comma list of the names above, default all) and flag --menu-items LIST (flag overrides config). Hidden entries do not appear in the menu; the key bindings and ctl commands stay unchanged.
+- Menu actions never write into the agent pane (see the related menu bug task).
+
+Acceptance criteria:
+- Tests with a stub tmux cover the check mark states, the reopened menu, per-session state reaching the next step, hidden entries, and an unknown name in menu_items failing with a usage error.
+- --help rows, README tables and the help popup change together.
+
+---
+
 ### 🎯 [NEXT] F24: Clear status line and key help: Ctrl+b, p(ause), q(uit), readable settings
 
 > - **Note:** Bump: MINOR
@@ -9,11 +29,11 @@ Required:
 - Show keys as p(ause), h(elp), m(enu), q(uit).
 - Add a quit key (config quit_key, default q, plus quit_chord like the other keys) that asks for confirmation and then ends the session cleanly (stops the agent and closes the tmux session).
 - Replace "start=... end=..." with self-explanatory text, for example "auto-start: off|clean" and "auto-end: up to N bytes", and document the allowed modes in the help popup and README.
-- Give menu entries descriptive labels (state shown as on/off).
+- Menu content (labels, check marks, explanations) belongs to the interactive menu task, not here.
 
 Acceptance criteria:
 - --help rows, README tables, help popup and tests change together.
-- Quit works from the key and the menu, and an unconfirmed quit changes nothing.
+- Quit works from the key, and an unconfirmed quit changes nothing.
 
 ---
 
