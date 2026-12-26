@@ -1,7 +1,7 @@
-### 🔎 [REVIEW] F30: Limit consecutive auto-confirmed steps, then hold every step until the operator releases it
+### 🎯 [NEXT] F30: Limit consecutive auto-confirmed steps, then hold every step until the operator releases it
 
 > - **Depends on:** `F29`
-> - **Note:** auto_max_steps limit implemented; tests, help and README updated
+> - **Note:** changes requested: AutoLimitTest placed after __main__ guard
 
 Wish: auto-confirmation must not run unattended without bound. After N steps in a row that ran without a manual confirmation, run-pi switches on the sticky hold (confirm every step) and keeps it until the operator explicitly switches it off.
 
@@ -17,6 +17,13 @@ Required:
 Acceptance criteria:
 - Tests cover: limit 0; limit reached switches sticky on exactly once and every later step is held; a manual confirmation does not release it; explicit sticky off releases it, resets the counter and resumes auto-confirmation; one-shot hold resets the counter; invalid value; flag over config; no counting when auto settings are off.
 - --help rows, README flag and config tables, and the status line text change together.
+
+- Review (e320494 — changes requested):
+  Delivered & verified: auto_max_steps config/flag/help/README, broker counter and sticky switch, ctl status and sticky-off reset; 182 tests pass, build --check ok.
+  To fix:
+  1. `tests/test_broker.py`: `AutoLimitTest` is defined after the `if __name__ == "__main__": unittest.main()` guard, so running the file directly skips it. Move the guard to the end of the file.
+  2. `tests/test_ctl.py`: `test_hint_line_shows_limit_only_when_set` tests `tmuxctl.hint_line`; move it to the tmuxctl-mirroring test file (or the existing place for hint_line tests).
+  3. `src/broker.py` `_limit_check`: `open(...).close()` without `with`; use a `with` block or a shared touch helper (also used by `ctl.set_sticky`).
 
 ---
 
