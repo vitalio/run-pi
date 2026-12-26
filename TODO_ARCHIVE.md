@@ -1,3 +1,19 @@
+### ✅ [DONE] B4: Terminal attach shows nothing: controlling terminal is opened read-only
+
+> - **Note:** 2026-12-26, review passed: open_tty read-write; pty test observes drawn tmux screen; suite and build check pass
+
+Problem: when a bundle is piped on stdin, `run-pi` opens the controlling terminal by its real device path with `open(path, "rb")` (`open_tty` in `src/launcher.py`) and passes it as stdin of `tmux attach-session`. tmux draws through that same descriptor, so a read-only descriptor makes the attach client print nothing: the session is created, but the terminal stays blank and no agent is visible. Reproduced under a pseudo-terminal: with `rb` the attach writes 0 bytes; with a read-write open (`r+b`, unbuffered) it writes the full tmux screen.
+
+Fix: open the terminal read-write (for example `open(path, "r+b", buffering=0)`), still by the real device path and never `/dev/tty`.
+
+Acceptance criteria:
+- `open_tty` returns a descriptor that is both readable and writable.
+- A pseudo-terminal test (extend `tests/test_attach_pty.py`) fails with a read-only open: it must observe output on the pty master after the attach starts, not only check the device path.
+- `python3 build.py`, `python3 build.py --check` and the full test suite pass.
+- Bump: `PATCH`
+
+---
+
 ### ✅ [DONE] F22: Cut the first release: verify release readiness on a green main
 
 > - **Note:** 2026-12-25, Review pass: build --check and 166 tests pass; release artifacts run-pi and install.sh exist and match README; VERSION 0.1.0 is the first release, tagged without further bump
@@ -342,22 +358,7 @@ Acceptance criteria:
 
 ---
 
-### ✅ [DONE] F4: Session start and completion flows
-
-> - **Depends on:** `F3`
-> - **Note:** 2026-12-24, Review passed: tests green, build up to date; both entry modes, DONE marker, pack on exit, lock verified
-
-Affected: `src/cli.py`, `src/runcli.py`, `src/launcher.py`, `tests/`.
-- Stdin bundle mode (`todo ID -B | context | run-pi`) starts the session through `run --start --json-out` (START SESSION card rendered by `run-block`, run-block task for the option) before the first prompt; `-s SESSION` binds an existing session; neither is an explicit error.
-- `[S] DONE` closes via `run --done --json --no-archive`; on exit a completed session is packed with `run --clean`.
-- Continuing sessions (`run-pi -s S`): cover active, completed, and archived sessions (`run --show --system|--user` reads the archive; `propose` and `execute` go through Reopen); the `pi` history (`--session-dir`, `--continue`) is keyed by the session id; `system.md` / `user.md` are rewritten from the current session state on every start.
-Acceptance criteria:
-- Tests with a fake `run` cover both entry modes, missing session, DONE closure, and cleanup on exit.
-- Tests cover continuing active, completed, and archived sessions, rewrite of `system.md` / `user.md` on start, and a clear error on a second `run-pi -s S` while the first runs.
-- Requires the run-block tasks for `handoff=tool` and `--start --json-out`.
-
----
-
+- ✅ [DONE] F4: Session start and completion flows — *2026-12-24, Review passed: tests green, build up to date; both entry modes, DONE marker, pack on exit, lock verified* · depends: `F3`
 - ✅ [DONE] F6: Hold key, tmux menu, status line hints, and run-pi ctl — *2026-12-24, Review passed: tests (96) and build check pass; bindings, ctl state files, one-shot/sticky, status hints verified* · depends: `F3`
 - ✅ [DONE] F3: Launcher: tmux windows, ro/rw dirs, env contract, run tool extension, extensions, -- runner — *2026-12-24, Review passed: 87 tests OK, build --check clean, dry-run shows no secrets, modes/env contract/extension forwarding verified. Live check with real pi moved to a new task.* · depends: `F2`
 - ✅ [DONE] B1: Regression test: result comes only from run for completed and archived sessions — *2026-12-24, Verified: step/output/outcome come from run document; tests pass* · depends: `F2`
