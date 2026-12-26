@@ -1,32 +1,3 @@
-### 🔎 [REVIEW] F30: Limit consecutive auto-confirmed steps, then hold every step until the operator releases it
-
-> - **Depends on:** `F29`
-> - **Note:** Review remediation: test guard placement, hint_line test moved, touch helper
-
-Wish: auto-confirmation must not run unattended without bound. After N steps in a row that ran without a manual confirmation, run-pi switches on the sticky hold (confirm every step) and keeps it until the operator explicitly switches it off.
-
-Required:
-- Config key auto_max_steps (integer, default 0 = no limit) and flag --auto-max-steps N (flag > config > default); invalid values are a usage error (exit 2).
-- The broker keeps a per-session counter of steps that started while no hold was set. When it reaches N, the broker switches the sticky hold on (the same state the sticky command and menu entry control), so the step runner shows its normal prompts and ignores all auto-confirm decisions for every following step.
-- The sticky hold stays on until the operator switches it off explicitly (sticky off command, menu entry, or key); nothing releases it automatically, and a manual confirmation of a step does not release it. Switching it off (by any means) resets the counter to zero and automatic confirmation resumes.
-- A step that ran under a one-shot hold also resets the counter.
-- The status line shows the limit and the remaining count while auto-confirmation is active, and shows HOLD all with a note that the limit caused it (a marker file next to the sticky flag records the reason; switching sticky off removes it).
-- The counter is not persisted: a restart or session re-bind starts from zero; a sticky hold set by the limit does not survive it either.
-- Only meaningful when an auto-confirm setting is active; with all auto settings off the counter is not touched.
-
-Acceptance criteria:
-- Tests cover: limit 0; limit reached switches sticky on exactly once and every later step is held; a manual confirmation does not release it; explicit sticky off releases it, resets the counter and resumes auto-confirmation; one-shot hold resets the counter; invalid value; flag over config; no counting when auto settings are off.
-- --help rows, README flag and config tables, and the status line text change together.
-
-- Review (e320494 — changes requested):
-  Delivered & verified: auto_max_steps config/flag/help/README, broker counter and sticky switch, ctl status and sticky-off reset; 182 tests pass, build --check ok.
-  To fix:
-  1. `tests/test_broker.py`: `AutoLimitTest` is defined after the `if __name__ == "__main__": unittest.main()` guard, so running the file directly skips it. Move the guard to the end of the file.
-  2. `tests/test_ctl.py`: `test_hint_line_shows_limit_only_when_set` tests `tmuxctl.hint_line`; move it to the tmuxctl-mirroring test file (or the existing place for hint_line tests).
-  3. `src/broker.py` `_limit_check`: `open(...).close()` without `with`; use a `with` block or a shared touch helper (also used by `ctl.set_sticky`).
-
----
-
 ### 🎯 [NEXT] B6: Menu 'Hold all steps' blanks the agent window
 
 > - **Note:** Bump: PATCH

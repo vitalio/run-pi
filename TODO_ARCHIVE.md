@@ -1,3 +1,32 @@
+### ✅ [DONE] F30: Limit consecutive auto-confirmed steps, then hold every step until the operator releases it
+
+> - **Depends on:** `F29`
+> - **Note:** 2026-12-26, Review passed: remediation verified, 182 tests pass, build check ok
+
+Wish: auto-confirmation must not run unattended without bound. After N steps in a row that ran without a manual confirmation, run-pi switches on the sticky hold (confirm every step) and keeps it until the operator explicitly switches it off.
+
+Required:
+- Config key auto_max_steps (integer, default 0 = no limit) and flag --auto-max-steps N (flag > config > default); invalid values are a usage error (exit 2).
+- The broker keeps a per-session counter of steps that started while no hold was set. When it reaches N, the broker switches the sticky hold on (the same state the sticky command and menu entry control), so the step runner shows its normal prompts and ignores all auto-confirm decisions for every following step.
+- The sticky hold stays on until the operator switches it off explicitly (sticky off command, menu entry, or key); nothing releases it automatically, and a manual confirmation of a step does not release it. Switching it off (by any means) resets the counter to zero and automatic confirmation resumes.
+- A step that ran under a one-shot hold also resets the counter.
+- The status line shows the limit and the remaining count while auto-confirmation is active, and shows HOLD all with a note that the limit caused it (a marker file next to the sticky flag records the reason; switching sticky off removes it).
+- The counter is not persisted: a restart or session re-bind starts from zero; a sticky hold set by the limit does not survive it either.
+- Only meaningful when an auto-confirm setting is active; with all auto settings off the counter is not touched.
+
+Acceptance criteria:
+- Tests cover: limit 0; limit reached switches sticky on exactly once and every later step is held; a manual confirmation does not release it; explicit sticky off releases it, resets the counter and resumes auto-confirmation; one-shot hold resets the counter; invalid value; flag over config; no counting when auto settings are off.
+- --help rows, README flag and config tables, and the status line text change together.
+
+- Review (e320494 — changes requested):
+  Delivered & verified: auto_max_steps config/flag/help/README, broker counter and sticky switch, ctl status and sticky-off reset; 182 tests pass, build --check ok.
+  To fix:
+  1. `tests/test_broker.py`: `AutoLimitTest` is defined after the `if __name__ == "__main__": unittest.main()` guard, so running the file directly skips it. Move the guard to the end of the file.
+  2. `tests/test_ctl.py`: `test_hint_line_shows_limit_only_when_set` tests `tmuxctl.hint_line`; move it to the tmuxctl-mirroring test file (or the existing place for hint_line tests).
+  3. `src/broker.py` `_limit_check`: `open(...).close()` without `with`; use a `with` block or a shared touch helper (also used by `ctl.set_sticky`).
+
+---
+
 ### ✅ [DONE] F29: Add --auto-reopen flag matching the auto_reopen config key
 
 > - **Note:** 2026-12-26, review passed: flag, precedence, validation, help/README/status line, tests; 170 tests OK
@@ -351,19 +380,7 @@ Acceptance criteria:
 
 ---
 
-### ✅ [DONE] F7: Test build.py --check failure paths
-
-> - **Depends on:** `F9`
-> - **Note:** 2026-12-24, Review passed: main --check exit codes and help covered in-process; 116 tests pass, build --check ok
-
-Problem: `tests/test_build.py::test_check_passes_on_fresh_build` compares `run-pi` to `build.build()` and never calls `build.main(["--check"])`; a regression would silently break the CI freshness gate.
-
-Affected: `tests/test_build.py`.
-Acceptance criteria:
-- Tests call `build.main(["--check"])` and assert exit 0 for a fresh build, exit 1 for an out-of-date file, exit 1 for a missing file, and exit 0 for `--help`.
-
----
-
+- ✅ [DONE] F7: Test build.py --check failure paths — *2026-12-24, Review passed: main --check exit codes and help covered in-process; 116 tests pass, build --check ok* · depends: `F9`
 - ✅ [DONE] F9: Built executable shares one namespace: config _NAME_RE is shadowed by protocol _NAME_RE — *2026-12-24, Review passed: names renamed, build.py rejects duplicate top-level names, parity test; 114 tests OK, build --check OK*
 - ✅ [DONE] F8: Harden broker request line reading — *2026-12-24, Reviewed: limit-sized line with trailing bytes accepted; oversized input drained before the reply; broker tests stable over 8 repeated runs; full suite and build check pass*
 - ✅ [DONE] F11: ctl help ignores CLI flag overrides for hold_key/menu_key — *2026-12-24, Verified: help popup passes effective hold/menu keys; tests and build check pass*
