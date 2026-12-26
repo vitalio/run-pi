@@ -13,6 +13,12 @@ HARNESS = os.path.join(ROOT, "tests", "ext_harness.js")
 SOURCE = os.path.join(ROOT, "src", "ext", "run_tool.js")
 
 
+def harness_env(bridge):
+    env = {k: v for k, v in os.environ.items() if not k.startswith("RUN_PI_")}
+    env["RUN_PI_BRIDGE"] = bridge
+    return env
+
+
 def assistant(*blocks):
     return {"type": "message", "message": {"role": "assistant", "content": list(blocks)}}
 
@@ -79,7 +85,7 @@ class ExtensionTest(unittest.TestCase):
             {"kind": "end", "messages": [assistant(text("[S2] DONE"))["message"]]},
             {"kind": "end", "messages": [assistant(text("All good.\n[S1] DONE: shipped"))["message"]]},
         ]
-        env = dict(os.environ, RUN_PI_BRIDGE=os.path.join(tmp.name, "bridge.json"))
+        env = harness_env(os.path.join(tmp.name, "bridge.json"))
         proc = subprocess.run(["node", HARNESS, json.dumps(steps)], env=env,
                               capture_output=True, text=True, timeout=60)
         thread.join(15)
@@ -159,8 +165,7 @@ class SocketResolutionTest(unittest.TestCase):
 
         thread = threading.Thread(target=serve, daemon=True)
         thread.start()
-        env = {k: v for k, v in os.environ.items() if not k.startswith("RUN_PI_")}
-        env["RUN_PI_BRIDGE"] = os.path.join(tmp.name, "ro", "bridge.json")
+        env = harness_env(os.path.join(tmp.name, "ro", "bridge.json"))
         env.update(extra_env(tmp.name) if extra_env else {})
         steps = [{"kind": "run", "id": "c", "params": {"script": "x"}, "branch": []}]
         proc = subprocess.run(["node", HARNESS, json.dumps(steps)], env=env,

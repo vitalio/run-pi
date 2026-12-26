@@ -1,4 +1,6 @@
-### 🎯 [NEXT] B9: test_ext node harness times out in the full suite
+### 🔎 [REVIEW] B9: test_ext node harness times out in the full suite
+
+> - **Note:** Harness env now strips inherited RUN_PI_* via shared helper
 
 Root cause: `tests/test_ext.py` `ExtensionTest.setUpClass` builds the harness env as `dict(os.environ, RUN_PI_BRIDGE=...)`. When the suite runs inside a live run-pi session, an inherited `RUN_PI_SOCKET` (which `src/ext/run_tool.js` `loadBridge` prefers over the socket in `bridge.json`) points the harness at the real broker; the request waits for human review (no timeout by design) and the 60 s subprocess timeout fires. Not a node v24 problem. The sibling test at `tests/test_ext.py:162` already strips `RUN_PI_*`.
 
