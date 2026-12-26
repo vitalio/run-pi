@@ -1156,12 +1156,15 @@ def tty_path():
 
 
 def open_tty():
-    """Open the controlling terminal by its real device path for the attach."""
+    """Open the controlling terminal read-write by its real device path.
+
+    tmux draws through its stdin descriptor, so it must be writable too.
+    """
     path = tty_path()
     if path is None:
         raise LauncherError("no controlling terminal: run-pi must be started from a terminal")
     try:
-        return open(path, "rb")
+        return open(path, "r+b", buffering=0)
     except OSError as exc:
         raise LauncherError("cannot open terminal %s: %s" % (path, exc.strerror or exc))
 

@@ -22,7 +22,7 @@ tmux = ["tmux", "-S", sock, "-f", "/dev/null"]
 subprocess.run(tmux + ["new-session", "-d", "-s", "t", "sleep 1"], check=True)
 tty = open("/dev/tty", "rb") if mode == "devtty" else launcher.open_tty()
 code = subprocess.run(tmux + ["attach-session", "-t", "t"], stdin=tty).returncode
-print("ATTACH-CODE", code)
+print("ATTACH-CODE", code, tty.readable(), tty.writable())
 """ % SRC
 
 
@@ -68,7 +68,12 @@ class AttachPtyTest(TmpDirCase):
 
     def test_attach_with_resolved_device_succeeds(self):
         out = self.run_in_pty("resolved")
-        self.assertIn("ATTACH-CODE 0", out)
+        self.assertIn("ATTACH-CODE 0 True True", out)
+
+    def test_attach_draws_tmux_screen_on_terminal(self):
+        out = self.run_in_pty("resolved")
+        drawn = out.split("ATTACH-CODE")[0]
+        self.assertIn("[t]", drawn)
 
     def test_attach_with_dev_tty_is_rejected(self):
         out = self.run_in_pty("devtty")
