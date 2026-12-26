@@ -196,3 +196,19 @@ Acceptance criteria:
 - Tests with a stub tmux cover the emitted commands, the swap and swap-back, and the broker focus calls after a swap; README, --help rows and the help popup change together.
 
 Independence: the shell window is not part of the session steps or the broker; commands typed there never become steps and its state is not shown by the activity indication.
+
+---
+
+### ⚪ [NEW] L1: Review AGENTS.md: remove implementation details
+
+AGENTS.md has grown implementation details (source file and module names, function and class names, per-module responsibilities, step-by-step behavior). They go stale on refactors and duplicate code, README and help text.
+
+Required:
+- Keep only product and architectural philosophy, cross-file invariants, negative constraints, component boundaries, and verification commands.
+- Remove names of source files, modules, functions, classes and private helpers, per-module responsibilities and algorithm walk-throughs. Where the rationale is still needed, move it into a docs/adr record (context, decision, rejected alternatives, consequences) or into code docstrings; do not lose invariants.
+- A statement stays only if it remains true after any internal refactor that keeps behavior.
+- Keep the tool-agnostic content constraints as they are.
+Acceptance criteria:
+- AGENTS.md has no source file, module, function or class names outside the verification commands.
+- Every moved detail exists in an ADR or docstring; README and help text unchanged unless they referenced the removed text.
+- The repository verification commands and todo --check pass.
