@@ -1,15 +1,3 @@
-### 🔎 [REVIEW] F29: Add --auto-reopen flag matching the auto_reopen config key
-
-> - **Note:** Added --auto-reopen flag, help/README/status line, tests
-
-The auto-confirm settings auto_start, auto_allow and auto_end_bytes have launch flags, but auto_reopen (on/off) is config-only. Add --auto-reopen on|off with the same precedence (flag > config > default off), a row in --help, the README flag table and the status line, and validation of the value (usage error, exit 2).
-
-Acceptance criteria:
-- Tests cover flag over config, invalid value, and the env contract passed to the step runner.
-- README flag table and --help stay in sync (the readme test passes).
-
----
-
 ### 🎯 [NEXT] B6: Menu 'Hold all steps' blanks the agent window
 
 > - **Note:** Bump: PATCH

@@ -1,3 +1,15 @@
+### ✅ [DONE] F29: Add --auto-reopen flag matching the auto_reopen config key
+
+> - **Note:** 2026-12-26, review passed: flag, precedence, validation, help/README/status line, tests; 170 tests OK
+
+The auto-confirm settings auto_start, auto_allow and auto_end_bytes have launch flags, but auto_reopen (on/off) is config-only. Add --auto-reopen on|off with the same precedence (flag > config > default off), a row in --help, the README flag table and the status line, and validation of the value (usage error, exit 2).
+
+Acceptance criteria:
+- Tests cover flag over config, invalid value, and the env contract passed to the step runner.
+- README flag table and --help stay in sync (the readme test passes).
+
+---
+
 ### ✅ [DONE] B9: test_ext node harness times out in the full suite
 
 > - **Note:** 2026-12-26, Review pass: harness env strips inherited RUN_PI_* via shared helper; full suite green with polluted and clean env; no release (tests-only change)
@@ -352,19 +364,7 @@ Acceptance criteria:
 
 ---
 
-### ✅ [DONE] F9: Built executable shares one namespace: config _NAME_RE is shadowed by protocol _NAME_RE
-
-> - **Note:** 2026-12-24, Review passed: names renamed, build.py rejects duplicate top-level names, parity test; 114 tests OK, build --check OK
-
-Problem: `build.py` concatenates modules into one namespace; `_NAME_RE` is defined in `src/config.py` (lowercase categories) and `src/protocol.py` (step names), so the built `run-pi` validates `auto_allow` categories with the later definition. Impact: config validation differs between source and built executable.
-
-Affected: `build.py`, `src/config.py`, `src/protocol.py`, `tests/`.
-Acceptance criteria:
-- Module-private names no longer collide (rename), and `build.py` fails with a clear error when concatenated modules define the same top-level name.
-- A test shows the built `run-pi` and the sources validate `auto_allow` categories identically.
-
----
-
+- ✅ [DONE] F9: Built executable shares one namespace: config _NAME_RE is shadowed by protocol _NAME_RE — *2026-12-24, Review passed: names renamed, build.py rejects duplicate top-level names, parity test; 114 tests OK, build --check OK*
 - ✅ [DONE] F8: Harden broker request line reading — *2026-12-24, Reviewed: limit-sized line with trailing bytes accepted; oversized input drained before the reply; broker tests stable over 8 repeated runs; full suite and build check pass*
 - ✅ [DONE] F11: ctl help ignores CLI flag overrides for hold_key/menu_key — *2026-12-24, Verified: help popup passes effective hold/menu keys; tests and build check pass*
 - ✅ [DONE] F4: Session start and completion flows — *2026-12-24, Review passed: tests green, build up to date; both entry modes, DONE marker, pack on exit, lock verified* · depends: `F3`
