@@ -2,9 +2,11 @@ import io
 import os
 import unittest
 import unicodedata
+from unittest import mock
 
 from helpers import TmpDirCase, run_cli
 import cli
+import runcli
 from config import ConfigError
 
 
@@ -48,7 +50,8 @@ class MainTest(TmpDirCase):
         for line in text.splitlines():
             self.assertLessEqual(width(line), 100, line)
         for flag in ("--session", "--model", "--thinking", "--extension", "--auto-start",
-                     "--auto-allow", "--auto-end-bytes", "--dry-run", "--version", "--help"):
+                     "--auto-allow", "--auto-end-bytes", "--auto-reopen", "--dry-run",
+                     "--version", "--help"):
             self.assertIn(flag, text)
 
     def test_argument_error_exit_2(self):
@@ -65,6 +68,25 @@ class MainTest(TmpDirCase):
         code, _, err = run_cli(["--auto-start", "x"], self.env())
         self.assertEqual(code, 2)
         self.assertIn("auto_start", err)
+
+    def test_auto_reopen_flag_precedence_and_env_contract(self):
+        key = "RUN_BLOCK_AUTO_CONFIRM_REOPEN"
+        for cfg, args, want in (("", [], "0"),
+                                ("[default]\nauto_reopen = on\n", [], "1"),
+                                ("[default]\nauto_reopen = on\n",
+                                 ["--auto-reopen", "off"], "0"),
+                                ("", ["--auto-reopen", "on"], "1")):
+            with self.subTest(cfg=cfg, args=args):
+                with mock.patch.object(cli, "launch", return_value=0) as launch:
+                    code, _, err = run_cli(["-s", "S1"] + args, self.env(cfg))
+                self.assertEqual(code, 0, msg=err)
+                env = runcli.build_env({}, launch.call_args[0][0])
+                self.assertEqual(env[key], want)
+
+    def test_auto_reopen_invalid_value(self):
+        code, _, err = run_cli(["--auto-reopen", "yes"], self.env())
+        self.assertEqual(code, 2)
+        self.assertIn("auto_reopen", err)
 
     def test_missing_explicit_config(self):
         code, _, err = run_cli([], {"RUN_PI_CONFIG": os.path.join(self.tmp, "no")})

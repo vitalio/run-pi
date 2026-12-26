@@ -57,7 +57,8 @@ def key_hint(settings):
 
 def hint_line(settings):
     """Key hints and effective approval settings, shown in the status line."""
-    state = "start=%s end=%s" % (settings["auto_start"], settings["auto_end_bytes"])
+    state = "start=%s end=%s reopen=%s" % (
+        settings["auto_start"], settings["auto_end_bytes"], settings["auto_reopen"])
     keys = key_hint(settings)
     return "%s | %s" % (keys, state) if keys else state
 

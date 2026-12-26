@@ -80,6 +80,7 @@ run-pi --update --check
 | `--auto-start off\|clean` | Skip Enter on START STEP without findings (config: auto_start; default off). |
 | `--auto-allow CATS` | Comma-separated finding categories confirmed automatically (config: auto_allow). |
 | `--auto-end-bytes N` | Auto-confirm END STEP up to N bytes (config: auto_end_bytes; default 0). |
+| `--auto-reopen on\|off` | Reopen a completed or archived bound session without asking (config: auto_reopen; default off). |
 | `-n, --dry-run` | Print the env contract, runner, and tmux commands; change nothing. |
 | `--check` | With --update: report only; exit 10 when a newer version exists. |
 | `--force` | With --update: reinstall even when the version is current. |

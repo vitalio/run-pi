@@ -31,7 +31,7 @@ and the settings `auto_confirm_start`, `auto_confirm_allow`,
 
     run-pi [-s SESSION] [-m MODEL] [-t THINKING] [-e EXT]...
            [--auto-start off|clean] [--auto-allow CATS]
-           [--auto-end-bytes N] [-- CMD...]
+           [--auto-end-bytes N] [--auto-reopen on|off] [-- CMD...]
 
 - Without `-s`, a bundle must arrive on stdin (`todo ID -B | context | run-pi`);
   run-pi starts the session itself. With `-s`, it binds an existing session.

@@ -115,7 +115,7 @@ class TmuxUiTest(unittest.TestCase):
         (status,) = self.find(cmds, "set-option", "status-right")
         hint = "C-b: p pause | h help | m menu"
         self.assertEqual(status[-1].split(" #(")[0],
-                         "#{?client_prefix,#[reverse]%s#[noreverse],%s} | start=off end=0"
+                         "#{?client_prefix,#[reverse]%s#[noreverse],%s} | start=off end=0 reopen=off"
                          % (hint, hint))
         self.assertIn("ctl -s S1 status", status[-1])
 
@@ -182,10 +182,10 @@ class TmuxUiTest(unittest.TestCase):
 
     def test_disabled_keys(self):
         cmds = self.cmds(hold_key=None, help_key=None, menu_key=None,
-                         auto_start="clean", auto_end_bytes=500)
+                         auto_start="clean", auto_end_bytes=500, auto_reopen="on")
         self.assertEqual(self.find(cmds, "bind-key"), [])
         (status,) = self.find(cmds, "set-option", "status-right")
-        self.assertTrue(status[-1].startswith("start=clean end=500 "))
+        self.assertTrue(status[-1].startswith("start=clean end=500 reopen=on "))
 
     def test_custom_keys(self):
         cmds = self.cmds(hold_key="C-h", menu_key=None, help_key=None)
