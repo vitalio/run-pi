@@ -1,6 +1,6 @@
-### 🔵 [WIP] B8: Startup output of the wrapped agent launcher is not visible in the agent window
+### 🔎 [REVIEW] B8: Startup output of the wrapped agent launcher is not visible in the agent window
 
-> - **Note:** Bump: PATCH
+> - **Note:** Cause: the hold key binding was split at the unescaped ';', so select-window run executed during setup and the run window was shown on attach, hiding the wrapper output. The tail of the binding is now escaped. Verified with a PTY test with a stub wrapper.
 
 Problem: when run-pi starts the agent through a wrapper (-- <wrapper>), the status lines that the wrapped launcher prints to stderr before the agent starts (sign-in status of its gateways, and possibly a request to press Enter) are not visible in the agent window. The same launcher started from a plain terminal script shows them. The operator cannot tell whether the launcher waits for input.
 
