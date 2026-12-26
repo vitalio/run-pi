@@ -142,6 +142,7 @@ Acceptance criteria:
 
 ### ⚪ [NEW] F25: Show effective settings and their sources
 
+> - **Depends on:** `F26`
 > - **Note:** Bump: MINOR
 
 Problem: the operator cannot see where run-pi settings come from (flag, config file, built-in default) or which config file is in use.
