@@ -97,8 +97,9 @@ class TmuxUiTest(unittest.TestCase):
         (hold,) = self.find(cmds, "bind-key", "p")
         self.assertNotEqual(hold[4], "-n")
         self.assertIn("ctl -s S1 hold", shlex.join(hold[5:]))
-        self.assertEqual(hold[hold.index(";") + 1:hold.index(";") + 4],
-                         ["select-window", "-t", "run-pi-S1:run"])
+        self.assertNotIn(";", hold)
+        sep = hold.index("\\;")
+        self.assertEqual(hold[sep + 1:sep + 4], ["select-window", "-t", "run-pi-S1:run"])
         self.assertEqual(hold[-2:], ["display-message", "HOLD"])
         (help_,) = self.find(cmds, "bind-key", "h")
         self.assertEqual(help_[5:7], ["display-popup", "-E"])

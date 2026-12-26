@@ -767,13 +767,19 @@ COPY_TABLES = ("copy-mode", "copy-mode-vi")
 CLIPBOARD_COPY = "xclip -selection clipboard -in"
 
 
-def _chain(commands, quoted=False):
-    """Join tmux commands: argv with ';' separators, or one command string."""
+def _chain(commands, quoted=False, bound=False):
+    """Join tmux commands: argv with separators, or one command string.
+
+    A bare ';' argument ends the tmux command on the command line. Commands
+    stored by `bind-key` need the escaped `\\;` so the whole list is bound
+    instead of the tail running immediately.
+    """
     if quoted:
         return " ; ".join(shlex.join(c) for c in commands)
+    sep = "\\;" if bound else ";"
     out = []
     for c in commands:
-        out += ([";"] if out else []) + list(c)
+        out += ([sep] if out else []) + list(c)
     return out
 
 
@@ -930,7 +936,7 @@ class Tmux:
         menu = ["display-menu", "-T", "run-pi"]
         for label, key, command in items:
             menu += [label, key, command]
-        actions = {"hold": _chain(hold), "help": list(popup_cmd), "menu": menu}
+        actions = {"hold": _chain(hold, bound=True), "help": list(popup_cmd), "menu": menu}
         for action, key_name, chord_name in BINDINGS:
             if settings[key_name]:
                 cmds.append(self.argv("bind-key", settings[key_name], *actions[action]))
