@@ -1,3 +1,19 @@
+### 🎯 [NEXT] B8: Startup output of the wrapped agent launcher is not visible in the agent window
+
+> - **Note:** Bump: PATCH
+
+Problem: when run-pi starts the agent through a wrapper (-- <wrapper>), the status lines that the wrapped launcher prints to stderr before the agent starts (sign-in status of its gateways, and possibly a request to press Enter) are not visible in the agent window. The same launcher started from a plain terminal script shows them. The operator cannot tell whether the launcher waits for input.
+
+Cause not proven. Suspects in the pane start sequence: the agent pane command starts in a detached session of default size before the client attaches (no gate on attach, unlike a start that waits for the broker socket), later tmux commands and a resize on attach, and the active window being the run window at start (see the focus task).
+
+Required: reproduce with a stub wrapper that prints two lines to stderr, waits for Enter and then starts a full-screen program; find which step hides the lines; fix so the lines stay visible in window 0 after attach (for example start the pane command only after the client attached and the size is known).
+
+Acceptance criteria:
+- A test with a stub wrapper (PTY attach, as in the existing attach test) shows both lines in the agent pane contents after attach, and a prompt waiting for Enter is visible and answerable there.
+- No change to the wrapper contract; README notes the startup order if it changes.
+
+---
+
 ### 🎯 [NEXT] F29: Add --auto-reopen flag matching the auto_reopen config key
 
 > - **Note:** Bump: MINOR
@@ -121,6 +137,8 @@ Acceptance criteria:
 - manual mode never emits a select-window call from the broker; auto mode keeps the existing calls.
 - Tests with a stub tmux cover the three states, bells on and off, goto priority, the new socket action (valid, unknown value, wrong token), and clearing of the reply state.
 - --help rows, README tables, key help and the menu entry list (goto) change together.
+
+Startup attention: the wrapped agent launcher may print status lines and wait for Enter before the agent starts. While the agent window waits for such input, show an attention state on its tab (same marks and bell settings as the confirm state), so a waiting launcher is not mistaken for a hang.
 
 ---
 
