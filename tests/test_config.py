@@ -67,7 +67,7 @@ class LoadSettingsTest(TmpDirCase):
     def test_default_keys(self):
         s = self.settings("")
         self.assertEqual([s[k] for k in config.KEY_NAMES],
-                         ["C-b", "p", "h", "m", None, None, None])
+                         ["C-b", "p", "h", "m", "q", None, None, None, None])
 
     def test_env_paths(self):
         s = self.settings("", env={"RUN_PI_STATE_DIR": "/st"})

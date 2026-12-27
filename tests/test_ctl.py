@@ -57,7 +57,10 @@ class CtlStateTest(CtlCase):
         self.assertEqual(self.ctl("-s", "S1", "status")[1], "\n")
 
     def test_help_lists_keys_and_none_disables(self):
-        self.assertIn("C-b", self.ctl("-s", "S1", "help")[1])
+        text = self.ctl("-s", "S1", "help")[1]
+        self.assertIn("(Ctrl+b)", text)
+        self.assertIn("q quit:", text)
+        self.assertIn("auto-start: off | clean", text)
         path = self.write_config("[default]\nhold_key = none\n")
         self.env["RUN_PI_CONFIG"] = path
         self.assertIn("disabled", self.ctl("-s", "S1", "help")[1])
@@ -74,10 +77,10 @@ class CtlStateTest(CtlCase):
         self.env["RUN_PI_CONFIG"] = self.write_config(
             "[default]\nprefix = C-a\nhold_chord = F5\n")
         text = self.ctl("-s", "S1", "help")[1]
-        self.assertIn("C-a", text)
+        self.assertIn("Ctrl+a", text)
         self.assertIn("F5 pause", text)
         code, out = self.ctl("-s", "S1", "help", "--prefix", "C-z", "--help-key", "none")
-        self.assertIn("C-z", out)
+        self.assertIn("Ctrl+z", out)
         self.assertIn("disabled help", out)
 
     def test_errors(self):
@@ -125,14 +128,16 @@ class TmuxUiTest(unittest.TestCase):
             self.assertIn(label, menu)
         self.assertTrue(any("display-popup" in a and "ctl -s S1 help" in a for a in menu))
         self.assertTrue(any("sticky on" in a for a in menu))
-        self.assertEqual(len(self.find(cmds, "bind-key")), 3)
+        self.assertEqual(len(self.find(cmds, "bind-key")), 4)
         for key in ("F9", "F10"):
             self.assertEqual(self.find(cmds, "bind-key", key), [])
         (status,) = self.find(cmds, "set-option", "status-right")
-        hint = "C-b: p pause | h help | m menu"
+        mark = "#[reverse]%s#[noreverse]"
+        hint = " ".join(mark % k + "(%s)" % rest for k, rest in
+                        (("p", "ause"), ("h", "elp"), ("m", "enu"), ("q", "uit")))
         self.assertEqual(status[-1].split(" #(")[0],
-                         "#{?client_prefix,#[reverse]%s#[noreverse],%s} | start=off end=0 reopen=off"
-                         % (hint, hint))
+                         "Ctrl+b, then %s | auto-start: off | auto-end: off | auto-reopen: off"
+                         % hint)
         self.assertIn("ctl -s S1 status", status[-1])
 
     def look(self, xclip, **over):
@@ -149,7 +154,7 @@ class TmuxUiTest(unittest.TestCase):
                 ["set-option", "-g", "set-clipboard", "on"],
                 ["set-option", "-wg", "automatic-rename", "off"],
                 ["set-option", "-wg", "allow-rename", "off"],
-                ["set-option", "status-left", " #S | "],
+                ["set-option", "status-left", " #S | #{?client_prefix,PREFIX | ,}"],
                 ["set-option", "-wg", "window-status-format", " #I #W "],
                 ["set-option", "-wg", "window-status-current-format", " #I #W "]):
             self.assertIn(expected, cmds)
@@ -163,7 +168,9 @@ class TmuxUiTest(unittest.TestCase):
 
     def test_look_bar_and_tab_styles_differ(self):
         cmds = [c[3:] for c in self.look(False)]
-        styles = {c[-2]: dict(kv.split("=") for kv in c[-1].split(",") if "=" in kv)
+        styles = {c[-2]: dict(kv.split("=") for kv in
+                              c[-1].rsplit(",", 1)[-1].rstrip("}").replace(" ", ",").split(",")
+                              if "=" in kv)
                   for c in cmds if c[-2].endswith("-style")}
         names = ("status-style", "window-status-style", "window-status-current-style")
         for name in names:
@@ -171,7 +178,7 @@ class TmuxUiTest(unittest.TestCase):
         bgs = [styles[n]["bg"] for n in names]
         self.assertEqual(len(set(bgs)), 3)
         self.assertNotEqual(styles[names[0]]["bg"], "green")
-        self.assertIn("bold", dict(c[-2:] for c in cmds)["window-status-current-style"])
+        self.assertTrue(dict(c[-2:] for c in cmds)["window-status-current-style"].endswith("bold}"))
 
     def test_look_xclip_binds_drag_copy(self):
         binds = [c[3:] for c in self.look(True) if c[3] == "bind-key"]
@@ -188,8 +195,9 @@ class TmuxUiTest(unittest.TestCase):
     def test_status_text_for_custom_prefix(self):
         cmds = self.cmds(prefix="C-a", hold_key="x", help_key=None, menu_chord="F6")
         (status,) = self.find(cmds, "set-option", "status-right")
-        self.assertIn("C-a: x pause | m menu | F6 menu#[noreverse]", status[-1])
-        self.assertNotIn("C-b", status[-1])
+        self.assertIn("Ctrl+a, then #[reverse]x#[noreverse]:pause ", status[-1])
+        self.assertIn("| F6:menu |", status[-1].replace("#[reverse]", "").replace("#[noreverse]", ""))
+        self.assertNotIn("Ctrl+b", status[-1])
         (prefix,) = self.find(cmds, "set-option", "prefix")
         self.assertEqual(prefix[-1], "C-a")
 
@@ -245,15 +253,43 @@ class TmuxUiTest(unittest.TestCase):
 
     def test_disabled_keys(self):
         cmds = self.cmds(hold_key=None, help_key=None, menu_key=None,
-                         auto_start="clean", auto_end_bytes=500, auto_reopen="on")
+                         quit_key=None, auto_start="clean", auto_end_bytes=500, auto_reopen="on")
         self.assertEqual(self.find(cmds, "bind-key"), [])
         (status,) = self.find(cmds, "set-option", "status-right")
-        self.assertTrue(status[-1].startswith("start=clean end=500 reopen=on "))
+        self.assertTrue(status[-1].startswith(
+            "auto-start: clean | auto-end: up to 500 bytes | auto-reopen: on "))
 
     def test_custom_keys(self):
         cmds = self.cmds(hold_key="C-h", menu_key=None, help_key=None)
         self.assertEqual(len(self.find(cmds, "bind-key", "C-h")), 1)
-        self.assertEqual(len(self.find(cmds, "bind-key")), 1)
+        self.assertEqual(len(self.find(cmds, "bind-key")), 2)
+
+    def test_quit_binding_confirms_before_killing_session(self):
+        (quit_,) = self.find(self.cmds(), "bind-key", "q")
+        self.assertEqual(quit_[5], "confirm-before")
+        self.assertEqual(quit_[-1], "kill-session -t run-pi-S1")
+        self.assertIn("(y/n)", quit_[7])
+        self.assertNotIn("kill-session", " ".join(quit_[:-1]))
+        (chord,) = self.find(self.cmds(quit_chord="F12"), "bind-key", "F12")
+        self.assertEqual(chord[4], "-n")
+        self.assertEqual(self.find(self.cmds(quit_key=None), "bind-key", "q"), [])
+
+    def test_readable_key_names(self):
+        for raw, text in (("C-b", "Ctrl+b"), ("M-p", "Alt+p"), ("C-M-x", "Ctrl+Alt+x"),
+                          ("F5", "F5"), ("S-F5", "Shift+F5"), ("C-", "C-")):
+            with self.subTest(raw=raw):
+                self.assertEqual(tmuxctl.readable_key(raw), text)
+
+    def test_prefix_mode_styles_are_conditional(self):
+        cmds = [c[3:] for c in tmuxctl.Tmux("S1").look_commands(dict(defaults()))]
+        opts = {c[-2]: c[-1] for c in cmds}
+        for name in ("status-style", "window-status-style", "window-status-current-style"):
+            with self.subTest(option=name):
+                value = opts[name]
+                self.assertTrue(value.startswith("#{?client_prefix,fg=colour16 bg=colour"))
+                self.assertEqual(value.count("#{"), 1)
+                self.assertEqual(value.count(","), 2)
+        self.assertEqual(opts["status-left"], " #S | #{?client_prefix,PREFIX | ,}")
 
 
 class NoSettingsActionTest(unittest.TestCase):

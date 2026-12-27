@@ -96,15 +96,18 @@ SCHEMA = {
     "hold_key": ("p", _tmux_key),
     "help_key": ("h", _tmux_key),
     "menu_key": ("m", _tmux_key),
+    "quit_key": ("q", _tmux_key),
     "hold_chord": (None, _tmux_key),
     "help_chord": (None, _tmux_key),
     "menu_chord": (None, _tmux_key),
+    "quit_chord": (None, _tmux_key),
 }
-KEY_NAMES = ("prefix", "hold_key", "help_key", "menu_key", "hold_chord", "help_chord",
-             "menu_chord")
+KEY_NAMES = ("prefix", "hold_key", "help_key", "menu_key", "quit_key", "hold_chord",
+             "help_chord", "menu_chord", "quit_chord")
 # Keys bound in the prefix table and root-table chords, as (action, key, chord).
 BINDINGS = (("hold", "hold_key", "hold_chord"), ("help", "help_key", "help_chord"),
-            ("menu", "menu_key", "menu_chord"))
+            ("menu", "menu_key", "menu_chord"),
+            ("quit", "quit_key", "quit_chord"))
 
 
 def _reject_duplicates(settings, names):
@@ -873,51 +876,87 @@ def _shortcut(key, fallback):
 
 
 # Status bar look: bar, inactive tabs and the active tab differ pairwise.
+# While the tmux prefix is held the whole bar switches to the PREFIX colors.
 STATUS_STYLE = "fg=colour250,bg=colour234"
 TAB_STYLE = "fg=colour243,bg=colour238"
 CURRENT_TAB_STYLE = "fg=colour231,bg=colour27,bold"
+PREFIX_STATUS_STYLE = "fg=colour16 bg=colour208"
+PREFIX_TAB_STYLE = "fg=colour16 bg=colour208"
+PREFIX_CURRENT_TAB_STYLE = "fg=colour16 bg=colour220 bold"
+PREFIX_LABEL = "PREFIX"
+MODIFIERS = {"C": "Ctrl", "M": "Alt", "S": "Shift"}
+
+
+def prefix_conditional(normal, held):
+    """A style format that picks `held` while the prefix is pressed.
+
+    Branches use spaces between attributes, because a comma would end a branch.
+    """
+    return "#{?client_prefix,%s,%s}" % (held, normal.replace(",", " "))
 
 
 class TmuxError(Exception):
     """A tmux call failed; the message is short and safe to print."""
 
 
-ACTION_LABELS = {"hold": "pause", "help": "help", "menu": "menu"}
+ACTION_LABELS = {"hold": "pause", "help": "help", "menu": "menu", "quit": "quit"}
+TMUX_KEY_MARK = "#[reverse]%s#[noreverse]"
 
 
-def key_hint(settings):
-    """Effective keys, e.g. `C-b: p pause | h help | m menu` (chords follow)."""
-    prefixed = ["%s %s" % (settings[k], ACTION_LABELS[a])
-                for a, k, _ in BINDINGS if settings[k]]
-    chords = ["%s %s" % (settings[c], ACTION_LABELS[a])
-              for a, _, c in BINDINGS if settings[c]]
+def readable_key(name):
+    """tmux key name in words: `C-b` -> `Ctrl+b`, `M-S-F5` -> `Alt+Shift+F5`."""
+    mods = []
+    while len(name) > 2 and name[0] in MODIFIERS and name[1] == "-":
+        mods.append(MODIFIERS[name[0]])
+        name = name[2:]
+    return "+".join(mods + [name])
+
+
+def _hint(key, action, mark):
+    """`p(ause)` when the key starts the label, else `Alt+x:pause`."""
+    label = ACTION_LABELS[action]
+    if len(key) == 1 and label.startswith(key):
+        return "%s(%s)" % (mark % key, label[1:])
+    return "%s:%s" % (mark % readable_key(key), label)
+
+
+def key_hint(settings, mark="%s"):
+    """Effective keys, e.g. `Ctrl+b, then p(ause) h(elp) m(enu) q(uit)`.
+
+    `mark` is a format applied to each key (the key letter is highlighted
+    individually in the status line); chords follow, separated by `|`.
+    """
+    prefixed = [_hint(settings[k], a, mark) for a, k, _ in BINDINGS if settings[k]]
+    chords = [_hint(settings[c], a, mark) for a, _, c in BINDINGS if settings[c]]
     parts = []
     if prefixed:
-        head = "%s: " % settings["prefix"] if settings["prefix"] else ""
-        parts.append(head + " | ".join(prefixed))
+        head = "%s, then " % readable_key(settings["prefix"]) if settings["prefix"] else ""
+        parts.append(head + " ".join(prefixed))
     parts += chords
     return " | ".join(parts)
 
 
-def hint_line(settings):
-    """Key hints and effective approval settings, shown in the status line."""
-    state = "start=%s end=%s reopen=%s" % (
-        settings["auto_start"], settings["auto_end_bytes"], settings["auto_reopen"])
+def state_text(settings):
+    """Approval settings in words, e.g. `auto-start: off | auto-end: up to 20000 bytes`."""
+    end = settings["auto_end_bytes"]
+    parts = ["auto-start: %s" % settings["auto_start"],
+             "auto-end: %s" % ("up to %d bytes" % end if end else "off"),
+             "auto-reopen: %s" % settings["auto_reopen"]]
     if settings["auto_max_steps"]:
-        state += " max=%d" % settings["auto_max_steps"]
+        parts.append("auto-max: %d steps" % settings["auto_max_steps"])
+    return " | ".join(parts)
+
+
+def hint_line(settings):
+    """Plain-text key hints and approval settings (printed at launch)."""
     keys = key_hint(settings)
-    return "%s | %s" % (keys, state) if keys else state
+    return "%s | %s" % (keys, state_text(settings)) if keys else state_text(settings)
 
 
 def status_format(settings, status_cmd):
-    """status-right text; the key hint is highlighted while the prefix is held."""
-    keys = key_hint(settings)
-    state = hint_line(settings)[len(keys):].lstrip(" |")
-    if keys:
-        keys = "#{?client_prefix,#[reverse]%s#[noreverse],%s}" % (keys, keys)
-        text = "%s | %s" % (keys, state)
-    else:
-        text = state
+    """status-right text; each key letter is highlighted on its own."""
+    keys = key_hint(settings, TMUX_KEY_MARK)
+    text = "%s | %s" % (keys, state_text(settings)) if keys else state_text(settings)
     return "%s #(%s)" % (text, status_cmd)
 
 
@@ -988,13 +1027,17 @@ class Tmux:
             self.argv("set-option", "-wg", "automatic-rename", "off"),
             self.argv("set-option", "-wg", "allow-rename", "off"),
             self.argv("set-option", "status-left-length", "40"),
-            self.argv("set-option", "status-left", " #S | "),
+            self.argv("set-option", "status-left",
+                      " #S | #{?client_prefix,%s | ,}" % PREFIX_LABEL),
             self.argv("set-option", "-g", "window-status-separator", ""),
             self.argv("set-option", "-wg", "window-status-format", " #I #W "),
             self.argv("set-option", "-wg", "window-status-current-format", " #I #W "),
-            self.argv("set-option", "-g", "status-style", STATUS_STYLE),
-            self.argv("set-option", "-wg", "window-status-style", TAB_STYLE),
-            self.argv("set-option", "-wg", "window-status-current-style", CURRENT_TAB_STYLE),
+            self.argv("set-option", "-g", "status-style",
+                      prefix_conditional(STATUS_STYLE, PREFIX_STATUS_STYLE)),
+            self.argv("set-option", "-wg", "window-status-style",
+                      prefix_conditional(TAB_STYLE, PREFIX_TAB_STYLE)),
+            self.argv("set-option", "-wg", "window-status-current-style",
+                      prefix_conditional(CURRENT_TAB_STYLE, PREFIX_CURRENT_TAB_STYLE)),
         ]
         if xclip:
             for table in COPY_TABLES:
@@ -1023,7 +1066,7 @@ class Tmux:
                 ("display-message", "HOLD")]
         cmds = [
             self.argv("set-option", "status-interval", "1"),
-            self.argv("set-option", "status-right-length", "120"),
+            self.argv("set-option", "status-right-length", "200"),
             self.argv("set-option", "status-right",
                       status_format(settings, sh("status"))),
         ]
@@ -1044,7 +1087,10 @@ class Tmux:
         menu = ["display-menu", "-T", "run-pi"]
         for label, key, command in items:
             menu += [label, key, command]
-        actions = {"hold": _chain(hold, bound=True), "help": list(popup_cmd), "menu": menu}
+        quit_cmd = ["confirm-before", "-p", "Quit run-pi and stop the agent? (y/n)",
+                    shlex.join(["kill-session", "-t", self.name])]
+        actions = {"hold": _chain(hold, bound=True), "help": list(popup_cmd), "menu": menu,
+                   "quit": quit_cmd}
         for action, key_name, chord_name in BINDINGS:
             if settings[key_name]:
                 cmds.append(self.argv("bind-key", settings[key_name], *actions[action]))
@@ -1498,21 +1544,34 @@ def status_text(hold_dir):
 
 
 def ctl_help_text(settings):
-    prefix = settings["prefix"] or "none"
+    prefix = readable_key(settings["prefix"]) if settings["prefix"] else "none"
     lines = ["run-pi key bindings (tmux, host only)",
              "Press the prefix (%s), release, then the key:" % prefix]
     descr = {"hold": "pause: hold the next step and switch to the run window",
              "help": "help: this screen",
+             "quit": "quit: ask to confirm, then stop the agent and close the session",
              "menu": "menu: hold next step, hold all steps on/off, help"}
     for action, key_name, chord_name in BINDINGS:
-        lines.append("  %s %s" % (settings[key_name] or "disabled", descr[action]))
-    chords = ["  %s %s" % (settings[c], descr[a]) for a, _, c in BINDINGS if settings[c]]
+        key = settings[key_name]
+        lines.append("  %s %s" % (readable_key(key) if key else "disabled", descr[action]))
+    chords = ["  %s %s" % (readable_key(settings[c]), descr[a]) for a, _, c in BINDINGS if settings[c]]
     if chords:
         lines += ["", "Chords (no prefix):"] + chords
     lines += ["",
               "Pause makes run-block wait for Enter even when auto-confirm applies.",
-              "Keys are set by config keys prefix, hold_key, help_key, menu_key and "
-              "hold_chord, help_chord, menu_chord ('none' disables)."]
+              "Keys are set by config keys prefix, hold_key, help_key, menu_key, "
+              "quit_key and hold_chord, help_chord, menu_chord, quit_chord "
+              "('none' disables).",
+              "",
+              "Status line settings (config keys):",
+              "  auto-start: off | clean   off asks at every START STEP; clean skips "
+              "Enter when there are no findings.",
+              "  auto-end: off | up to N bytes   END STEP is confirmed automatically "
+              "when the output is at most N bytes.",
+              "  auto-reopen: off | on   on reopens a completed session without asking.",
+              "  auto-max: N steps   after N auto-confirmed steps in a row every step "
+              "is held.",
+              "While the prefix is held the status bar turns orange and shows PREFIX."]
     return "\n".join(lines) + "\n"
 
 
@@ -1767,14 +1826,17 @@ _NOTES = [
     "Precedence: flag > [default] section of the config file > built-in default.",
     "Config keys: model, thinking, extensions, auto_start, auto_allow, "
     "auto_end_bytes, auto_reopen, auto_max_steps, large_output_bytes, "
-    "tool_result_max_bytes, mouse, prefix, hold_key, help_key, menu_key, hold_chord, help_chord, menu_chord.",
+    "tool_result_max_bytes, mouse, prefix, hold_key, help_key, menu_key, quit_key, hold_chord, help_chord, menu_chord, quit_chord.",
     "Keys inside the tmux session are pressed after the prefix (default C-b): "
     "hold_key (default p) holds the next step and shows the run window; help_key "
     "(default h) opens the help popup; menu_key (default m) opens a menu with Hold "
-    "next step, Hold all steps on/off, and Help. 'none' disables a key. The optional "
-    "hold_chord, help_chord and menu_chord bind the same actions without the prefix "
-    "(default none). The status line shows the prefix, the keys and the effective "
-    "start/end settings; HOLD appears while a hold is set, and with auto_max_steps "
+    "next step, Hold all steps on/off, and Help; quit_key (default q) asks to confirm, "
+    "then stops the agent and closes the session. 'none' disables a key. The optional "
+    "hold_chord, help_chord, menu_chord and quit_chord bind the same actions without the prefix "
+    "(default none). The status line shows the prefix as Ctrl+b, the keys as p(ause) "
+    "h(elp) m(enu) q(uit) and the effective auto-start (off|clean) and auto-end "
+    "(off or up to N bytes) settings; while the prefix is held the bar turns orange "
+    "with a PREFIX label; HOLD appears while a hold is set, and with auto_max_steps "
     "the remaining auto-confirmed steps (or HOLD all when the limit caused it).",
     "mouse (on|off, default on) sets the tmux mouse option: tabs are clickable and the "
     "wheel scrolls tmux history. With the mouse on, terminal text selection needs "

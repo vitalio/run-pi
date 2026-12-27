@@ -35,51 +35,87 @@ def _shortcut(key, fallback):
 
 
 # Status bar look: bar, inactive tabs and the active tab differ pairwise.
+# While the tmux prefix is held the whole bar switches to the PREFIX colors.
 STATUS_STYLE = "fg=colour250,bg=colour234"
 TAB_STYLE = "fg=colour243,bg=colour238"
 CURRENT_TAB_STYLE = "fg=colour231,bg=colour27,bold"
+PREFIX_STATUS_STYLE = "fg=colour16 bg=colour208"
+PREFIX_TAB_STYLE = "fg=colour16 bg=colour208"
+PREFIX_CURRENT_TAB_STYLE = "fg=colour16 bg=colour220 bold"
+PREFIX_LABEL = "PREFIX"
+MODIFIERS = {"C": "Ctrl", "M": "Alt", "S": "Shift"}
+
+
+def prefix_conditional(normal, held):
+    """A style format that picks `held` while the prefix is pressed.
+
+    Branches use spaces between attributes, because a comma would end a branch.
+    """
+    return "#{?client_prefix,%s,%s}" % (held, normal.replace(",", " "))
 
 
 class TmuxError(Exception):
     """A tmux call failed; the message is short and safe to print."""
 
 
-ACTION_LABELS = {"hold": "pause", "help": "help", "menu": "menu"}
+ACTION_LABELS = {"hold": "pause", "help": "help", "menu": "menu", "quit": "quit"}
+TMUX_KEY_MARK = "#[reverse]%s#[noreverse]"
 
 
-def key_hint(settings):
-    """Effective keys, e.g. `C-b: p pause | h help | m menu` (chords follow)."""
-    prefixed = ["%s %s" % (settings[k], ACTION_LABELS[a])
-                for a, k, _ in BINDINGS if settings[k]]
-    chords = ["%s %s" % (settings[c], ACTION_LABELS[a])
-              for a, _, c in BINDINGS if settings[c]]
+def readable_key(name):
+    """tmux key name in words: `C-b` -> `Ctrl+b`, `M-S-F5` -> `Alt+Shift+F5`."""
+    mods = []
+    while len(name) > 2 and name[0] in MODIFIERS and name[1] == "-":
+        mods.append(MODIFIERS[name[0]])
+        name = name[2:]
+    return "+".join(mods + [name])
+
+
+def _hint(key, action, mark):
+    """`p(ause)` when the key starts the label, else `Alt+x:pause`."""
+    label = ACTION_LABELS[action]
+    if len(key) == 1 and label.startswith(key):
+        return "%s(%s)" % (mark % key, label[1:])
+    return "%s:%s" % (mark % readable_key(key), label)
+
+
+def key_hint(settings, mark="%s"):
+    """Effective keys, e.g. `Ctrl+b, then p(ause) h(elp) m(enu) q(uit)`.
+
+    `mark` is a format applied to each key (the key letter is highlighted
+    individually in the status line); chords follow, separated by `|`.
+    """
+    prefixed = [_hint(settings[k], a, mark) for a, k, _ in BINDINGS if settings[k]]
+    chords = [_hint(settings[c], a, mark) for a, _, c in BINDINGS if settings[c]]
     parts = []
     if prefixed:
-        head = "%s: " % settings["prefix"] if settings["prefix"] else ""
-        parts.append(head + " | ".join(prefixed))
+        head = "%s, then " % readable_key(settings["prefix"]) if settings["prefix"] else ""
+        parts.append(head + " ".join(prefixed))
     parts += chords
     return " | ".join(parts)
 
 
-def hint_line(settings):
-    """Key hints and effective approval settings, shown in the status line."""
-    state = "start=%s end=%s reopen=%s" % (
-        settings["auto_start"], settings["auto_end_bytes"], settings["auto_reopen"])
+def state_text(settings):
+    """Approval settings in words, e.g. `auto-start: off | auto-end: up to 20000 bytes`."""
+    end = settings["auto_end_bytes"]
+    parts = ["auto-start: %s" % settings["auto_start"],
+             "auto-end: %s" % ("up to %d bytes" % end if end else "off"),
+             "auto-reopen: %s" % settings["auto_reopen"]]
     if settings["auto_max_steps"]:
-        state += " max=%d" % settings["auto_max_steps"]
+        parts.append("auto-max: %d steps" % settings["auto_max_steps"])
+    return " | ".join(parts)
+
+
+def hint_line(settings):
+    """Plain-text key hints and approval settings (printed at launch)."""
     keys = key_hint(settings)
-    return "%s | %s" % (keys, state) if keys else state
+    return "%s | %s" % (keys, state_text(settings)) if keys else state_text(settings)
 
 
 def status_format(settings, status_cmd):
-    """status-right text; the key hint is highlighted while the prefix is held."""
-    keys = key_hint(settings)
-    state = hint_line(settings)[len(keys):].lstrip(" |")
-    if keys:
-        keys = "#{?client_prefix,#[reverse]%s#[noreverse],%s}" % (keys, keys)
-        text = "%s | %s" % (keys, state)
-    else:
-        text = state
+    """status-right text; each key letter is highlighted on its own."""
+    keys = key_hint(settings, TMUX_KEY_MARK)
+    text = "%s | %s" % (keys, state_text(settings)) if keys else state_text(settings)
     return "%s #(%s)" % (text, status_cmd)
 
 
@@ -150,13 +186,17 @@ class Tmux:
             self.argv("set-option", "-wg", "automatic-rename", "off"),
             self.argv("set-option", "-wg", "allow-rename", "off"),
             self.argv("set-option", "status-left-length", "40"),
-            self.argv("set-option", "status-left", " #S | "),
+            self.argv("set-option", "status-left",
+                      " #S | #{?client_prefix,%s | ,}" % PREFIX_LABEL),
             self.argv("set-option", "-g", "window-status-separator", ""),
             self.argv("set-option", "-wg", "window-status-format", " #I #W "),
             self.argv("set-option", "-wg", "window-status-current-format", " #I #W "),
-            self.argv("set-option", "-g", "status-style", STATUS_STYLE),
-            self.argv("set-option", "-wg", "window-status-style", TAB_STYLE),
-            self.argv("set-option", "-wg", "window-status-current-style", CURRENT_TAB_STYLE),
+            self.argv("set-option", "-g", "status-style",
+                      prefix_conditional(STATUS_STYLE, PREFIX_STATUS_STYLE)),
+            self.argv("set-option", "-wg", "window-status-style",
+                      prefix_conditional(TAB_STYLE, PREFIX_TAB_STYLE)),
+            self.argv("set-option", "-wg", "window-status-current-style",
+                      prefix_conditional(CURRENT_TAB_STYLE, PREFIX_CURRENT_TAB_STYLE)),
         ]
         if xclip:
             for table in COPY_TABLES:
@@ -185,7 +225,7 @@ class Tmux:
                 ("display-message", "HOLD")]
         cmds = [
             self.argv("set-option", "status-interval", "1"),
-            self.argv("set-option", "status-right-length", "120"),
+            self.argv("set-option", "status-right-length", "200"),
             self.argv("set-option", "status-right",
                       status_format(settings, sh("status"))),
         ]
@@ -206,7 +246,10 @@ class Tmux:
         menu = ["display-menu", "-T", "run-pi"]
         for label, key, command in items:
             menu += [label, key, command]
-        actions = {"hold": _chain(hold, bound=True), "help": list(popup_cmd), "menu": menu}
+        quit_cmd = ["confirm-before", "-p", "Quit run-pi and stop the agent? (y/n)",
+                    shlex.join(["kill-session", "-t", self.name])]
+        actions = {"hold": _chain(hold, bound=True), "help": list(popup_cmd), "menu": menu,
+                   "quit": quit_cmd}
         for action, key_name, chord_name in BINDINGS:
             if settings[key_name]:
                 cmds.append(self.argv("bind-key", settings[key_name], *actions[action]))

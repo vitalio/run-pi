@@ -70,14 +70,17 @@ _NOTES = [
     "Precedence: flag > [default] section of the config file > built-in default.",
     "Config keys: model, thinking, extensions, auto_start, auto_allow, "
     "auto_end_bytes, auto_reopen, auto_max_steps, large_output_bytes, "
-    "tool_result_max_bytes, mouse, prefix, hold_key, help_key, menu_key, hold_chord, help_chord, menu_chord.",
+    "tool_result_max_bytes, mouse, prefix, hold_key, help_key, menu_key, quit_key, hold_chord, help_chord, menu_chord, quit_chord.",
     "Keys inside the tmux session are pressed after the prefix (default C-b): "
     "hold_key (default p) holds the next step and shows the run window; help_key "
     "(default h) opens the help popup; menu_key (default m) opens a menu with Hold "
-    "next step, Hold all steps on/off, and Help. 'none' disables a key. The optional "
-    "hold_chord, help_chord and menu_chord bind the same actions without the prefix "
-    "(default none). The status line shows the prefix, the keys and the effective "
-    "start/end settings; HOLD appears while a hold is set, and with auto_max_steps "
+    "next step, Hold all steps on/off, and Help; quit_key (default q) asks to confirm, "
+    "then stops the agent and closes the session. 'none' disables a key. The optional "
+    "hold_chord, help_chord, menu_chord and quit_chord bind the same actions without the prefix "
+    "(default none). The status line shows the prefix as Ctrl+b, the keys as p(ause) "
+    "h(elp) m(enu) q(uit) and the effective auto-start (off|clean) and auto-end "
+    "(off or up to N bytes) settings; while the prefix is held the bar turns orange "
+    "with a PREFIX label; HOLD appears while a hold is set, and with auto_max_steps "
     "the remaining auto-confirmed steps (or HOLD all when the limit caused it).",
     "mouse (on|off, default on) sets the tmux mouse option: tabs are clickable and the "
     "wheel scrolls tmux history. With the mouse on, terminal text selection needs "

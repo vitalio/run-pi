@@ -133,14 +133,26 @@ auto_allow = docs, tests
 | `hold_key` | `p` | Key after the prefix: hold the next step. |
 | `help_key` | `h` | Key after the prefix: help popup. |
 | `menu_key` | `m` | Key after the prefix: menu. |
+| `quit_key` | `q` | Key after the prefix: confirm, then stop the agent and close the session. |
 | `hold_chord` | `none` | Prefix-less binding for hold. |
 | `help_chord` | `none` | Prefix-less binding for help. |
 | `menu_chord` | `none` | Prefix-less binding for the menu. |
+| `quit_chord` | `none` | Prefix-less binding for quit. |
 
 Keys inside the tmux session are pressed after the prefix. `none` disables a
-key. The status line shows the prefix, the keys, and the effective start/end
-settings; HOLD appears while a hold is set, and with `auto_max_steps` the
-remaining auto-confirmed steps (or HOLD all when the limit caused it). With
+key. The status line shows the prefix as `Ctrl+b`, the keys as p(ause),
+h(elp), m(enu), q(uit), and the effective approval settings in words:
+`auto-start: off|clean` (`auto_start` modes: `off` asks at every START STEP,
+`clean` skips Enter when there are no findings), `auto-end: off` or
+`auto-end: up to N bytes` (`auto_end_bytes`), `auto-reopen: off|on`, and
+`auto-max: N steps` with `auto_max_steps`. HOLD appears while a hold is set,
+and with `auto_max_steps` the remaining auto-confirmed steps (or HOLD all
+when the limit caused it). Quit asks `(y/n)`; any other answer changes
+nothing.
+
+While the prefix is held the whole status bar turns orange (tabs included)
+and shows a `PREFIX` label, like a mode indicator; it returns to the normal
+dark bar after the key. Each key letter in the hint is highlighted on its own. With
 the mouse on, terminal text selection needs Shift+drag. Shift+Enter inserts a
 new line; use Ctrl+J if the terminal cannot report modifiers.
 

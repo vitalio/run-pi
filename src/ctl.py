@@ -4,6 +4,7 @@ import sys
 
 from config import ConfigError, load_settings, state_dir  # build: local
 from config import BINDINGS, KEY_NAMES  # build: local
+from tmuxctl import readable_key  # build: local
 from launcher import Layout, LauncherError  # build: local
 from runcli import hold_path, limit_path, sticky_path  # build: local
 from runcli import read_auto, touch, write_auto  # build: local
@@ -63,21 +64,34 @@ def status_text(hold_dir):
 
 
 def ctl_help_text(settings):
-    prefix = settings["prefix"] or "none"
+    prefix = readable_key(settings["prefix"]) if settings["prefix"] else "none"
     lines = ["run-pi key bindings (tmux, host only)",
              "Press the prefix (%s), release, then the key:" % prefix]
     descr = {"hold": "pause: hold the next step and switch to the run window",
              "help": "help: this screen",
+             "quit": "quit: ask to confirm, then stop the agent and close the session",
              "menu": "menu: hold next step, hold all steps on/off, help"}
     for action, key_name, chord_name in BINDINGS:
-        lines.append("  %s %s" % (settings[key_name] or "disabled", descr[action]))
-    chords = ["  %s %s" % (settings[c], descr[a]) for a, _, c in BINDINGS if settings[c]]
+        key = settings[key_name]
+        lines.append("  %s %s" % (readable_key(key) if key else "disabled", descr[action]))
+    chords = ["  %s %s" % (readable_key(settings[c]), descr[a]) for a, _, c in BINDINGS if settings[c]]
     if chords:
         lines += ["", "Chords (no prefix):"] + chords
     lines += ["",
               "Pause makes run-block wait for Enter even when auto-confirm applies.",
-              "Keys are set by config keys prefix, hold_key, help_key, menu_key and "
-              "hold_chord, help_chord, menu_chord ('none' disables)."]
+              "Keys are set by config keys prefix, hold_key, help_key, menu_key, "
+              "quit_key and hold_chord, help_chord, menu_chord, quit_chord "
+              "('none' disables).",
+              "",
+              "Status line settings (config keys):",
+              "  auto-start: off | clean   off asks at every START STEP; clean skips "
+              "Enter when there are no findings.",
+              "  auto-end: off | up to N bytes   END STEP is confirmed automatically "
+              "when the output is at most N bytes.",
+              "  auto-reopen: off | on   on reopens a completed session without asking.",
+              "  auto-max: N steps   after N auto-confirmed steps in a row every step "
+              "is held.",
+              "While the prefix is held the status bar turns orange and shows PREFIX."]
     return "\n".join(lines) + "\n"
 
 
