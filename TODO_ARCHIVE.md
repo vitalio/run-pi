@@ -1,3 +1,24 @@
+### ✅ [DONE] F26: Interactive session menu: checkmarks, inline help, per-session changes, hideable entries
+
+> - **Depends on:** `F24`
+> - **Note:** 2026-12-27, review passed: check marks, inline help, per-session state, menu_items verified; follow-up F32 recorded. Bump: MINOR
+
+Wish: the tmux menu should show the current state of every switchable setting and let the operator change it for the running session, with a short explanation of each entry shown in the menu itself.
+
+Required:
+- Entries (names used by the config list below): hold (hold next step), hold_all (hold every step), auto_start (skip Enter on clean START STEP), auto_end (auto-confirm END STEP up to N bytes), auto_reopen (reopen a completed session without asking), help, quit.
+- A check mark prefix is shown while an on/off setting is on and is absent while it is off. The menu is built when it opens from the live state (not a static list), and reopens after a toggle so the new state is visible.
+- Every entry carries a short one-line explanation in the menu label or a dim line under it.
+- Changes apply to the current session only: they live in per-session host state, are read by the broker for each step, and never rewrite the config file; a restart returns to the config values. Toggling auto_end uses the configured byte limit (or a documented default when the config value is 0).
+- Hideable entries: config key menu_items (comma list of the names above, default all) and flag --menu-items LIST (flag overrides config). Hidden entries do not appear in the menu; the key bindings and ctl commands stay unchanged.
+- Menu actions never write into the agent pane (see the related menu bug task).
+
+Acceptance criteria:
+- Tests with a stub tmux cover the check mark states, the reopened menu, per-session state reaching the next step, hidden entries, and an unknown name in menu_items failing with a usage error.
+- --help rows, README tables and the help popup change together.
+
+---
+
 ### ✅ [DONE] L2: Remove the tool-agnostic content section from AGENTS.md
 
 > - **Note:** 2026-12-27, Review passed: section removed, no denylist or naming-ban mentions, other sections unchanged; tests and todo --check pass. No release: AGENTS.md is not a shipped deliverable.
@@ -363,23 +384,7 @@ Design notes:
 
 ---
 
-### ✅ [DONE] B3: Enable extended keys on the tmux server so Shift+Enter works in the agent window
-
-> - **Depends on:** `B2`
-> - **Note:** 2026-12-24, Review passed: tests green, argv and version branch covered, dry-run and help updated; live Shift+Enter check left to operator
-
-Modified Enter keys (for example Shift+Enter for a new line) arrive as plain Enter inside the agent window because the tmux server started by `run-pi` does not report extended keys. The server is private to `run-pi` (`tmux -L <name>`), so it must be configured by `run-pi` itself, not by the operator's `~/.tmux.conf`.
-
-Affected: `src/tmuxctl.py`, `tests/test_launcher.py` (or the tmux command tests), `--help` text in `src/cli.py`.
-Acceptance criteria:
-- After the session is created, `run-pi` sets the server option `extended-keys on`; where the tmux version supports it (3.5 or newer) it also sets `extended-keys-format csi-u`; on older versions the unsupported option does not produce an error or abort the launch.
-- `run-pi` sets `terminal-features` so tmux asks the outer terminal for extended keys (`xterm*:extkeys`), appended without replacing existing features.
-- Tests assert the exact tmux argv lists, including the version-dependent branch.
-- `--dry-run` prints these commands.
-- Live check on the operator terminal: Shift+Enter inserts a new line and Enter submits; if the terminal cannot report modifiers, `Ctrl+J` remains the documented fallback.
-
----
-
+- ✅ [DONE] B3: Enable extended keys on the tmux server so Shift+Enter works in the agent window — *2026-12-24, Review passed: tests green, argv and version branch covered, dry-run and help updated; live Shift+Enter check left to operator* · depends: `B2`
 - ✅ [DONE] F10: Live check of launcher with real pi and tmux — *2026-12-24, Review waived by operator* · depends: `F4`, `F6`, `F8`, `F11`, `B2`
 - ✅ [DONE] B2: Pass --transport only with --system in the run --show call — *2026-12-24, Verified: argv per scope, stub rejects --transport without --system, build check and 121 tests pass*
 - ✅ [DONE] F13: Tidy built/source parity test in test_build.py — *2026-12-24, Reviewed: one helper, single except, no isinstance switch, same cases; 120 tests pass*
