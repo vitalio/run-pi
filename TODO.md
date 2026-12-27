@@ -1,20 +1,3 @@
-### 🔎 [REVIEW] F35: Compact auto-end size format (<50KB) everywhere
-
-> - **Note:** Added size_limit formatter (<50KB, <1MB, <1500B, off); status line, menu, --help, ctl help and README use it; tests cover formatter and <20KB default
-
-Problem: the auto-end limit is shown as `auto-end: up to 50000 bytes` in the status line, which is too long, and the wording differs between the status line, the menu, `--help`, `ctl help` and `README.md`.
-
-Required:
-- One function in `src/tmuxctl.py` formats a byte limit: `<50KB` for 50000, `<1MB` for 1000000; KB and MB are 1000 bytes and 1000 KB; a value that is not a whole number of KB is shown in bytes (`<1500B`); `0` stays `off`.
-- `state_text` (status line and launch hint), the `auto_end` entry of `MENU_TEXT`, `--help` in `src/cli.py`, `ctl help` in `src/ctl.py` and `README.md` use that format; the `--auto-end-bytes` flag and the `auto_end_bytes` config key keep taking plain byte counts.
-- `README.md` and `--help` change together because `tests/test_readme.py` checks them.
-
-Acceptance criteria:
-- Tests in `tests/test_tmuxctl.py` cover the formatter (off, KB, MB, non-round bytes) and the status line text for the default menu limit of 20000 (`<20KB`).
-- `python3 build.py`, `python3 build.py --check`, `sh install.sh --yes >/dev/null` and the test suite pass.
-
----
-
 ### 🎯 [NEXT] D4: Design: sticky pause when the context fill passes a threshold
 
 Wish: when the agent context passes a threshold (for example 90% of a 300k token limit), run-pi sets a pause (hold) that lasts for the whole rest of the session, not for one step, so the operator can decide what to do before the context overflows.

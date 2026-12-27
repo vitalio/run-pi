@@ -1,3 +1,20 @@
+### ✅ [DONE] F35: Compact auto-end size format (<50KB) everywhere
+
+> - **Note:** 2026-12-28, review passed: formatter, status line, menu, help, README consistent; 236 tests, build and install checks pass
+
+Problem: the auto-end limit is shown as `auto-end: up to 50000 bytes` in the status line, which is too long, and the wording differs between the status line, the menu, `--help`, `ctl help` and `README.md`.
+
+Required:
+- One function in `src/tmuxctl.py` formats a byte limit: `<50KB` for 50000, `<1MB` for 1000000; KB and MB are 1000 bytes and 1000 KB; a value that is not a whole number of KB is shown in bytes (`<1500B`); `0` stays `off`.
+- `state_text` (status line and launch hint), the `auto_end` entry of `MENU_TEXT`, `--help` in `src/cli.py`, `ctl help` in `src/ctl.py` and `README.md` use that format; the `--auto-end-bytes` flag and the `auto_end_bytes` config key keep taking plain byte counts.
+- `README.md` and `--help` change together because `tests/test_readme.py` checks them.
+
+Acceptance criteria:
+- Tests in `tests/test_tmuxctl.py` cover the formatter (off, KB, MB, non-round bytes) and the status line text for the default menu limit of 20000 (`<20KB`).
+- `python3 build.py`, `python3 build.py --check`, `sh install.sh --yes >/dev/null` and the test suite pass.
+
+---
+
 ### ✅ [DONE] B10: Tool call fails with 'cannot reach the broker' when the broker is not listening yet
 
 > - **Note:** 2026-12-27, review passed: retry on ENOENT/ECONNREFUSED, errno and path in errors, tests cover all three cases
@@ -352,28 +369,7 @@ Acceptance criteria:
 
 ---
 
-### ✅ [DONE] F15: Publish with a history free of internal references
-
-> - **Depends on:** `F14`, `F12`, `F13`, `F5`, `F10`
-> - **Note:** 2026-12-25, Review passed: --all diff and message scans empty, single public author, check/tests/build parity pass
-
-Problem: earlier commits contain the references removed from the tree, so pushing the current history to a public remote would expose them. Rewriting or pushing is decided and approved by the user at that time.
-
-Target: a repository history in which no commit message, diff, tag, or author field matches the local denylist described in `AGENTS.md`, for example a fresh history started from the cleaned tree (squash to a single initial commit) or a filtered rewrite; the old history is kept as a local backup outside the repository.
-
-Acceptance criteria:
-- `git log --all -p` and `git log --all --format=%B%an%ae` piped through `grep -i -f <denylist>` print nothing.
-- `todo --check`, the test suite, and the build parity check pass on the rewritten history.
-- Author identity matches the intended public owner.
-
-- Review (b2f292e — changes requested):
-  - Delivered & verified: `main` and `origin/main` are two commits (`6a9b010`, `b2f292e`); `git log main -p` has 0 denylist matches; author and committer are the intended owner; `git grep -i -f <denylist>` prints nothing.
-  - To fix:
-    1. Local branch `master` (`17132f4`) still holds the old history. `git log --all -p | grep -i -f <denylist>` prints 50 matches, so the acceptance criterion fails. Remove the branch only after confirming the old-history bundle backup exists outside the repo (deletion needs user approval).
-    2. Re-run both `--all` scans (diff and message/author) and confirm they print nothing. Then re-run `todo --check`, the test suite, and `python3 build.py --check`.
-
----
-
+- ✅ [DONE] F15: Publish with a history free of internal references — *2026-12-25, Review passed: --all diff and message scans empty, single public author, check/tests/build parity pass* · depends: `F14`, `F12`, `F13`, `F5`, `F10`
 - ✅ [DONE] F5: README, install.sh, update and uninstall, CI — *2026-12-25, Reviewed: pipes escaped in README tables, column-count and help parity tests pass; build, shell checks, 151 tests OK* · depends: `F4`, `F6`, `F7`, `F9`, `F8`, `F11`, `F14`, `F12`, `F10`, `B3`, `F17`, `F18`
 - ✅ [DONE] F18: Clearer tmux tabs and status line, mouse support and scrollback — *2026-12-24, Reviewed: tab formats and styles use -wg and apply to all windows; 138 tests pass, build current. Note: one transient BrokenPipe in a broker test seen once* · depends: `F17`
 - ✅ [DONE] F17: Prefix-based key bindings for pause, help and menu with a visible hint — *2026-12-24, Review passed: 134 tests OK, build up to date; bindings, status hint, validation, dry-run covered* · depends: `B3`
