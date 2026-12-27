@@ -610,13 +610,14 @@ SCRIPT_MIN_WIDTH = 40
 SCRIPT_DIM = "\x1b[2m"
 SCRIPT_RESET = "\x1b[0m"
 HIGHLIGHT_TIMEOUT = 10
+SCRIPT_RULE = "\u2500"
 
 
 def script_border(label, width):
-    """Return (top, bottom) lines; bottom is dashes of the top's length."""
-    top = "--- SCRIPT %s " % label
-    top += "-" * max(3, max(width, SCRIPT_MIN_WIDTH) - len(top))
-    return top, "-" * len(top)
+    """Return (top, bottom) lines; bottom is a rule of the top's length."""
+    top = "%s SCRIPT %s " % (SCRIPT_RULE * 3, label)
+    top += SCRIPT_RULE * max(3, max(width, SCRIPT_MIN_WIDTH) - len(top))
+    return top, SCRIPT_RULE * len(top)
 
 
 def highlight_script(script, python, env):

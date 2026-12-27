@@ -1,6 +1,6 @@
-### 🎯 [NEXT] F36: Script view header as a full-width line of box-drawing characters
+### 🔎 [REVIEW] F36: Script view header as a full-width line of box-drawing characters
 
-> - **Note:** Bump: MINOR
+> - **Note:** Script view borders use box-drawing characters: header padded with the rule to the width, footer a rule of the same length; README and tests updated, build current, 236 tests pass
 
 Problem: the script header and footer in `src/scriptview.py` are built from hyphens (`--- SCRIPT <label> ---`), which looks rough.
 
@@ -10,6 +10,22 @@ Acceptance criteria:
 - `src/scriptview.py` emits `─` instead of `-` for header and footer; width logic (`SCRIPT_MIN_WIDTH`) is kept.
 - `tests/test_scriptview.py` is updated and passes.
 - `python3 build.py`, `python3 build.py --check`, `sh install.sh --yes >/dev/null` and the test suite pass.
+
+---
+
+### 🎯 [NEXT] L1: Review AGENTS.md: remove implementation details
+
+> - **Depends on:** `L2`
+> - **Note:** Authoring rules released; review under them
+
+Problem: AGENTS.md of this repository contains implementation details (source files, modules, functions, step-by-step behavior) that go stale on refactors and duplicate code, README and help text.
+
+Outcome: AGENTS.md holds only what belongs in project agent guidance under the current authoring rules for such files: philosophy, invariants, negative constraints, boundaries and verification. Rationale that is removed stays available elsewhere in the repository in the form the project planner chooses, and no invariant is lost.
+
+Acceptance criteria:
+- AGENTS.md has no implementation inventories or walk-throughs.
+- Nothing needed to work correctly on the project is lost.
+- The repository verification commands and todo --check pass.
 
 ---
 
@@ -121,21 +137,6 @@ Acceptance criteria:
 - Tests with a stub tmux cover the emitted commands, the swap and swap-back, and the broker focus calls after a swap; README, --help rows and the help popup change together.
 
 Independence: the shell window is not part of the session steps or the broker; commands typed there never become steps and its state is not shown by the activity indication.
-
----
-
-### ⚪ [NEW] L1: Review AGENTS.md: remove implementation details
-
-> - **Depends on:** `L2`
-
-Problem: AGENTS.md of this repository contains implementation details (source files, modules, functions, step-by-step behavior) that go stale on refactors and duplicate code, README and help text.
-
-Outcome: AGENTS.md holds only what belongs in project agent guidance under the current authoring rules for such files: philosophy, invariants, negative constraints, boundaries and verification. Rationale that is removed stays available elsewhere in the repository in the form the project planner chooses, and no invariant is lost.
-
-Acceptance criteria:
-- AGENTS.md has no implementation inventories or walk-throughs.
-- Nothing needed to work correctly on the project is lost.
-- The repository verification commands and todo --check pass.
 
 ---
 

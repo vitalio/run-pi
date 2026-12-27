@@ -82,10 +82,14 @@ class ScriptViewTest(helpers.TmpDirCase):
         self.assertEqual(out, self.plain(script="echo hi\n"))
 
     def test_border_width(self):
+        rule = "\u2500"
         cases = (("S/3", 80, 80), ("S/3", 10, 40), ("--fix S/3", 40, 40),
                  ("S/" + "9" * 60, 40, len("--- SCRIPT S/%s ---" % ("9" * 60))))
         for label, width, size in cases:
             with self.subTest(label=label, width=width):
                 top, bottom = scriptview.script_border(label, width)
-                self.assertTrue(top.startswith("--- SCRIPT %s ---" % label))
-                self.assertEqual((len(top), bottom), (size, "-" * size))
+                head = "%s SCRIPT %s " % (rule * 3, label)
+                self.assertTrue(top.startswith(head))
+                self.assertEqual(top[len(head):], rule * (size - len(head)))
+                self.assertEqual((len(top), bottom), (size, rule * size))
+                self.assertNotIn("-", top[:3] + top[len(head):] + bottom)

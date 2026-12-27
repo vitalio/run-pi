@@ -1,3 +1,11 @@
+### ❌ [CANCELED] B12: Intermittent BrokenPipeError in broker wrong-peer-uid test
+
+> - **Note:** 2026-12-28, Duplicate of B11
+
+Problem: `test_broker.BrokerTest.test_wrong_peer_uid` sometimes fails in the full suite with `BrokenPipeError` raised by `conn.sendall` in the test client, while it passes when run alone. Context: the broker likely closes a rejected peer connection before the client finishes sending the request, so the client sees a broken pipe instead of reading the `forbidden peer` reply. Impact: flaky local and CI runs unrelated to the change under test.
+
+---
+
 ### ✅ [DONE] F37: Default focus mode is auto
 
 > - **Note:** 2026-12-28, review passed: focus defaults to auto; docs, help and tests consistent; build and 236 tests pass
@@ -351,23 +359,7 @@ Acceptance criteria:
 
 ---
 
-### ✅ [DONE] F20: Attach with the real terminal device, not /dev/tty
-
-> - **Note:** 2026-12-25, Pass: real device path resolved (stdout/stderr/stdin, then /proc stat), early failure before start, pty test with real tmux, 160 tests OK, build up to date
-
-Problem: since the attach was changed to take its stdin from `open("/dev/tty")` (`open_tty()` in `run-pi`), starting the launcher with the bundle piped on stdin still fails right after the session card, now with `open terminal failed: can't use /dev/tty`. The terminal multiplexer client resolves the name of its stdin with `ttyname()` and rejects the literal name `/dev/tty`; a descriptor opened from `/dev/tty` always reports that name. The session was already started, so a stale session is left behind.
-
-Verified: in a pseudo-terminal, `attach-session` with stdin opened from `/dev/tty` fails with the message above, while the same command with stdin opened from the real device path of the controlling terminal (for example `/dev/pts/22`, obtained with `os.ttyname()` of a terminal descriptor) attaches normally.
-
-Expected: `open_tty()` opens the real device path of the controlling terminal. Take it from `os.ttyname()` of the first of stdout, stderr (and stdin) that is a terminal; when none is, resolve it from the controlling terminal number in `/proc/self/stat` (character device major 136 maps to `/dev/pts/<minor>`). When no controlling terminal can be resolved, fail before the session is started with a clear one-line error. Never hand the attach a descriptor whose `ttyname()` is `/dev/tty`.
-
-Acceptance criteria:
-- A test running the launcher in a real pseudo-terminal with the bundle piped on stdin and a real multiplexer binary (private socket, no network) shows the attach succeeds; it fails on a descriptor opened from `/dev/tty` and passes on the resolved device path.
-- Unit tests cover the resolution order (stdout, stderr, stdin, then the controlling terminal number) and the early failure without a terminal.
-- Existing tests keep passing; README keeps the terminal requirement note accurate.
-
----
-
+- ✅ [DONE] F20: Attach with the real terminal device, not /dev/tty — *2026-12-25, Pass: real device path resolved (stdout/stderr/stdin, then /proc stat), early failure before start, pty test with real tmux, 160 tests OK, build up to date*
 - ✅ [DONE] F19: Attach to the session terminal when the bundle is piped on stdin — *2026-12-25, Reviewed: attach uses /dev/tty, missing terminal fails before session start; tests pass, build current*
 - ✅ [DONE] F15: Publish with a history free of internal references — *2026-12-25, Review passed: --all diff and message scans empty, single public author, check/tests/build parity pass* · depends: `F14`, `F12`, `F13`, `F5`, `F10`
 - ✅ [DONE] F5: README, install.sh, update and uninstall, CI — *2026-12-25, Reviewed: pipes escaped in README tables, column-count and help parity tests pass; build, shell checks, 151 tests OK* · depends: `F4`, `F6`, `F7`, `F9`, `F8`, `F11`, `F14`, `F12`, `F10`, `B3`, `F17`, `F18`

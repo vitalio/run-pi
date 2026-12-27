@@ -185,10 +185,10 @@ new line; use Ctrl+J if the terminal cannot report modifiers.
 ## Script preview
 
 Before each interactive step the run window prints the full proposed script
-between a top line `--- SCRIPT <ref> ---` and a bottom line of `-` of the same
-length. `<ref>` is `session/N`, or `--fix <target>` for a fix step; the width
-follows the terminal, at least 40 columns. The script is never truncated or
-modified.
+between a top line `─── SCRIPT <ref> ───` (padded with `─` to the width) and a
+bottom line of `─` of the same length. `<ref>` is `session/N`, or
+`--fix <target>` for a fix step; the width follows the terminal, at least 40
+columns. The script is never truncated or modified.
 
 When stdout is a terminal, `NO_COLOR` is unset, and `pygmentize` is in `PATH`,
 the script is highlighted (`bash`, or `python` for a fix step) and the border
