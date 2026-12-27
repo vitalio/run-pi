@@ -1,19 +1,3 @@
-### 🔎 [REVIEW] L2: Remove the tool-agnostic content section from AGENTS.md
-
-> - **Note:** Removed the Tool-Agnostic Content section from AGENTS.md
-
-Problem: AGENTS.md section "Tool-Agnostic Content" turned a one-off history cleanup into a permanent rule: a ban on naming internal tools, hosts and the owning company, plus a verification scan against a local denylist kept outside the repository. No such standing rule is intended.
-
-Outcome: AGENTS.md has no "Tool-Agnostic Content" section and no mention of the denylist or of the naming ban. Closed tasks in TODO_ARCHIVE.md that mention the denylist stay as historical records.
-
-Acceptance criteria:
-- `git grep -i denylist -- AGENTS.md` prints nothing.
-- AGENTS.md has no rule about naming internal tools, hosts or companies.
-- Other AGENTS.md sections are unchanged.
-- The repository verification commands and `todo --check` pass.
-
----
-
 ### 🎯 [NEXT] F31: Print the full script with syntax highlighting before the step card
 
 > - **Depends on:** `B7`

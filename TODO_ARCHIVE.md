@@ -1,3 +1,19 @@
+### ✅ [DONE] L2: Remove the tool-agnostic content section from AGENTS.md
+
+> - **Note:** 2026-12-27, Review passed: section removed, no denylist or naming-ban mentions, other sections unchanged; tests and todo --check pass. No release: AGENTS.md is not a shipped deliverable.
+
+Problem: AGENTS.md section "Tool-Agnostic Content" turned a one-off history cleanup into a permanent rule: a ban on naming internal tools, hosts and the owning company, plus a verification scan against a local denylist kept outside the repository. No such standing rule is intended.
+
+Outcome: AGENTS.md has no "Tool-Agnostic Content" section and no mention of the denylist or of the naming ban. Closed tasks in TODO_ARCHIVE.md that mention the denylist stay as historical records.
+
+Acceptance criteria:
+- `git grep -i denylist -- AGENTS.md` prints nothing.
+- AGENTS.md has no rule about naming internal tools, hosts or companies.
+- Other AGENTS.md sections are unchanged.
+- The repository verification commands and `todo --check` pass.
+
+---
+
 ### ✅ [DONE] F24: Clear status line and key help: Ctrl+b, p(ause), q(uit), readable settings
 
 > - **Depends on:** `B5`
@@ -364,21 +380,7 @@ Acceptance criteria:
 
 ---
 
-### ✅ [DONE] F10: Live check of launcher with real pi and tmux
-
-> - **Depends on:** `F4`, `F6`, `F8`, `F11`, `B2`
-> - **Note:** 2026-12-24, Review waived by operator
-
-Not covered by F3 tests; needs real `pi` and tmux.
-
-Affected: `src/cli.py`, `tests/test_cli.py`.
-Acceptance criteria:
-- With real `pi`, reasoning (text blocks before the toolCall) appears on the START STEP card, and a p(rompt) arrives as a user message.
-- tmux windows start and tear down cleanly, including hold key and menu from F6.
-- Blank lines before `if __name__` in `src/cli.py` and `tests/test_cli.py` fixed (PEP 8 E305).
-
----
-
+- ✅ [DONE] F10: Live check of launcher with real pi and tmux — *2026-12-24, Review waived by operator* · depends: `F4`, `F6`, `F8`, `F11`, `B2`
 - ✅ [DONE] B2: Pass --transport only with --system in the run --show call — *2026-12-24, Verified: argv per scope, stub rejects --transport without --system, build check and 121 tests pass*
 - ✅ [DONE] F13: Tidy built/source parity test in test_build.py — *2026-12-24, Reviewed: one helper, single except, no isinstance switch, same cases; 120 tests pass*
 - ✅ [DONE] F12: Resolve the bridge socket relative to bridge.json so containers need no env — *2026-12-24, Review passed: relative socket resolved against bridge.json, tests and ADR in place, 120 tests pass, build parity clean* · depends: `F14`
