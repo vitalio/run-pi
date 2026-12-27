@@ -1064,7 +1064,7 @@ MENU_TEXT = {
     "goto": ("Go to waiting window", "select the window that needs attention"),
     "hold_all": ("Hold every step", "pause before each step until turned off"),
     "auto_start": ("Auto-start", "skip Enter on a START STEP without findings"),
-    "auto_end": ("Auto-end", "confirm END STEP when the output is up to %d bytes"),
+    "auto_end": ("Auto-end", "confirm END STEP when the output is %s"),
     "auto_reopen": ("Auto-reopen", "reopen a completed session without asking"),
     "help": ("Help", "key bindings and settings"),
     "quit": ("Quit", "stop the agent and close the session"),
@@ -1116,11 +1116,20 @@ def key_hint(settings, mark="%s"):
     return " | ".join(parts)
 
 
+def size_limit(limit):
+    """Byte limit in short form: `<50KB`, `<1MB`, `<1500B`; `0` is `off` (1KB = 1000 bytes)."""
+    if not limit:
+        return "off"
+    for unit, size in (("MB", 1000000), ("KB", 1000)):
+        if limit % size == 0:
+            return "<%d%s" % (limit // size, unit)
+    return "<%dB" % limit
+
+
 def state_text(settings):
-    """Approval settings in words, e.g. `auto-start: off | auto-end: up to 20000 bytes`."""
-    end = settings["auto_end_bytes"]
+    """Approval settings in words, e.g. `auto-start: off | auto-end: <20KB`."""
     parts = ["auto-start: %s" % settings["auto_start"],
-             "auto-end: %s" % ("up to %d bytes" % end if end else "off"),
+             "auto-end: %s" % size_limit(settings["auto_end_bytes"]),
              "auto-reopen: %s" % settings["auto_reopen"]]
     if settings["auto_max_steps"]:
         parts.append("auto-max: %d steps" % settings["auto_max_steps"])
@@ -1307,7 +1316,7 @@ class Tmux:
         for name in settings["menu_items"]:
             label, why = MENU_TEXT[name]
             if name == "auto_end":
-                why %= settings["auto_end_bytes"] or DEFAULT_AUTO_END_BYTES
+                why %= size_limit(settings["auto_end_bytes"] or DEFAULT_AUTO_END_BYTES)
             mark = CHECK_MARK if state.get(name) else NO_MARK
             menu += ["%s%s - %s" % (mark, label, why), shortcuts[name], commands[name]]
         return self.argv(*menu)
@@ -1887,8 +1896,9 @@ def ctl_help_text(settings):
               "Status line settings (config keys):",
               "  auto-start: off | clean   off asks at every START STEP; clean skips "
               "Enter when there are no findings.",
-              "  auto-end: off | up to N bytes   END STEP is confirmed automatically "
-              "when the output is at most N bytes.",
+              "  auto-end: off | <50KB   END STEP is confirmed automatically "
+              "when the output is within the limit (KB = 1000 bytes, MB = 1000 KB; "
+              "other sizes in bytes, e.g. <1500B).",
               "  auto-reopen: off | on   on reopens a completed session without asking.",
               "  auto-max: N steps   after N auto-confirmed steps in a row every step "
               "is held.",
@@ -2141,7 +2151,7 @@ _COMMANDS = [
      "nothing happens when none waits (goto key)."),
     ("ctl -s S sticky [on|off]", "Hold every step on/off; no argument toggles."),
     ("ctl -s S set NAME [on|off]", "Switch auto_start, auto_end or auto_reopen for this session only; "
-     "no argument toggles (auto_end uses auto_end_bytes, or 20000 when it is 0)."),
+     "no argument toggles (auto_end uses auto_end_bytes, or 20000 (<20KB) when it is 0)."),
     ("ctl -s S menu", "Open the session menu with live state (menu key); takes the key flags, "
      "--menu-items and the --auto-* flags."),
     ("ctl -s S help", "Print the key help (menu Help entry; takes --hold-key/--menu-key)."),
@@ -2205,7 +2215,8 @@ _NOTES = [
     "hold_chord, help_chord, menu_chord and quit_chord bind the same actions without the prefix "
     "(default none). The status line shows the prefix as Ctrl+b, the keys as pause "
     "help menu quit (Tab:goto) and the effective auto-start (off|clean) and auto-end "
-    "(off or up to N bytes) settings; while the prefix is held the key choices turn orange "
+    "(off or a limit such as <50KB, KB = 1000 bytes) settings; "
+    "while the prefix is held the key choices turn orange "
     "and a PREFIX label appears; HOLD appears while a hold is set, and with auto_max_steps "
     "the remaining auto-confirmed steps (or HOLD all when the limit caused it).",
     "Tabs and the status line mark a window [running] (a step executes), [confirm] "

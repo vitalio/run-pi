@@ -7,7 +7,7 @@ import unittest
 import ctl
 import helpers
 import tmuxctl
-from config import defaults
+from config import DEFAULT_AUTO_END_BYTES, defaults
 
 
 class HintLineTest(unittest.TestCase):
@@ -16,6 +16,26 @@ class HintLineTest(unittest.TestCase):
         s = defaults()
         s["auto_max_steps"] = 7
         self.assertIn("auto-max: 7 steps", tmuxctl.hint_line(s))
+
+
+class SizeLimitTest(unittest.TestCase):
+    def test_size_limit_forms(self):
+        cases = {0: "off", 50000: "<50KB", 1000: "<1KB", 1000000: "<1MB",
+                 2000000: "<2MB", 1500000: "<1500KB", 1500: "<1500B", 1: "<1B"}
+        for limit, text in cases.items():
+            with self.subTest(limit=limit):
+                self.assertEqual(tmuxctl.size_limit(limit), text)
+
+    def test_state_text_shows_compact_limit(self):
+        s = defaults()
+        self.assertIn("auto-end: off", tmuxctl.state_text(s))
+        s["auto_end_bytes"] = DEFAULT_AUTO_END_BYTES
+        self.assertIn("auto-end: <20KB |", tmuxctl.state_text(s))
+        self.assertIn("auto-end: <20KB |", tmuxctl.hint_line(s))
+
+    def test_menu_shows_compact_default_limit(self):
+        why = tmuxctl.MENU_TEXT["auto_end"][1] % tmuxctl.size_limit(DEFAULT_AUTO_END_BYTES)
+        self.assertTrue(why.endswith("is <20KB"))
 
 
 class AttentionTest(helpers.TmpDirCase):

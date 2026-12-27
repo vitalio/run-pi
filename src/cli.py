@@ -29,7 +29,7 @@ _COMMANDS = [
      "nothing happens when none waits (goto key)."),
     ("ctl -s S sticky [on|off]", "Hold every step on/off; no argument toggles."),
     ("ctl -s S set NAME [on|off]", "Switch auto_start, auto_end or auto_reopen for this session only; "
-     "no argument toggles (auto_end uses auto_end_bytes, or 20000 when it is 0)."),
+     "no argument toggles (auto_end uses auto_end_bytes, or 20000 (<20KB) when it is 0)."),
     ("ctl -s S menu", "Open the session menu with live state (menu key); takes the key flags, "
      "--menu-items and the --auto-* flags."),
     ("ctl -s S help", "Print the key help (menu Help entry; takes --hold-key/--menu-key)."),
@@ -93,7 +93,8 @@ _NOTES = [
     "hold_chord, help_chord, menu_chord and quit_chord bind the same actions without the prefix "
     "(default none). The status line shows the prefix as Ctrl+b, the keys as pause "
     "help menu quit (Tab:goto) and the effective auto-start (off|clean) and auto-end "
-    "(off or up to N bytes) settings; while the prefix is held the key choices turn orange "
+    "(off or a limit such as <50KB, KB = 1000 bytes) settings; "
+    "while the prefix is held the key choices turn orange "
     "and a PREFIX label appears; HOLD appears while a hold is set, and with auto_max_steps "
     "the remaining auto-confirmed steps (or HOLD all when the limit caused it).",
     "Tabs and the status line mark a window [running] (a step executes), [confirm] "

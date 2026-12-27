@@ -1,20 +1,6 @@
-### 🎯 [NEXT] D4: Design: sticky pause when the context fill passes a threshold
+### 🔎 [REVIEW] F35: Compact auto-end size format (<50KB) everywhere
 
-Wish: when the agent context passes a threshold (for example 90% of a 300k token limit), run-pi sets a pause (hold) that lasts for the whole rest of the session, not for one step, so the operator can decide what to do before the context overflows.
-
-Open questions to settle:
-- What the `pi` extension API (`src/ext/run_tool.js`) actually exposes: current context size and model limit; not verified so far. If it exposes none, whether the limit comes from config instead.
-- Config keys and flags: threshold in percent, an explicit token limit override; defaults and off state.
-- How the extension reports the fill to the broker (a new field on the existing requests or a separate action) and the protocol and `ALLOWED_KEYS` consequences (`src/protocol.py`).
-- Pause behavior: reuse the sticky hold of `src/ctl.py`, how it is shown in the status line, how the operator lifts it, and whether it triggers once per session.
-
-Outcome: an ADR in `docs/adr/` with the agreed design and follow-up implementation tasks.
-
----
-
-### 🎯 [NEXT] F35: Compact auto-end size format (<50KB) everywhere
-
-> - **Note:** Bump: MINOR
+> - **Note:** Added size_limit formatter (<50KB, <1MB, <1500B, off); status line, menu, --help, ctl help and README use it; tests cover formatter and <20KB default
 
 Problem: the auto-end limit is shown as `auto-end: up to 50000 bytes` in the status line, which is too long, and the wording differs between the status line, the menu, `--help`, `ctl help` and `README.md`.
 
@@ -26,6 +12,20 @@ Required:
 Acceptance criteria:
 - Tests in `tests/test_tmuxctl.py` cover the formatter (off, KB, MB, non-round bytes) and the status line text for the default menu limit of 20000 (`<20KB`).
 - `python3 build.py`, `python3 build.py --check`, `sh install.sh --yes >/dev/null` and the test suite pass.
+
+---
+
+### 🎯 [NEXT] D4: Design: sticky pause when the context fill passes a threshold
+
+Wish: when the agent context passes a threshold (for example 90% of a 300k token limit), run-pi sets a pause (hold) that lasts for the whole rest of the session, not for one step, so the operator can decide what to do before the context overflows.
+
+Open questions to settle:
+- What the `pi` extension API (`src/ext/run_tool.js`) actually exposes: current context size and model limit; not verified so far. If it exposes none, whether the limit comes from config instead.
+- Config keys and flags: threshold in percent, an explicit token limit override; defaults and off state.
+- How the extension reports the fill to the broker (a new field on the existing requests or a separate action) and the protocol and `ALLOWED_KEYS` consequences (`src/protocol.py`).
+- Pause behavior: reuse the sticky hold of `src/ctl.py`, how it is shown in the status line, how the operator lifts it, and whether it triggers once per session.
+
+Outcome: an ADR in `docs/adr/` with the agreed design and follow-up implementation tasks.
 
 ---
 

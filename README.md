@@ -67,7 +67,7 @@ run-pi --update --check
 | `ctl -s S hold` | Hold the next step (host only; also the hold key). |
 | `ctl -s S goto` | Select the window that needs attention: confirm first, then reply; nothing happens when none waits (goto key). |
 | `ctl -s S sticky [on\|off]` | Hold every step on/off; no argument toggles. |
-| `ctl -s S set NAME [on\|off]` | Switch auto_start, auto_end or auto_reopen for this session only; no argument toggles (auto_end uses auto_end_bytes, or 20000 when it is 0). |
+| `ctl -s S set NAME [on\|off]` | Switch auto_start, auto_end or auto_reopen for this session only; no argument toggles (auto_end uses auto_end_bytes, or 20000 (<20KB) when it is 0). |
 | `ctl -s S menu` | Open the session menu with live state (menu key); takes the key flags, --menu-items and the --auto-* flags. |
 | `ctl -s S help` | Print the key help (menu Help entry; takes --hold-key/--menu-key). |
 | `--update [--check\|--force]` | Replace this executable with the latest release. --check only reports (exit 10 when an update exists); --force reinstalls. |
@@ -156,8 +156,10 @@ key. The status line shows the prefix as `Ctrl+b`, the keys as `pause`,
 `Tab:goto`, `help`, `menu`, `quit` (the first letter of each word is the key),
 and the effective approval settings in words:
 `auto-start: off|clean` (`auto_start` modes: `off` asks at every START STEP,
-`clean` skips Enter when there are no findings), `auto-end: off` or
-`auto-end: up to N bytes` (`auto_end_bytes`), `auto-reopen: off|on`, and
+`clean` skips Enter when there are no findings), `auto-end: off` or a
+limit such as `auto-end: <50KB` (`auto_end_bytes`; KB is 1000 bytes, MB is
+1000 KB, other sizes are shown in bytes such as `<1500B`),
+`auto-reopen: off|on`, and
 `auto-max: N steps` with `auto_max_steps`. HOLD appears while a hold is set,
 and with `auto_max_steps` the remaining auto-confirmed steps (or HOLD all
 when the limit caused it). Quit asks `(y/n)`; any other answer changes
@@ -169,9 +171,9 @@ explanation, and a switch reopens the menu with the new state. Changes apply
 to the running session only; they are kept in the host state directory, are
 read for each step, never rewrite the config file, and a restart returns to
 the config values. Auto-end switched on uses `auto_end_bytes`, or 20000 bytes
-when that is 0. `menu_items` (or `--menu-items`) hides entries; key bindings
-and `ctl` commands are unchanged. Menu actions never write into the agent
-pane.
+(`<20KB`) when that is 0. `menu_items` (or `--menu-items`) hides entries;
+key bindings and `ctl` commands are unchanged. Menu actions never write into
+the agent pane.
 
 While the prefix is held only the key choices in the status line turn orange
 and a `PREFIX` label appears, like a mode indicator; the rest of the bar keeps

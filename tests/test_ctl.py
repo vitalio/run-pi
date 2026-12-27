@@ -217,9 +217,9 @@ class TmuxUiTest(unittest.TestCase):
         marked = [e[0].startswith("\u2713 ") for e in entries]
         self.assertEqual(marked, [False, False, True, False, True, False, False, False])
         self.assertTrue(all(e[0].startswith("  ") for e, m in zip(entries, marked) if not m))
-        self.assertIn("up to 20000 bytes", entries[4][0])
+        self.assertIn("is <20KB", entries[4][0])
         entries = self.menu_entries(auto_end_bytes=500)
-        self.assertIn("up to 500 bytes", entries[4][0])
+        self.assertIn("is <500B", entries[4][0])
         self.assertNotIn("\u2713", "".join(e[0] for e in entries))
 
     def test_menu_commands_never_write_to_a_pane(self):
@@ -289,7 +289,7 @@ class TmuxUiTest(unittest.TestCase):
         self.assertEqual(self.find(cmds, "bind-key"), [])
         (status,) = self.find(cmds, "set-option", "status-right")
         self.assertTrue(status[-1].startswith(
-            tmuxctl.STATE_LINE + "auto-start: clean | auto-end: up to 500 bytes | auto-reopen: on "))
+            tmuxctl.STATE_LINE + "auto-start: clean | auto-end: <500B | auto-reopen: on "))
 
     def test_custom_keys(self):
         cmds = self.cmds(hold_key="C-h", menu_key=None, help_key=None)
@@ -358,7 +358,7 @@ class SessionMenuTest(CtlCase):
         self.ctl("-s", "S1", "menu", *self.flags)
         marks = [label.startswith("\u2713") for label in self.labels()]
         self.assertEqual(marks, [True, False, True, False, True, True, False, False])
-        self.assertIn("up to 700 bytes", self.labels()[4])
+        self.assertIn("is <700B", self.labels()[4])
 
     def test_set_is_per_session_and_never_touches_the_config(self):
         before = self.read(self.cfg)

@@ -60,7 +60,7 @@ MENU_TEXT = {
     "goto": ("Go to waiting window", "select the window that needs attention"),
     "hold_all": ("Hold every step", "pause before each step until turned off"),
     "auto_start": ("Auto-start", "skip Enter on a START STEP without findings"),
-    "auto_end": ("Auto-end", "confirm END STEP when the output is up to %d bytes"),
+    "auto_end": ("Auto-end", "confirm END STEP when the output is %s"),
     "auto_reopen": ("Auto-reopen", "reopen a completed session without asking"),
     "help": ("Help", "key bindings and settings"),
     "quit": ("Quit", "stop the agent and close the session"),
@@ -112,11 +112,20 @@ def key_hint(settings, mark="%s"):
     return " | ".join(parts)
 
 
+def size_limit(limit):
+    """Byte limit in short form: `<50KB`, `<1MB`, `<1500B`; `0` is `off` (1KB = 1000 bytes)."""
+    if not limit:
+        return "off"
+    for unit, size in (("MB", 1000000), ("KB", 1000)):
+        if limit % size == 0:
+            return "<%d%s" % (limit // size, unit)
+    return "<%dB" % limit
+
+
 def state_text(settings):
-    """Approval settings in words, e.g. `auto-start: off | auto-end: up to 20000 bytes`."""
-    end = settings["auto_end_bytes"]
+    """Approval settings in words, e.g. `auto-start: off | auto-end: <20KB`."""
     parts = ["auto-start: %s" % settings["auto_start"],
-             "auto-end: %s" % ("up to %d bytes" % end if end else "off"),
+             "auto-end: %s" % size_limit(settings["auto_end_bytes"]),
              "auto-reopen: %s" % settings["auto_reopen"]]
     if settings["auto_max_steps"]:
         parts.append("auto-max: %d steps" % settings["auto_max_steps"])
@@ -303,7 +312,7 @@ class Tmux:
         for name in settings["menu_items"]:
             label, why = MENU_TEXT[name]
             if name == "auto_end":
-                why %= settings["auto_end_bytes"] or DEFAULT_AUTO_END_BYTES
+                why %= size_limit(settings["auto_end_bytes"] or DEFAULT_AUTO_END_BYTES)
             mark = CHECK_MARK if state.get(name) else NO_MARK
             menu += ["%s%s - %s" % (mark, label, why), shortcuts[name], commands[name]]
         return self.argv(*menu)

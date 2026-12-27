@@ -123,8 +123,9 @@ def ctl_help_text(settings):
               "Status line settings (config keys):",
               "  auto-start: off | clean   off asks at every START STEP; clean skips "
               "Enter when there are no findings.",
-              "  auto-end: off | up to N bytes   END STEP is confirmed automatically "
-              "when the output is at most N bytes.",
+              "  auto-end: off | <50KB   END STEP is confirmed automatically "
+              "when the output is within the limit (KB = 1000 bytes, MB = 1000 KB; "
+              "other sizes in bytes, e.g. <1500B).",
               "  auto-reopen: off | on   on reopens a completed session without asking.",
               "  auto-max: N steps   after N auto-confirmed steps in a row every step "
               "is held.",
