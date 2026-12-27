@@ -181,6 +181,41 @@ class TmuxUiTest(unittest.TestCase):
         (prefix,) = self.find(cmds, "set-option", "prefix")
         self.assertEqual(prefix[-1], "C-a")
 
+    def menu_entries(self, cmds):
+        (menu,) = self.find(cmds, "bind-key", "m")
+        items = menu[menu.index("run-pi") + 1:]
+        return [items[i:i + 3] for i in range(0, len(items), 3)]
+
+    def test_menu_commands_never_write_to_a_pane(self):
+        entries = self.menu_entries(self.cmds())
+        self.assertEqual([e[0] for e in entries], [
+            "Hold next step", "Hold all steps: on", "Hold all steps: off", "Help"])
+        for label, _, command in entries[:3]:
+            with self.subTest(entry=label):
+                words = shlex.split(command)
+                self.assertEqual(command.count("run-shell"), 1)
+                self.assertIn("run-shell", words)
+                inner = words[words.index("run-shell") + 2]
+                self.assertTrue(inner.startswith("out=$(env RUN_PI_STATE_DIR=/st run-pi ctl -s S1 "))
+                self.assertIn("2>&1)", inner)
+                self.assertIn("display-message -- \"$out\"", inner)
+                self.assertTrue(inner.endswith("exit 0"))
+                self.assertNotIn("send-keys", command)
+                self.assertNotIn("-t ", command.split("run-shell")[0])
+        self.assertIn(" sticky on 2>&1", entries[1][2])
+        self.assertIn(" sticky off 2>&1", entries[2][2])
+        self.assertIn(" hold 2>&1", entries[0][2])
+        self.assertTrue(entries[3][2].startswith("display-popup -E "))
+
+    def test_hold_binding_output_is_captured(self):
+        for key in ("p", "M-p"):
+            cmds = self.cmds(hold_chord="M-p")
+            (hold,) = self.find(cmds, "bind-key", key)
+            shell = hold[hold.index("run-shell") + 2]
+            with self.subTest(key=key):
+                self.assertTrue(shell.startswith("out=$(env RUN_PI_STATE_DIR=/st run-pi ctl -s S1 hold 2>&1)"))
+                self.assertIn("display-message -- ", shell)
+
     def test_chords_bind_without_prefix(self):
         cmds = self.cmds(hold_key=None, hold_chord="M-p")
         (hold,) = self.find(cmds, "bind-key", "M-p")

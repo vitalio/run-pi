@@ -1,6 +1,6 @@
-### 🎯 [NEXT] B6: Menu 'Hold all steps' blanks the agent window
+### 🔎 [REVIEW] B6: Menu 'Hold all steps' blanks the agent window
 
-> - **Note:** Bump: PATCH
+> - **Note:** Menu and hold bindings capture ctl output and show it via display-message; agent pane is no longer written to
 
 Problem: choosing the menu entry that sets hold-all-steps on replaces the content of the agent window with the text "sticky on"; the agent output disappears and the tmux session had to be closed.
 

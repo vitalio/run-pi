@@ -997,8 +997,19 @@ class Tmux:
         """Status line and global key bindings; `ctl` is the argv prefix of `run-pi ctl`."""
         def sh(*extra):
             return shlex.join(list(ctl) + list(extra))
+        notify = shlex.join(self.argv("display-message", "--"))
+
+        def quiet(*extra):
+            """Shell text running ctl with its output shown as a tmux message.
+
+            tmux prints `run-shell` output into the active pane (the agent
+            window); capturing it here keeps that pane untouched. Always exits 0
+            so tmux adds no "returned N" line either.
+            """
+            return 'out=$(%s 2>&1); [ -z "$out" ] || %s "$out"; exit 0' % (sh(*extra), notify)
+
         run_win = "%s:%s" % (self.name, WINDOW_RUN)
-        hold = [("run-shell", "-b", sh("hold")), ("select-window", "-t", run_win),
+        hold = [("run-shell", "-b", quiet("hold")), ("select-window", "-t", run_win),
                 ("display-message", "HOLD")]
         cmds = [
             self.argv("set-option", "status-interval", "1"),
@@ -1016,8 +1027,8 @@ class Tmux:
         popup_cmd = ("display-popup", "-E", popup)
         items = [
             ("Hold next step", _shortcut(settings["hold_key"], "p"), _chain(hold, quoted=True)),
-            ("Hold all steps: on", "o", "run-shell -b %s" % shlex.quote(sh("sticky", "on"))),
-            ("Hold all steps: off", "f", "run-shell -b %s" % shlex.quote(sh("sticky", "off"))),
+            ("Hold all steps: on", "o", "run-shell -b %s" % shlex.quote(quiet("sticky", "on"))),
+            ("Hold all steps: off", "f", "run-shell -b %s" % shlex.quote(quiet("sticky", "off"))),
             ("Help", _shortcut(settings["help_key"], "?"), shlex.join(popup_cmd)),
         ]
         menu = ["display-menu", "-T", "run-pi"]
