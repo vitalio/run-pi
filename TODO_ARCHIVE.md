@@ -1,3 +1,17 @@
+### ✅ [DONE] B7: Keep focus on the agent window and return to it after a card
+
+> - **Depends on:** `B6`
+> - **Note:** 2026-12-27, Review passed: run window created detached, agent window selected explicitly, stub-tmux test covers order; 185 tests pass.
+
+Problem: after start the run window is the active one and focus stays there, so the agent output (including the launcher status lines) is not visible and the operator does not know where input goes.
+
+Required: the agent window is active right after start. Keeping or returning focus after a card is governed by the focus setting of the activity indication task (auto mode only).
+
+Acceptance criteria:
+- Start state: agent window selected; a test with a stub tmux covers it.
+
+---
+
 ### ✅ [DONE] B6: Menu 'Hold all steps' blanks the agent window
 
 > - **Note:** 2026-12-27, Review passed: menu and hold bindings capture ctl output and report via display-message; per-entry tests; 184 tests OK
@@ -351,32 +365,7 @@ Acceptance criteria:
 
 ---
 
-### ✅ [DONE] F12: Resolve the bridge socket relative to bridge.json so containers need no env
-
-> - **Depends on:** `F14`
-> - **Note:** 2026-12-24, Review passed: relative socket resolved against bridge.json, tests and ADR in place, 120 tests pass, build parity clean
-
-Problem: `bridge.json` stores the absolute host socket path, and `src/ext/run_tool.js` only overrides it through `RUN_PI_SOCKET` / `RUN_PI_BRIDGE`. A wrapper that runs `pi` in a container forwards no user environment, and the container sees the state directories under different mount points (for example `/mnt/ro` and `/mnt/rw`), so the extension cannot reach the socket.
-
-Affected: `src/launcher.py`, `src/ext/run_tool.js`, `tests/test_ext.py`, `tests/test_launcher.py`, `docs/adr/0001-architecture.md`.
-- `run-pi` writes `socket` in `bridge.json` relative to the directory of `bridge.json` (`../rw/run-pi.sock`); the extension resolves a relative `socket` against the directory of the `bridge.json` it actually loaded (including one chosen by `RUN_PI_BRIDGE`). The `MAX_SOCKET_PATH` check in `launcher.py` keeps validating the absolute host path.
-- Assumption to record in the ADR: the container keeps `ro` and `rw` as siblings with the same relative layout. `RUN_PI_SOCKET` stays a higher-priority override; absolute `socket` values keep working.
-
-Acceptance criteria:
-- A test loads a `bridge.json` with the relative socket from a different mount layout (`/x/ro`, `/x/rw`) and connects.
-- A test shows `RUN_PI_SOCKET` wins over the relative value, and an absolute `socket` still works.
-- The token stays in the `0400` file and the socket stays `0600` in a `0700` directory.
-- The ADR states the relative-socket rule and the sibling-layout assumption next to the env contract.
-
-- Review (4d8e875 — changes requested):
-  Delivered & verified: relative `socket` written by `src/launcher.py` and resolved in `src/ext/run_tool.js` against the loaded bridge.json; `RUN_PI_SOCKET` priority and absolute socket covered; ADR updated; 120 tests pass; `build.py --check` clean.
-  To fix:
-  1. `tests/test_ext.py`: `SocketResolutionTest` sits after `if __name__ == "__main__": unittest.main()`, so `python3 tests/test_ext.py` skips it. Move the class above the guard, leaving the guard last.
-  2. `src/launcher.py` line with `os.path.relpath(layout.socket, layout.ro)` exceeds 100 columns; wrap it.
-  3. Rebuild with `python3 build.py` after the change and re-run the suite.
-
----
-
+- ✅ [DONE] F12: Resolve the bridge socket relative to bridge.json so containers need no env — *2026-12-24, Review passed: relative socket resolved against bridge.json, tests and ADR in place, 120 tests pass, build parity clean* · depends: `F14`
 - ✅ [DONE] F14: Remove internal tool and company references from the tree; keep run-pi abstract — *2026-12-24, Review passed: denylist scan of tracked files and HEAD message is empty; 116 tests, build parity and todo --check pass; AGENTS.md rule lists no names*
 - ✅ [DONE] F7: Test build.py --check failure paths — *2026-12-24, Review passed: main --check exit codes and help covered in-process; 116 tests pass, build --check ok* · depends: `F9`
 - ✅ [DONE] F9: Built executable shares one namespace: config _NAME_RE is shadowed by protocol _NAME_RE — *2026-12-24, Review passed: names renamed, build.py rejects duplicate top-level names, parity test; 114 tests OK, build --check OK*

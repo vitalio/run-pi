@@ -1,17 +1,3 @@
-### 🔎 [REVIEW] B7: Keep focus on the agent window and return to it after a card
-
-> - **Depends on:** `B6`
-> - **Note:** Run window is created detached and the agent window is selected explicitly; test covers start order. Focus return after a card stays with the activity-indication focus setting.
-
-Problem: after start the run window is the active one and focus stays there, so the agent output (including the launcher status lines) is not visible and the operator does not know where input goes.
-
-Required: the agent window is active right after start. Keeping or returning focus after a card is governed by the focus setting of the activity indication task (auto mode only).
-
-Acceptance criteria:
-- Start state: agent window selected; a test with a stub tmux covers it.
-
----
-
 ### 🎯 [NEXT] L2: Remove the tool-agnostic content section from AGENTS.md
 
 Problem: AGENTS.md section "Tool-Agnostic Content" turned a one-off history cleanup into a permanent rule: a ban on naming internal tools, hosts and the owning company, plus a verification scan against a local denylist kept outside the repository. No such standing rule is intended.
