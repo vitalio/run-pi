@@ -1,3 +1,33 @@
+### 🎯 [NEXT] F37: Default focus mode is auto
+
+> - **Note:** Bump: MINOR
+
+Problem: with the default `focus = manual` the broker never switches the visible window, so the operator has to switch to the run window by hand.
+
+Required: the built-in default of `focus` becomes `auto` (run window while a card needs input, agent window afterwards); `manual` stays selectable.
+
+Acceptance criteria:
+- Default in `src/config.py` is `auto`; `--help` (`src/cli.py`), `ctl help` (`src/ctl.py`) and `README.md` (flag row, config table, focus section) describe `auto` as the default and change together because `tests/test_readme.py` checks the README against `--help`.
+- Tests in `tests/test_config.py` and related broker/launcher tests reflect the new default.
+- `python3 build.py`, `python3 build.py --check`, `sh install.sh --yes >/dev/null` and the test suite pass.
+
+---
+
+### 🎯 [NEXT] F36: Script view header as a full-width line of box-drawing characters
+
+> - **Note:** Bump: MINOR
+
+Problem: the script header and footer in `src/scriptview.py` are built from hyphens (`--- SCRIPT <label> ---`), which looks rough.
+
+Required: build the header as `─── SCRIPT <label> ` padded with `─` to the screen width, and the footer as a line of `─` of the same width (plain, no color), matching the style used by the reference bridge.
+
+Acceptance criteria:
+- `src/scriptview.py` emits `─` instead of `-` for header and footer; width logic (`SCRIPT_MIN_WIDTH`) is kept.
+- `tests/test_scriptview.py` is updated and passes.
+- `python3 build.py`, `python3 build.py --check`, `sh install.sh --yes >/dev/null` and the test suite pass.
+
+---
+
 ### 🎯 [NEXT] D4: Design: sticky pause when the context fill passes a threshold
 
 Wish: when the agent context passes a threshold (for example 90% of a 300k token limit), run-pi sets a pause (hold) that lasts for the whole rest of the session, not for one step, so the operator can decide what to do before the context overflows.
