@@ -1,3 +1,19 @@
+### 🎯 [NEXT] F32: Status line shows launch settings after session menu changes
+
+> - **Depends on:** `F34`
+> - **Note:** Bump: PATCH
+
+Problem: the approval settings text in the status line (`auto-start`, `auto-end`, `auto-reopen`, `auto-max`) is built once at launch in `status_format` (`src/tmuxctl.py`), so after a per-session change from the menu it no longer matches the live state until restart.
+
+Required: the live approval state text is printed by the `status` command of `src/ctl.py` from the hold directory state (the single source of truth, `switch_state`), which the status line already runs every second; `status_format` keeps only the key hints. The text format stays the one produced by `state_text`, built from the live values instead of the launch values.
+
+Acceptance criteria:
+- After toggling `auto-start`, `auto-end` or `auto-reopen` from the menu or `ctl set`, the status line shows the new value within one refresh without a restart.
+- No second copy of the state is stored (no tmux user option).
+- Tests in `tests/test_ctl.py` and `tests/test_tmuxctl.py` cover the live text and the launch-time status-right format; `README.md` and `--help` rows stay consistent.
+
+---
+
 ### 🎯 [NEXT] F39: Cancel threshold auto-compaction from the run-pi extension
 
 > - **Note:** Bump: MINOR
@@ -132,11 +148,3 @@ Acceptance criteria:
 - Tests with a stub tmux cover the emitted commands, the swap and swap-back, and the broker focus calls after a swap; README, --help rows and the help popup change together.
 
 Independence: the shell window is not part of the session steps or the broker; commands typed there never become steps and its state is not shown by the activity indication.
-
----
-
-### ⚪ [NEW] F32: Status line shows launch settings after session menu changes
-
-> - **Depends on:** `F34`
-
-The status-right text (auto-start/auto-end/auto-reopen) is built once at launch, so after a per-session change from the menu it no longer matches the live state. Impact: misleading status line until restart.
