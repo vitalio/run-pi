@@ -1,3 +1,21 @@
+### ✅ [DONE] B5: Make the active tmux window tab clearly distinct from the status bar
+
+> - **Depends on:** `B7`
+> - **Note:** 2026-12-27, review passed: distinct status/tab styles, tests and build check pass; release PATCH
+
+Problem: the tab style of the current window is `fg=black,bg=green,bold`, which equals the default tmux status bar fill (green), so the active tab looks unfilled while inactive tabs (`fg=colour245,bg=colour236`) look like highlighted buttons. The active window is easy to misread.
+
+Required:
+- Set an explicit status bar fill (`status-style`) so the bar background is neutral and never equal to the active tab fill.
+- Give the active tab a fill and text color that differ from both the bar and the inactive tabs (for example bold light text on a saturated background), with inactive tabs dimmer than the bar text.
+- Keep the look in one place in the tmux look commands; update `--dry-run` output expectations and tests that assert the style options; document the colors in `README.md` if mentioned.
+
+Acceptance criteria:
+- `--dry-run` shows `status-style`, `window-status-style` and `window-status-current-style` with three pairwise different backgrounds or clearly different foregrounds.
+- Unit tests cover the emitted options; `python3 build.py --check` passes.
+
+---
+
 ### ✅ [DONE] B7: Keep focus on the agent window and return to it after a card
 
 > - **Depends on:** `B6`
@@ -350,21 +368,7 @@ Acceptance criteria:
 
 ---
 
-### ✅ [DONE] F13: Tidy built/source parity test in test_build.py
-
-> - **Note:** 2026-12-24, Reviewed: one helper, single except, no isinstance switch, same cases; 120 tests pass
-
-Problem: `test_built_and_source_validate_categories_identically` in `tests/test_build.py` has two identical `except` branches and an `isinstance(dict)` switch. Impact: readability only.
-
-Affected: `tests/test_build.py`.
-- Call both implementations through one small helper (for example a pair of callables: `config._categories` and `built["_categories"]`), catch a single `Exception`, and compare `(type(exc).__name__, str(exc))` or the returned value.
-
-Acceptance criteria:
-- One `except` branch, no `isinstance` switch, same input cases, and the test still fails if the built and source validators diverge.
-- The test suite passes.
-
----
-
+- ✅ [DONE] F13: Tidy built/source parity test in test_build.py — *2026-12-24, Reviewed: one helper, single except, no isinstance switch, same cases; 120 tests pass*
 - ✅ [DONE] F12: Resolve the bridge socket relative to bridge.json so containers need no env — *2026-12-24, Review passed: relative socket resolved against bridge.json, tests and ADR in place, 120 tests pass, build parity clean* · depends: `F14`
 - ✅ [DONE] F14: Remove internal tool and company references from the tree; keep run-pi abstract — *2026-12-24, Review passed: denylist scan of tracked files and HEAD message is empty; 116 tests, build parity and todo --check pass; AGENTS.md rule lists no names*
 - ✅ [DONE] F7: Test build.py --check failure paths — *2026-12-24, Review passed: main --check exit codes and help covered in-process; 116 tests pass, build --check ok* · depends: `F9`
