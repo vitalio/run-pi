@@ -1,18 +1,3 @@
-### 🔎 [REVIEW] F36: Script view header as a full-width line of box-drawing characters
-
-> - **Note:** Script view borders use box-drawing characters: header padded with the rule to the width, footer a rule of the same length; README and tests updated, build current, 236 tests pass
-
-Problem: the script header and footer in `src/scriptview.py` are built from hyphens (`--- SCRIPT <label> ---`), which looks rough.
-
-Required: build the header as `─── SCRIPT <label> ` padded with `─` to the screen width, and the footer as a line of `─` of the same width (plain, no color), matching the style used by the reference bridge.
-
-Acceptance criteria:
-- `src/scriptview.py` emits `─` instead of `-` for header and footer; width logic (`SCRIPT_MIN_WIDTH`) is kept.
-- `tests/test_scriptview.py` is updated and passes.
-- `python3 build.py`, `python3 build.py --check`, `sh install.sh --yes >/dev/null` and the test suite pass.
-
----
-
 ### 🎯 [NEXT] L1: Review AGENTS.md: remove implementation details
 
 > - **Depends on:** `L2`
