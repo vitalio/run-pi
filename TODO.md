@@ -110,6 +110,21 @@ Acceptance criteria:
 
 ---
 
+### 🎯 [NEXT] F25: Show effective settings and their sources
+
+> - **Depends on:** `F26`
+> - **Note:** Bump: MINOR
+
+Problem: the operator cannot see where run-pi settings come from (flag, config file, built-in default) or which config file is in use.
+
+Required: a menu entry and a host command (for example "run-pi config") print every effective setting with its source and the config file path; secrets never appear.
+
+Acceptance criteria:
+- Output lists all keys of the config table with value and source.
+- Tests cover flag, config and default sources.
+
+---
+
 ### 🎯 [NEXT] F28: Session activity indication and goto key instead of automatic focus switching
 
 > - **Depends on:** `F26`
@@ -150,21 +165,6 @@ Acceptance criteria:
 
 ---
 
-### ⚪ [NEW] F25: Show effective settings and their sources
-
-> - **Depends on:** `F26`
-> - **Note:** Bump: MINOR
-
-Problem: the operator cannot see where run-pi settings come from (flag, config file, built-in default) or which config file is in use.
-
-Required: a menu entry and a host command (for example "run-pi config") print every effective setting with its source and the config file path; secrets never appear.
-
-Acceptance criteria:
-- Output lists all keys of the config table with value and source.
-- Tests cover flag, config and default sources.
-
----
-
 ### ⚪ [NEW] D2: Restore run window history and the pending card when resuming a session
 
 > - **Note:** Bump: MINOR
@@ -198,6 +198,8 @@ Independence: the shell window is not part of the session steps or the broker; c
 ---
 
 ### ⚪ [NEW] L1: Review AGENTS.md: remove implementation details
+
+> - **Depends on:** `L2`
 
 Problem: AGENTS.md of this repository contains implementation details (source files, modules, functions, step-by-step behavior) that go stale on refactors and duplicate code, README and help text.
 
