@@ -11,7 +11,9 @@ const pi = {
   on: (name, fn) => { handlers[name] = fn; },
   sendUserMessage: (text, opts) => { sent.push({ text, opts }); },
 };
-ext.register(pi, process.env, __dirname);
+const limit = process.env.HARNESS_CONNECT_LIMIT_MS;
+ext.register(pi, process.env, __dirname,
+  limit ? { connectLimitMs: Number(limit) } : undefined);
 
 (async () => {
   const out = [];

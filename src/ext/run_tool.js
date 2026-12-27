@@ -36,33 +36,59 @@ function loadBridge(env, dir) {
   return { socket, session: doc.session, token: doc.token };
 }
 
-// One request line out, one reply line in. No timeout: human review can take minutes.
-function request(socketPath, payload) {
+const RETRY_CODES = new Set(["ENOENT", "ECONNREFUSED"]);
+const RETRY_DELAY_MS = 200;
+const RETRY_LIMIT_MS = 10000;
+
+// One request line out, one reply line in. No reply timeout: human review can take minutes.
+// Connecting is retried while the broker is not listening yet; a written request is never resent.
+function request(socketPath, payload, limitMs) {
+  const limit = typeof limitMs === "number" ? limitMs : RETRY_LIMIT_MS;
+  const deadline = Date.now() + limit;
   return new Promise((resolve, reject) => {
-    const sock = net.createConnection(socketPath);
-    let buf = "";
+    let sock = null;
     let settled = false;
     const finish = (fn, value) => {
       if (settled) return;
       settled = true;
-      sock.destroy();
+      if (sock) sock.destroy();
       fn(value);
     };
-    sock.setTimeout(0);
-    sock.setEncoding("utf8");
-    sock.on("connect", () => sock.write(JSON.stringify(payload) + "\n"));
-    sock.on("data", (chunk) => {
-      buf += chunk;
-      const end = buf.indexOf("\n");
-      if (end < 0) return;
-      try {
-        finish(resolve, JSON.parse(buf.slice(0, end)));
-      } catch (e) {
-        finish(reject, new Error("invalid reply from broker"));
-      }
-    });
-    sock.on("error", () => finish(reject, new Error("cannot reach the broker")));
-    sock.on("close", () => finish(reject, new Error("broker closed the connection")));
+    const attempt = () => {
+      let buf = "";
+      let connected = false;
+      sock = net.createConnection(socketPath);
+      sock.setTimeout(0);
+      sock.setEncoding("utf8");
+      sock.on("connect", () => {
+        connected = true;
+        sock.write(JSON.stringify(payload) + "\n");
+      });
+      sock.on("data", (chunk) => {
+        buf += chunk;
+        const end = buf.indexOf("\n");
+        if (end < 0) return;
+        try {
+          finish(resolve, JSON.parse(buf.slice(0, end)));
+        } catch (e) {
+          finish(reject, new Error("invalid reply from broker"));
+        }
+      });
+      sock.on("error", (err) => {
+        if (settled) return;
+        const code = (err && err.code) || "error";
+        if (!connected && RETRY_CODES.has(code) && Date.now() + RETRY_DELAY_MS <= deadline) {
+          sock.destroy();
+          setTimeout(() => { if (!settled) attempt(); }, RETRY_DELAY_MS);
+          return;
+        }
+        finish(reject, new Error("cannot reach the broker (" + code + " at " + socketPath + ")"));
+      });
+      sock.on("close", () => {
+        if (connected) finish(reject, new Error("broker closed the connection"));
+      });
+    };
+    attempt();
   });
 }
 
@@ -110,8 +136,9 @@ function parseDone(text, session) {
   return { note: (m[2] || "").trim() || "Completed", report: text };
 }
 
-function register(pi, env, dir) {
+function register(pi, env, dir, opts) {
   env = env || process.env;
+  const limitMs = opts && opts.connectLimitMs;
   dir = dir || __dirname;
   let bridge = null;
   const getBridge = () => bridge || (bridge = loadBridge(env, dir));
@@ -135,7 +162,7 @@ function register(pi, env, dir) {
         const b = getBridge();
         const req = { action: "run", token: b.token, script: params.script, reasoning: reasoningFor(ctx, toolCallId) };
         if (params.fix_target) req.fix_target = params.fix_target;
-        const reply = await request(b.socket, req);
+        const reply = await request(b.socket, req, limitMs);
         if (!reply || !reply.ok) return errorResult(reply && reply.error);
         if (typeof reply.prompt === "string" && reply.prompt) {
           pi.sendUserMessage(reply.prompt, { deliverAs: "steer" });
@@ -156,7 +183,7 @@ function register(pi, env, dir) {
       const text = lastAssistantText(event.messages);
       const done = text && parseDone(text, b.session);
       if (done) {
-        const reply = await request(b.socket, { action: "done", token: b.token, note: done.note, report: done.report });
+        const reply = await request(b.socket, { action: "done", token: b.token, note: done.note, report: done.report }, limitMs);
         if (!reply || !reply.ok) throw new Error(reply && reply.error);
       }
     } catch (e) {
@@ -169,7 +196,7 @@ function register(pi, env, dir) {
   async function notifyState(state) {
     try {
       const b = getBridge();
-      await request(b.socket, { action: "state", token: b.token, state });
+      await request(b.socket, { action: "state", token: b.token, state }, limitMs);
     } catch (e) {
       // best effort: a missing broker must never disturb the agent
     }

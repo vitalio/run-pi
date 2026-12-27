@@ -1,3 +1,20 @@
+### 🔎 [REVIEW] B10: Tool call fails with 'cannot reach the broker' when the broker is not listening yet
+
+> - **Note:** Connect retries on ENOENT/ECONNREFUSED for 10s; errors name errno and path
+
+Problem: when a session sat long on the start card and then launched, the first tool call failed with `cannot reach the broker`. `src/ext/run_tool.js` maps every socket error to that message, hiding the errno, and `pi` starts in parallel with the broker that binds the socket in the run window, so the first call can arrive before the socket is listening. The exact cause is not verified.
+
+Required in `src/ext/run_tool.js`:
+- On `ENOENT` or `ECONNREFUSED` the connection is retried every 200 ms for at most 10 seconds in total; other errors fail at once.
+- After the limit the error names the errno and the socket path, for example `cannot reach the broker (ECONNREFUSED at <path>)`.
+- Retries apply only to connecting; a request already written is never resent.
+
+Acceptance criteria:
+- `tests/test_ext.py` covers: socket appears during the retry window (call succeeds), socket never appears (error with errno and path after the limit, test uses a shortened limit), and another errno (no retry).
+- `python3 build.py`, `python3 build.py --check`, `sh install.sh --yes >/dev/null` and the test suite pass.
+
+---
+
 ### 🎯 [NEXT] D4: Design: sticky pause when the context fill passes a threshold
 
 Wish: when the agent context passes a threshold (for example 90% of a 300k token limit), run-pi sets a pause (hold) that lasts for the whole rest of the session, not for one step, so the operator can decide what to do before the context overflows.
@@ -39,23 +56,6 @@ Open questions to settle:
 - How the phases map to tab states (`confirm`, `running`) and to the bell and goto keys.
 
 Outcome: an ADR in `docs/adr/` with the agreed protocol, and follow-up tasks for run-pi and for the run-block backlog.
-
----
-
-### 🎯 [NEXT] B10: Tool call fails with 'cannot reach the broker' when the broker is not listening yet
-
-> - **Note:** Bump: PATCH
-
-Problem: when a session sat long on the start card and then launched, the first tool call failed with `cannot reach the broker`. `src/ext/run_tool.js` maps every socket error to that message, hiding the errno, and `pi` starts in parallel with the broker that binds the socket in the run window, so the first call can arrive before the socket is listening. The exact cause is not verified.
-
-Required in `src/ext/run_tool.js`:
-- On `ENOENT` or `ECONNREFUSED` the connection is retried every 200 ms for at most 10 seconds in total; other errors fail at once.
-- After the limit the error names the errno and the socket path, for example `cannot reach the broker (ECONNREFUSED at <path>)`.
-- Retries apply only to connecting; a request already written is never resent.
-
-Acceptance criteria:
-- `tests/test_ext.py` covers: socket appears during the retry window (call succeeds), socket never appears (error with errno and path after the limit, test uses a shortened limit), and another errno (no retry).
-- `python3 build.py`, `python3 build.py --check`, `sh install.sh --yes >/dev/null` and the test suite pass.
 
 ---
 

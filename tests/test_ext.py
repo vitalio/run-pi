@@ -5,6 +5,7 @@ import socket
 import subprocess
 import tempfile
 import threading
+import time
 import unittest
 
 from helpers import ROOT
@@ -205,6 +206,74 @@ class SocketResolutionTest(unittest.TestCase):
         result, seen = self.run_step(lambda d: "../elsewhere/s.sock")
         self.assertTrue(result["isError"])
         self.assertEqual(seen, [])
+
+
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
+class ConnectRetryTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = tmp.name
+        self.sock_path = os.path.join(self.dir, "late.sock")
+
+    def run_call(self, limit_ms, socket_value=None):
+        bridge = os.path.join(self.dir, "bridge.json")
+        with open(bridge, "w") as handle:
+            json.dump({"socket": socket_value or self.sock_path, "session": "S1",
+                       "token": "t"}, handle)
+        env = harness_env(bridge)
+        env["HARNESS_CONNECT_LIMIT_MS"] = str(limit_ms)
+        steps = [{"kind": "run", "id": "c", "params": {"script": "x"}, "branch": []}]
+        started = time.monotonic()
+        proc = subprocess.run(["node", HARNESS, json.dumps(steps)], env=env,
+                              capture_output=True, text=True, timeout=60)
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+        return json.loads(proc.stdout)[1]["result"], time.monotonic() - started
+
+    def test_socket_appearing_in_retry_window_succeeds(self):
+        seen = []
+        server = socket.socket(socket.AF_UNIX)
+        self.addCleanup(server.close)
+
+        def serve():
+            time.sleep(1.0)
+            server.bind(self.sock_path)
+            server.listen(1)
+            server.settimeout(10)
+            try:
+                conn, _ = server.accept()
+            except OSError:
+                return
+            with conn:
+                data = b""
+                while b"\n" not in data:
+                    data += conn.recv(65536)
+                seen.append(json.loads(data))
+                conn.sendall(b'{"ok": true, "output": "late"}\n')
+
+        thread = threading.Thread(target=serve, daemon=True)
+        thread.start()
+        result, _ = self.run_call(8000)
+        thread.join(15)
+        self.assertEqual(result["content"][0]["text"], "late")
+        self.assertEqual(len(seen), 1)
+
+    def test_socket_never_appearing_names_errno_and_path(self):
+        result, elapsed = self.run_call(600)
+        self.assertTrue(result["isError"])
+        self.assertEqual(result["content"][0]["text"],
+                         "run-pi: cannot reach the broker (ENOENT at %s)" % self.sock_path)
+        self.assertGreaterEqual(elapsed, 0.3)
+
+    def test_other_errno_fails_without_retry(self):
+        blocker = os.path.join(self.dir, "file")
+        with open(blocker, "w"):
+            pass
+        path = os.path.join(blocker, "s.sock")
+        result, elapsed = self.run_call(8000, socket_value=path)
+        self.assertTrue(result["isError"])
+        self.assertIn("(ENOTDIR at %s)" % path, result["content"][0]["text"])
+        self.assertLess(elapsed, 4)
 
 
 if __name__ == "__main__":
