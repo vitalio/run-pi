@@ -19,13 +19,17 @@ WIDTH = 100
 _USAGE = [
     "{prog} [-s SESSION] [options] [-- CMD...]",
     "<bundle> | {prog} [options] [-- CMD...]",
-    "{prog} ctl -s SESSION <hold|sticky|help>",
+    "{prog} ctl -s SESSION <hold|sticky|set|menu|help>",
     "{prog} --update [--check|--force] | --uninstall [--purge]",
 ]
 
 _COMMANDS = [
     ("ctl -s S hold", "Hold the next step (host only; also the hold key)."),
     ("ctl -s S sticky [on|off]", "Hold every step on/off; no argument toggles."),
+    ("ctl -s S set NAME [on|off]", "Switch auto_start, auto_end or auto_reopen for this session only; "
+     "no argument toggles (auto_end uses auto_end_bytes, or 20000 when it is 0)."),
+    ("ctl -s S menu", "Open the session menu with live state (menu key); takes the key flags, "
+     "--menu-items and the --auto-* flags."),
     ("ctl -s S help", "Print the key help (menu Help entry; takes --hold-key/--menu-key)."),
     ("--update [--check|--force]", "Replace this executable with the latest release. "
      "--check only reports (exit 10 when an update exists); --force reinstalls."),
@@ -51,6 +55,8 @@ _OPTIONS = [
      "(config: auto_reopen; default off)."),
     ("--auto-max-steps N", "After N auto-confirmed steps in a row, hold every step until "
      "'ctl sticky off' (config: auto_max_steps; default 0 = no limit)."),
+    ("--menu-items LIST", "Comma list of menu entries to show: hold, hold_all, auto_start, "
+     "auto_end, auto_reopen, help, quit (config: menu_items; default all)."),
     ("-n, --dry-run", "Print the env contract, runner, and tmux commands; change nothing."),
     ("--check", "With --update: report only; exit 10 when a newer version exists."),
     ("--force", "With --update: reinstall even when the version is current."),
@@ -70,11 +76,12 @@ _NOTES = [
     "Precedence: flag > [default] section of the config file > built-in default.",
     "Config keys: model, thinking, extensions, auto_start, auto_allow, "
     "auto_end_bytes, auto_reopen, auto_max_steps, large_output_bytes, "
-    "tool_result_max_bytes, mouse, prefix, hold_key, help_key, menu_key, quit_key, hold_chord, help_chord, menu_chord, quit_chord.",
+    "tool_result_max_bytes, menu_items, mouse, prefix, hold_key, help_key, menu_key, quit_key, hold_chord, help_chord, menu_chord, quit_chord.",
     "Keys inside the tmux session are pressed after the prefix (default C-b): "
     "hold_key (default p) holds the next step and shows the run window; help_key "
-    "(default h) opens the help popup; menu_key (default m) opens a menu with Hold "
-    "next step, Hold all steps on/off, and Help; quit_key (default q) asks to confirm, "
+    "(default h) opens the help popup; menu_key (default m) opens a menu that shows "
+    "each setting with a check mark while it is on and changes it for this session only (hold, "
+    "hold_all, auto_start, auto_end, auto_reopen, help, quit; menu_items hides entries); quit_key (default q) asks to confirm, "
     "then stops the agent and closes the session. 'none' disables a key. The optional "
     "hold_chord, help_chord, menu_chord and quit_chord bind the same actions without the prefix "
     "(default none). The status line shows the prefix as Ctrl+b, the keys as p(ause) "
@@ -137,6 +144,7 @@ def _build_parser():
     p.add_argument("--auto-end-bytes")
     p.add_argument("--auto-reopen")
     p.add_argument("--auto-max-steps")
+    p.add_argument("--menu-items")
     p.add_argument("-n", "--dry-run", action="store_true")
     p.add_argument("--update", action="store_true")
     p.add_argument("--uninstall", action="store_true")
@@ -192,6 +200,7 @@ def flag_values(ns):
         "auto_end_bytes": ns.auto_end_bytes,
         "auto_reopen": ns.auto_reopen,
         "auto_max_steps": ns.auto_max_steps,
+        "menu_items": ns.menu_items,
     }
 
 

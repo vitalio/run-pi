@@ -1,7 +1,7 @@
 import os
 import unittest
 
-from helpers import TmpDirCase
+from helpers import TmpDirCase, run_cli
 import config
 from config import ConfigError
 
@@ -156,6 +156,26 @@ class LoadSettingsTest(TmpDirCase):
         a = config.defaults()
         a["extensions"].append("x")
         self.assertEqual(config.defaults()["extensions"], [])
+
+
+class MenuItemsTest(TmpDirCase):
+    def test_default_all_and_order_kept(self):
+        self.assertEqual(config.defaults()["menu_items"], list(config.MENU_ITEMS))
+        self.assertEqual(config.parse_value("menu_items", "quit, help,quit"), ["quit", "help"])
+
+    def test_unknown_or_empty_is_a_usage_error(self):
+        for raw in ("hold,bogus", " , "):
+            with self.subTest(raw=raw):
+                with self.assertRaises(config.ConfigError):
+                    config.parse_value("menu_items", raw)
+        code, _, err = run_cli(["--menu-items", "bogus"], {})
+        self.assertEqual(code, 2)
+        self.assertIn("menu_items", err)
+
+    def test_flag_overrides_config(self):
+        path = self.write_config("[default]\nmenu_items = hold\n")
+        s = config.load_settings({"RUN_PI_CONFIG": path}, {"menu_items": "quit"})
+        self.assertEqual(s["menu_items"], ["quit"])
 
 
 if __name__ == "__main__":

@@ -65,6 +65,8 @@ run-pi --update --check
 | --- | --- |
 | `ctl -s S hold` | Hold the next step (host only; also the hold key). |
 | `ctl -s S sticky [on\|off]` | Hold every step on/off; no argument toggles. |
+| `ctl -s S set NAME [on\|off]` | Switch auto_start, auto_end or auto_reopen for this session only; no argument toggles (auto_end uses auto_end_bytes, or 20000 when it is 0). |
+| `ctl -s S menu` | Open the session menu with live state (menu key); takes the key flags, --menu-items and the --auto-* flags. |
 | `ctl -s S help` | Print the key help (menu Help entry; takes --hold-key/--menu-key). |
 | `--update [--check\|--force]` | Replace this executable with the latest release. --check only reports (exit 10 when an update exists); --force reinstalls. |
 | `--uninstall [--purge]` | Remove this executable; --purge also deletes the state directory and the config file. |
@@ -82,6 +84,7 @@ run-pi --update --check
 | `--auto-end-bytes N` | Auto-confirm END STEP up to N bytes (config: auto_end_bytes; default 0). |
 | `--auto-reopen on\|off` | Reopen a completed or archived bound session without asking (config: auto_reopen; default off). |
 | `--auto-max-steps N` | After N auto-confirmed steps in a row, hold every step until 'ctl sticky off' (config: auto_max_steps; default 0 = no limit). |
+| `--menu-items LIST` | Comma list of menu entries to show: hold, hold_all, auto_start, auto_end, auto_reopen, help, quit (config: menu_items; default all). |
 | `-n, --dry-run` | Print the env contract, runner, and tmux commands; change nothing. |
 | `--check` | With --update: report only; exit 10 when a newer version exists. |
 | `--force` | With --update: reinstall even when the version is current. |
@@ -128,6 +131,7 @@ auto_allow = docs, tests
 | `auto_max_steps` | `0` | After N auto-confirmed steps in a row, hold every step until `ctl sticky off` (0 = no limit). |
 | `large_output_bytes` | `100000` | Output size treated as large by the step runner. |
 | `tool_result_max_bytes` | `524288` | Cap on a tool result returned to pi. |
+| `menu_items` | all | Menu entries to show (comma list of hold, hold_all, auto_start, auto_end, auto_reopen, help, quit). |
 | `mouse` | `on` | tmux mouse support (`on`/`off`). |
 | `prefix` | `C-b` | tmux prefix key. |
 | `hold_key` | `p` | Key after the prefix: hold the next step. |
@@ -149,6 +153,16 @@ h(elp), m(enu), q(uit), and the effective approval settings in words:
 and with `auto_max_steps` the remaining auto-confirmed steps (or HOLD all
 when the limit caused it). Quit asks `(y/n)`; any other answer changes
 nothing.
+
+The menu (`menu_key`) is built when it opens from the live state: an
+on/off entry carries a check mark while it is on, every entry has a short
+explanation, and a switch reopens the menu with the new state. Changes apply
+to the running session only; they are kept in the host state directory, are
+read for each step, never rewrite the config file, and a restart returns to
+the config values. Auto-end switched on uses `auto_end_bytes`, or 20000 bytes
+when that is 0. `menu_items` (or `--menu-items`) hides entries; key bindings
+and `ctl` commands are unchanged. Menu actions never write into the agent
+pane.
 
 While the prefix is held the whole status bar turns orange (tabs included)
 and shows a `PREFIX` label, like a mode indicator; it returns to the normal

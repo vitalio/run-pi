@@ -4,11 +4,16 @@ import os
 import subprocess
 import tempfile
 
+from config import parse_value, ConfigError  # build: local
+
 HOLD_NAME = "hold"
 STICKY_NAME = "sticky"
 LIMIT_NAME = "sticky-limit"
 AUTO_NAME = "auto-count"
 DONE_NAME = "completed"
+OPTION_PREFIX = "opt-"
+# Settings the session menu may change for the running session only.
+SESSION_OPTIONS = ("auto_start", "auto_end_bytes", "auto_reopen")
 _STRIP_EXACT = ("RUN_BLOCK_HEADLESS", "RUN_BLOCK_LABEL")
 _STRIP_PREFIX = ("RUN_BLOCK_PARENT_",)
 
@@ -73,6 +78,26 @@ def clear_auto(hold_dir):
             pass
 
 
+def write_option(hold_dir, key, value):
+    """Store a per-session override of a setting in the host-only state dir."""
+    path = os.path.join(hold_dir, OPTION_PREFIX + key)
+    with open(path + ".tmp", "w", encoding="ascii") as handle:
+        handle.write(str(value))
+    os.replace(path + ".tmp", path)
+
+
+def effective_settings(settings, hold_dir):
+    """Settings with the per-session overrides applied (invalid ones ignored)."""
+    out = dict(settings)
+    for key in SESSION_OPTIONS if hold_dir else ():
+        try:
+            with open(os.path.join(hold_dir, OPTION_PREFIX + key), encoding="ascii") as handle:
+                out[key] = parse_value(key, handle.read())
+        except (OSError, ValueError, ConfigError):
+            pass
+    return out
+
+
 def done_path(work_dir):
     """Marker the broker writes once the session was closed with DONE."""
     return os.path.join(work_dir, DONE_NAME)
@@ -106,7 +131,15 @@ class RunCli:
         self.hold_file = hold_file
         self.run_bin = run_bin
         self.timeout = timeout
-        self.env = build_env(base_env, settings, hold_file)
+        self.settings = settings
+        self.base_env = base_env
+
+    @property
+    def env(self):
+        """Environment for `run`, rebuilt per call so menu changes apply to the next step."""
+        hold_dir = os.path.dirname(self.hold_file) if self.hold_file else None
+        return build_env(self.base_env, effective_settings(self.settings, hold_dir),
+                         self.hold_file)
 
     def _exec(self, args, stdin=None):
         try:

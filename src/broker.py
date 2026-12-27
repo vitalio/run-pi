@@ -11,6 +11,7 @@ import threading
 from protocol import MAX_REQUEST_BYTES, ProtocolError  # build: local
 from protocol import cap_text, parse_request  # build: local
 from runcli import ReopenDeclined, RunError, done_path, sticky_path  # build: local
+from runcli import effective_settings  # build: local
 from runcli import clear_auto, limit_path, read_auto, touch, write_auto  # build: local
 from tmuxctl import WINDOW_PI, WINDOW_RUN  # build: local
 
@@ -153,7 +154,7 @@ class Broker:
 
     def _auto_limit(self):
         """Step limit; 0 unless an auto-confirm setting is active."""
-        s = self.settings
+        s = effective_settings(self.settings, self._hold_dir())
         if s["auto_start"] != "off" or s["auto_allow"] or s["auto_end_bytes"] > 0:
             return s["auto_max_steps"]
         return 0

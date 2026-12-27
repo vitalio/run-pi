@@ -4,6 +4,10 @@ import os
 import re
 
 SECTION = "default"
+# Entries of the interactive tmux menu, in menu order.
+MENU_ITEMS = ("hold", "hold_all", "auto_start", "auto_end", "auto_reopen", "help", "quit")
+# Byte limit used when the menu switches auto-end on and auto_end_bytes is 0.
+DEFAULT_AUTO_END_BYTES = 20000
 THINKING_LEVELS = ("off", "minimal", "low", "medium", "high", "xhigh")
 _CATEGORY_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 _KEY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
@@ -70,6 +74,15 @@ def _tmux_key(key, raw):
     return value
 
 
+def _menu_items(key, raw):
+    items = _items(raw)
+    bad = [i for i in items if i not in MENU_ITEMS]
+    if bad or not items:
+        raise ConfigError("invalid value for '%s': %s (expected a comma list of: %s)"
+                          % (key, repr(bad[0]) if bad else "empty list", ", ".join(MENU_ITEMS)))
+    return list(dict.fromkeys(items))
+
+
 def _thinking(key, raw):
     return _choice(THINKING_LEVELS)(key, raw)
 
@@ -86,6 +99,7 @@ SCHEMA = {
     "auto_max_steps": (0, _int(0)),
     "large_output_bytes": (100000, _int(1)),
     "tool_result_max_bytes": (524288, _int(1)),
+    "menu_items": (list(MENU_ITEMS), _menu_items),
     "mouse": ("on", _choice(("on", "off"))),
     "prefix": ("C-b", _tmux_key),
     "hold_key": ("p", _tmux_key),

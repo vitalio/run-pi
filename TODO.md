@@ -1,3 +1,24 @@
+### 🔎 [REVIEW] F26: Interactive session menu: checkmarks, inline help, per-session changes, hideable entries
+
+> - **Depends on:** `F24`
+> - **Note:** Menu shows check marks and inline help, changes apply per session, entries hideable via menu_items
+
+Wish: the tmux menu should show the current state of every switchable setting and let the operator change it for the running session, with a short explanation of each entry shown in the menu itself.
+
+Required:
+- Entries (names used by the config list below): hold (hold next step), hold_all (hold every step), auto_start (skip Enter on clean START STEP), auto_end (auto-confirm END STEP up to N bytes), auto_reopen (reopen a completed session without asking), help, quit.
+- A check mark prefix is shown while an on/off setting is on and is absent while it is off. The menu is built when it opens from the live state (not a static list), and reopens after a toggle so the new state is visible.
+- Every entry carries a short one-line explanation in the menu label or a dim line under it.
+- Changes apply to the current session only: they live in per-session host state, are read by the broker for each step, and never rewrite the config file; a restart returns to the config values. Toggling auto_end uses the configured byte limit (or a documented default when the config value is 0).
+- Hideable entries: config key menu_items (comma list of the names above, default all) and flag --menu-items LIST (flag overrides config). Hidden entries do not appear in the menu; the key bindings and ctl commands stay unchanged.
+- Menu actions never write into the agent pane (see the related menu bug task).
+
+Acceptance criteria:
+- Tests with a stub tmux cover the check mark states, the reopened menu, per-session state reaching the next step, hidden entries, and an unknown name in menu_items failing with a usage error.
+- --help rows, README tables and the help popup change together.
+
+---
+
 ### 🎯 [NEXT] F31: Print the full script with syntax highlighting before the step card
 
 > - **Depends on:** `B7`
@@ -15,27 +36,6 @@ Acceptance criteria:
 - Tests with a stub `pygmentize` in `PATH` cover: highlighted output on a TTY, plain output without a TTY, with `NO_COLOR`, without `pygmentize`, and when it exits non-zero.
 - A broker test checks that the script block is printed after window selection and before `cli.execute`, for a normal step and for a fix step.
 - `python3 build.py`, `python3 build.py --check`, and `sh install.sh --yes >/dev/null` pass.
-
----
-
-### 🎯 [NEXT] F26: Interactive session menu: checkmarks, inline help, per-session changes, hideable entries
-
-> - **Depends on:** `F24`
-> - **Note:** Bump: MINOR
-
-Wish: the tmux menu should show the current state of every switchable setting and let the operator change it for the running session, with a short explanation of each entry shown in the menu itself.
-
-Required:
-- Entries (names used by the config list below): hold (hold next step), hold_all (hold every step), auto_start (skip Enter on clean START STEP), auto_end (auto-confirm END STEP up to N bytes), auto_reopen (reopen a completed session without asking), help, quit.
-- A check mark prefix is shown while an on/off setting is on and is absent while it is off. The menu is built when it opens from the live state (not a static list), and reopens after a toggle so the new state is visible.
-- Every entry carries a short one-line explanation in the menu label or a dim line under it.
-- Changes apply to the current session only: they live in per-session host state, are read by the broker for each step, and never rewrite the config file; a restart returns to the config values. Toggling auto_end uses the configured byte limit (or a documented default when the config value is 0).
-- Hideable entries: config key menu_items (comma list of the names above, default all) and flag --menu-items LIST (flag overrides config). Hidden entries do not appear in the menu; the key bindings and ctl commands stay unchanged.
-- Menu actions never write into the agent pane (see the related menu bug task).
-
-Acceptance criteria:
-- Tests with a stub tmux cover the check mark states, the reopened menu, per-session state reaching the next step, hidden entries, and an unknown name in menu_items failing with a usage error.
-- --help rows, README tables and the help popup change together.
 
 ---
 
@@ -138,3 +138,9 @@ Acceptance criteria:
 - AGENTS.md has no implementation inventories or walk-throughs.
 - Nothing needed to work correctly on the project is lost.
 - The repository verification commands and todo --check pass.
+
+---
+
+### ⚪ [NEW] F32: Status line shows launch settings after session menu changes
+
+The status-right text (auto-start/auto-end/auto-reopen) is built once at launch, so after a per-session change from the menu it no longer matches the live state. Impact: misleading status line until restart.

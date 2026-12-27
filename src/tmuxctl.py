@@ -3,7 +3,7 @@ import re
 import shlex
 import subprocess
 
-from config import BINDINGS, KEY_NAMES  # build: local
+from config import BINDINGS, DEFAULT_AUTO_END_BYTES, KEY_NAMES  # build: local
 
 WINDOW_PI = "agent"
 WINDOW_RUN = "run"
@@ -44,6 +44,24 @@ PREFIX_TAB_STYLE = "fg=colour16 bg=colour208"
 PREFIX_CURRENT_TAB_STYLE = "fg=colour16 bg=colour220 bold"
 PREFIX_LABEL = "PREFIX"
 MODIFIERS = {"C": "Ctrl", "M": "Alt", "S": "Shift"}
+
+
+CHECK_MARK = "\u2713 "
+NO_MARK = "  "
+# Menu entry -> (label, one-line explanation); the menu shows both in one row.
+MENU_TEXT = {
+    "hold": ("Hold next step", "pause before the next step runs"),
+    "hold_all": ("Hold every step", "pause before each step until turned off"),
+    "auto_start": ("Auto-start", "skip Enter on a START STEP without findings"),
+    "auto_end": ("Auto-end", "confirm END STEP when the output is up to %d bytes"),
+    "auto_reopen": ("Auto-reopen", "reopen a completed session without asking"),
+    "help": ("Help", "key bindings and settings"),
+    "quit": ("Quit", "stop the agent and close the session"),
+}
+MENU_SHORTCUTS = {"hold_all": "o", "auto_start": "s", "auto_end": "e",
+                  "auto_reopen": "r", "quit": "q"}
+AUTO_FLAGS = (("--auto-start", "auto_start"), ("--auto-end-bytes", "auto_end_bytes"),
+              ("--auto-reopen", "auto_reopen"))
 
 
 def prefix_conditional(normal, held):
@@ -117,6 +135,24 @@ def status_format(settings, status_cmd):
     keys = key_hint(settings, TMUX_KEY_MARK)
     text = "%s | %s" % (keys, state_text(settings)) if keys else state_text(settings)
     return "%s #(%s)" % (text, status_cmd)
+
+
+def key_flags(settings):
+    """`--<key> VALUE` flags carrying the effective key settings to `ctl`."""
+    flags = []
+    for name in KEY_NAMES:
+        flags += ["--%s" % name.replace("_", "-"), settings[name] or "none"]
+    return flags
+
+
+def auto_flags(settings):
+    """Launch values of the approval settings the menu can switch for the session."""
+    return [x for flag, key in AUTO_FLAGS for x in (flag, str(settings[key]))]
+
+
+def quit_command(tmux):
+    return ["confirm-before", "-p", "Quit run-pi and stop the agent? (y/n)",
+            shlex.join(["kill-session", "-t", tmux.name])]
 
 
 class Tmux:
@@ -205,23 +241,68 @@ class Tmux:
                                       CLIPBOARD_COPY))
         return cmds
 
+    def _quiet(self, commands):
+        """Shell text running ctl commands with their output shown as a tmux message.
+
+        tmux prints `run-shell` output into the active pane (the agent
+        window); capturing it here keeps that pane untouched. Always exits 0
+        so tmux adds no "returned N" line either.
+        """
+        notify = shlex.join(self.argv("display-message", "--"))
+        body = commands[0] if len(commands) == 1 else "{ %s; }" % " && ".join(commands)
+        return 'out=$(%s 2>&1); [ -z "$out" ] || %s "$out"; exit 0' % (body, notify)
+
+    def menu_flags(self, settings, ctl):
+        """Flags that let `ctl menu` rebuild the same menu (host-only, internal)."""
+        return (key_flags(settings) + ["--menu-items", ",".join(settings["menu_items"])]
+                + auto_flags(settings) + ["--tmux", self.binary, "--ctl-cmd", shlex.join(ctl)])
+
+    def menu_command(self, settings, ctl, state=None):
+        """The `display-menu` argv for the entries in `menu_items`.
+
+        `state` maps entry names to on/off for the check marks. Every action
+        runs through `run-shell`; switches rebuild the menu afterwards so it
+        reopens with the new state.
+        """
+        state = state or {}
+
+        def sh(*extra):
+            return shlex.join(list(ctl) + list(extra))
+        auto = auto_flags(settings)
+        reopen = sh("menu", *self.menu_flags(settings, ctl))
+
+        def switch(*cmd):
+            return "run-shell -b " + shlex.quote(self._quiet([sh(*cmd), reopen]))
+        run_win = "%s:%s" % (self.name, WINDOW_RUN)
+        hold = [("run-shell", "-b", self._quiet([sh("hold")])),
+                ("select-window", "-t", run_win), ("display-message", "HOLD")]
+        popup = sh("help", *key_flags(settings)) + "; printf 'Press Enter to close'; read -r _"
+        commands = {
+            "hold": _chain(hold, quoted=True),
+            "hold_all": switch("sticky", "toggle"),
+            "auto_start": switch("set", "auto_start", "toggle", *auto),
+            "auto_end": switch("set", "auto_end", "toggle", *auto),
+            "auto_reopen": switch("set", "auto_reopen", "toggle", *auto),
+            "help": shlex.join(("display-popup", "-E", popup)),
+            "quit": shlex.join(quit_command(self)),
+        }
+        shortcuts = dict(MENU_SHORTCUTS, hold=_shortcut(settings["hold_key"], "p"),
+                         help=_shortcut(settings["help_key"], "?"))
+        menu = ["display-menu", "-T", "run-pi"]
+        for name in settings["menu_items"]:
+            label, why = MENU_TEXT[name]
+            if name == "auto_end":
+                why %= settings["auto_end_bytes"] or DEFAULT_AUTO_END_BYTES
+            mark = CHECK_MARK if state.get(name) else NO_MARK
+            menu += ["%s%s - %s" % (mark, label, why), shortcuts[name], commands[name]]
+        return self.argv(*menu)
+
     def ui_commands(self, settings, ctl):
         """Status line and global key bindings; `ctl` is the argv prefix of `run-pi ctl`."""
         def sh(*extra):
             return shlex.join(list(ctl) + list(extra))
-        notify = shlex.join(self.argv("display-message", "--"))
-
-        def quiet(*extra):
-            """Shell text running ctl with its output shown as a tmux message.
-
-            tmux prints `run-shell` output into the active pane (the agent
-            window); capturing it here keeps that pane untouched. Always exits 0
-            so tmux adds no "returned N" line either.
-            """
-            return 'out=$(%s 2>&1); [ -z "$out" ] || %s "$out"; exit 0' % (sh(*extra), notify)
-
         run_win = "%s:%s" % (self.name, WINDOW_RUN)
-        hold = [("run-shell", "-b", quiet("hold")), ("select-window", "-t", run_win),
+        hold = [("run-shell", "-b", self._quiet([sh("hold")])), ("select-window", "-t", run_win),
                 ("display-message", "HOLD")]
         cmds = [
             self.argv("set-option", "status-interval", "1"),
@@ -231,25 +312,11 @@ class Tmux:
         ]
         if settings["prefix"]:
             cmds.append(self.argv("set-option", "prefix", settings["prefix"]))
-        keys = ["--%s" % k.replace("_", "-") for k in KEY_NAMES]
-        flags = []
-        for flag, name in zip(keys, KEY_NAMES):
-            flags += [flag, settings[name] or "none"]
-        popup = sh("help", *flags) + "; printf 'Press Enter to close'; read -r _"
-        popup_cmd = ("display-popup", "-E", popup)
-        items = [
-            ("Hold next step", _shortcut(settings["hold_key"], "p"), _chain(hold, quoted=True)),
-            ("Hold all steps: on", "o", "run-shell -b %s" % shlex.quote(quiet("sticky", "on"))),
-            ("Hold all steps: off", "f", "run-shell -b %s" % shlex.quote(quiet("sticky", "off"))),
-            ("Help", _shortcut(settings["help_key"], "?"), shlex.join(popup_cmd)),
-        ]
-        menu = ["display-menu", "-T", "run-pi"]
-        for label, key, command in items:
-            menu += [label, key, command]
-        quit_cmd = ["confirm-before", "-p", "Quit run-pi and stop the agent? (y/n)",
-                    shlex.join(["kill-session", "-t", self.name])]
-        actions = {"hold": _chain(hold, bound=True), "help": list(popup_cmd), "menu": menu,
-                   "quit": quit_cmd}
+        popup = sh("help", *key_flags(settings)) + "; printf 'Press Enter to close'; read -r _"
+        actions = {"hold": _chain(hold, bound=True),
+                   "help": ["display-popup", "-E", popup],
+                   "menu": ["run-shell", "-b", self._quiet([sh("menu", *self.menu_flags(settings, ctl))])],
+                   "quit": quit_command(self)}
         for action, key_name, chord_name in BINDINGS:
             if settings[key_name]:
                 cmds.append(self.argv("bind-key", settings[key_name], *actions[action]))

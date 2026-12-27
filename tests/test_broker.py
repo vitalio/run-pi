@@ -308,6 +308,19 @@ class AutoLimitTest(BrokerCase):
         for _ in range(n):
             self.call()
 
+    def test_session_options_reach_the_next_step(self):
+        self.start()
+        self.call()
+        runcli.write_option(self.hold_dir, "auto_start", "clean")
+        runcli.write_option(self.hold_dir, "auto_end_bytes", 123)
+        runcli.write_option(self.hold_dir, "auto_reopen", "on")
+        self.call()
+        envs = [r["env"] for r in self.rows() if "--propose" in r["args"]]
+        self.assertEqual(envs[0]["RUN_BLOCK_AUTO_CONFIRM_START"], "off")
+        self.assertEqual(envs[-1]["RUN_BLOCK_AUTO_CONFIRM_START"], "clean")
+        self.assertEqual(envs[-1]["RUN_BLOCK_AUTO_CONFIRM_END_BYTES"], "123")
+        self.assertEqual(envs[-1]["RUN_BLOCK_AUTO_CONFIRM_REOPEN"], "1")
+
     def test_limit_zero_never_holds(self):
         self.start(auto_start="clean")
         self.steps(4)

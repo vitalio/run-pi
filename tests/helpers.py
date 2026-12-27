@@ -127,3 +127,14 @@ def make_fake_run(directory):
         handle.write(FAKE_RUN % {"py": sys.executable})
     os.chmod(path, 0o755)
     return path
+
+
+def make_stub_tmux(tmp):
+    """Executable that appends its argv as a JSON line to `<tmp>/tmux.log`."""
+    path = os.path.join(tmp, "tmux-stub")
+    with open(path, "w") as handle:
+        handle.write("#!%s\nimport json, os, sys\n"
+                     "with open(%r, 'a') as f:\n    f.write(json.dumps(sys.argv[1:]) + '\\n')\n"
+                     % (sys.executable, os.path.join(tmp, "tmux.log")))
+    os.chmod(path, 0o755)
+    return path

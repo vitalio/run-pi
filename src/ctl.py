@@ -1,16 +1,22 @@
 """Host-side `run-pi ctl`: write approval state files in the host-only dir."""
 import os
+import shlex
 import sys
 
 from config import ConfigError, load_settings, state_dir  # build: local
-from config import BINDINGS, KEY_NAMES  # build: local
-from tmuxctl import readable_key  # build: local
+from config import BINDINGS, DEFAULT_AUTO_END_BYTES, KEY_NAMES  # build: local
+from tmuxctl import Tmux, TmuxError, readable_key  # build: local
 from launcher import Layout, LauncherError  # build: local
 from runcli import hold_path, limit_path, sticky_path  # build: local
 from runcli import read_auto, touch, write_auto  # build: local
+from runcli import effective_settings, write_option  # build: local
 
-COMMANDS = ("hold", "sticky", "help", "status")
-USAGE = "usage: run-pi ctl -s SESSION hold | sticky [on|off|toggle] | help [--prefix K ...] | status\n"
+COMMANDS = ("hold", "sticky", "set", "menu", "help", "status")
+SWITCHES = ("auto_start", "auto_end", "auto_reopen")
+AUTO_KEYS = ("auto_start", "auto_end_bytes", "auto_reopen")
+MENU_KEYS = KEY_NAMES + ("menu_items",) + AUTO_KEYS
+USAGE = ("usage: run-pi ctl -s SESSION hold | sticky [on|off|toggle] | "
+         "set NAME [on|off|toggle] | menu | help [--prefix K ...] | status\n")
 
 
 class CtlError(Exception):
@@ -51,6 +57,36 @@ def _release_limit(hold_dir):
         write_auto(hold_dir, 0, auto[1])
 
 
+def switch_state(hold_dir, settings):
+    """Live on/off state of every switchable menu entry."""
+    eff = effective_settings(settings, hold_dir)
+    return {"hold": os.path.exists(hold_path(hold_dir)),
+            "hold_all": os.path.exists(sticky_path(hold_dir)),
+            "auto_start": eff["auto_start"] != "off",
+            "auto_end": eff["auto_end_bytes"] > 0,
+            "auto_reopen": eff["auto_reopen"] == "on"}
+
+
+def set_switch(hold_dir, settings, name, mode):
+    """Switch an approval setting on/off for this session only; return the new state."""
+    current = switch_state(hold_dir, settings)[name]
+    on = (not current) if mode == "toggle" else mode == "on"
+    if name == "auto_start":
+        write_option(hold_dir, "auto_start", "clean" if on else "off")
+    elif name == "auto_end":
+        limit = settings["auto_end_bytes"] or DEFAULT_AUTO_END_BYTES
+        write_option(hold_dir, "auto_end_bytes", limit if on else 0)
+    else:
+        write_option(hold_dir, "auto_reopen", "on" if on else "off")
+    return on
+
+
+def show_menu(session, settings, hold_dir, tmux_bin, ctl, env):
+    """Open the tmux menu built from the live state."""
+    tmux = Tmux(session, tmux_bin)
+    tmux.execute(tmux.menu_command(settings, ctl, switch_state(hold_dir, settings)), env)
+
+
 def status_text(hold_dir):
     if os.path.exists(sticky_path(hold_dir)):
         if os.path.exists(limit_path(hold_dir)):
@@ -70,7 +106,7 @@ def ctl_help_text(settings):
     descr = {"hold": "pause: hold the next step and switch to the run window",
              "help": "help: this screen",
              "quit": "quit: ask to confirm, then stop the agent and close the session",
-             "menu": "menu: hold next step, hold all steps on/off, help"}
+             "menu": "menu: settings with check marks (this session only), help, quit"}
     for action, key_name, chord_name in BINDINGS:
         key = settings[key_name]
         lines.append("  %s %s" % (readable_key(key) if key else "disabled", descr[action]))
@@ -81,7 +117,7 @@ def ctl_help_text(settings):
               "Pause makes run-block wait for Enter even when auto-confirm applies.",
               "Keys are set by config keys prefix, hold_key, help_key, menu_key, "
               "quit_key and hold_chord, help_chord, menu_chord, quit_chord "
-              "('none' disables).",
+              "('none' disables). menu_items lists the menu entries to show.",
               "",
               "Status line settings (config keys):",
               "  auto-start: off | clean   off asks at every START STEP; clean skips "
@@ -95,12 +131,34 @@ def ctl_help_text(settings):
     return "\n".join(lines) + "\n"
 
 
-def _key_flags(rest):
-    """Parse `--<config-key> K` overrides (e.g. --hold-key) of the running session."""
-    names = {"--%s" % k.replace("_", "-"): k for k in KEY_NAMES}
+def _flags(rest, keys, extra=()):
+    """Parse `--<name> VALUE` pairs (e.g. --hold-key) for config keys and extras."""
+    names = {"--%s" % k.replace("_", "-"): k for k in tuple(keys) + tuple(extra)}
     if len(rest) % 2 or any(a not in names for a in rest[::2]):
-        raise CtlError("help accepts only %s KEY" % ", ".join(sorted(names)))
+        raise CtlError("accepted flags: %s (each takes a value)" % ", ".join(sorted(names)))
     return {names[f]: v for f, v in zip(rest[::2], rest[1::2])}
+
+
+def _set_command(session, rest, env, out):
+    if not rest or rest[0] not in SWITCHES:
+        raise CtlError("set expects one of: %s" % ", ".join(SWITCHES))
+    explicit = len(rest) > 1 and not rest[1].startswith("--")
+    mode = rest[1] if explicit else "toggle"
+    if mode not in ("on", "off", "toggle"):
+        raise CtlError("set expects on, off, or toggle")
+    flags = _flags(rest[2 if explicit else 1:], AUTO_KEYS)
+    settings = load_settings(env, flags)
+    on = set_switch(_hold_dir(env, session), settings, rest[0], mode)
+    out.write("%s %s\n" % (rest[0].replace("_", "-"), "on" if on else "off"))
+
+
+def _menu_command(session, rest, env):
+    flags = _flags(rest, MENU_KEYS, ("tmux", "ctl_cmd"))
+    tmux_bin, ctl_cmd = flags.pop("tmux", "tmux"), flags.pop("ctl_cmd", None)
+    if not ctl_cmd:
+        raise CtlError("menu requires --ctl-cmd")
+    show_menu(session, load_settings(env, flags), _hold_dir(env, session), tmux_bin,
+              shlex.split(ctl_cmd), env)
 
 
 def ctl_main(argv, env, out=None):
@@ -115,7 +173,13 @@ def ctl_main(argv, env, out=None):
             raise CtlError(USAGE.strip())
         session, cmd, rest = args[1], args[2], args[3:]
         if cmd == "help":
-            out.write(ctl_help_text(load_settings(env, _key_flags(rest))))
+            out.write(ctl_help_text(load_settings(env, _flags(rest, KEY_NAMES))))
+            return 0
+        if cmd == "set":
+            _set_command(session, rest, env, out)
+            return 0
+        if cmd == "menu":
+            _menu_command(session, rest, env)
             return 0
         if cmd == "sticky" and len(rest) > 1 or cmd != "sticky" and rest:
             raise CtlError("unexpected argument: %s" % (rest[-1] if rest else ""))
@@ -130,7 +194,7 @@ def ctl_main(argv, env, out=None):
         else:
             out.write(status_text(hold_dir) + "\n")
         return 0
-    except (CtlError, ConfigError, LauncherError) as exc:
+    except (CtlError, ConfigError, LauncherError, TmuxError) as exc:
         print("run-pi: error: %s" % exc, file=sys.stderr)
         return 2
     except OSError as exc:
