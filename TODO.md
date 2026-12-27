@@ -1,4 +1,6 @@
-### 🎯 [NEXT] L2: Remove the tool-agnostic content section from AGENTS.md
+### 🔎 [REVIEW] L2: Remove the tool-agnostic content section from AGENTS.md
+
+> - **Note:** Removed the Tool-Agnostic Content section from AGENTS.md
 
 Problem: AGENTS.md section "Tool-Agnostic Content" turned a one-off history cleanup into a permanent rule: a ban on naming internal tools, hosts and the owning company, plus a verification scan against a local denylist kept outside the repository. No such standing rule is intended.
 

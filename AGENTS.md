@@ -33,13 +33,3 @@ Unix domain socket and two `tmux` windows (`0:agent` <-> `1:run`).
 - Run `python3 build.py`, `python3 build.py --check`, and
   `sh install.sh --yes >/dev/null` after changing `src/`, `VERSION`, `REPO`,
   or `install.sh`.
-
-## Tool-Agnostic Content
-
-- The repository, docs, tests, task text, and commit messages stay
-  tool-agnostic: never name internal tools, hosts, home-directory paths, or the
-  owning company. Use neutral words (wrapper, container runtime, host checkout).
-- Verification includes a case-insensitive scan of tracked files against a
-  local denylist kept outside the repository (for example under
-  `$XDG_CONFIG_HOME/run-pi/denylist`): `git grep -i -f <denylist>` must print
-  nothing. Never commit the denylist.
