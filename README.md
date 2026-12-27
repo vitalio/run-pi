@@ -86,7 +86,7 @@ run-pi --update --check
 | `--auto-end-bytes N` | Auto-confirm END STEP up to N bytes (config: auto_end_bytes; default 0). |
 | `--auto-reopen on\|off` | Reopen a completed or archived bound session without asking (config: auto_reopen; default off). |
 | `--auto-max-steps N` | After N auto-confirmed steps in a row, hold every step until 'ctl sticky off' (config: auto_max_steps; default 0 = no limit). |
-| `--focus manual\|auto` | manual never switches the visible window; auto shows the run window while a card needs input and the agent window afterwards (config: focus; default manual). |
+| `--focus manual\|auto` | manual never switches the visible window; auto shows the run window while a card needs input and the agent window afterwards (config: focus; default auto). |
 | `--menu-items LIST` | Comma list of menu entries to show: hold, goto, hold_all, auto_start, auto_end, auto_reopen, help, quit (config: menu_items; default all). |
 | `-n, --dry-run` | Print the env contract, runner, and tmux commands; change nothing. |
 | `--check` | With --update: report only; exit 10 when a newer version exists. |
@@ -136,7 +136,7 @@ auto_allow = docs, tests
 | `tool_result_max_bytes` | `524288` | Cap on a tool result returned to pi. |
 | `menu_items` | all | Menu entries to show (comma list of hold, goto, hold_all, auto_start, auto_end, auto_reopen, help, quit). |
 | `mouse` | `on` | tmux mouse support (`on`/`off`). |
-| `focus` | `manual` | `manual` never switches the visible window; `auto` shows the run window while a card needs input and the agent window afterwards. |
+| `focus` | `auto` | `auto` shows the run window while a card needs input and the agent window afterwards; `manual` never switches the visible window. |
 | `bell_confirm` | `off` | `on` rings the tmux bell on the run window when it waits for you (`[confirm]`). |
 | `bell_reply` | `off` | `on` rings the tmux bell on the agent window when the model waits for you (`[reply]`). |
 | `prefix` | `C-b` | tmux prefix key. |
@@ -198,8 +198,9 @@ plain text without an error. `pygmentize` is an optional external program;
 
 ## Window states
 
-By default (`focus = manual`) the broker never switches the visible window.
-Instead tmux shows where attention is needed: the tab label and the status
+By default (`focus = auto`) the broker switches the visible window itself
+(run window while a card needs input, agent window afterwards). With
+`focus = manual` it never does; in both modes tmux shows where attention is needed: the tab label and the status
 line carry the state of a window, kept in the window option `@runpi_state`.
 
 - `[running]` - a step request is being handled.
@@ -216,8 +217,7 @@ entry `goto` and `run-pi ctl -s SESSION goto`) selects the window that needs
 attention, confirm first, then reply, and does nothing when none waits. With
 `-- CMD...` the agent tab shows `[confirm]` from the start until the agent
 reports in, so a launcher waiting for Enter is not mistaken for a hang.
-`focus = auto` restores automatic switching (run window while a card needs
-input, agent window afterwards).
+`focus = manual` turns automatic switching off.
 
 Known limit: the broker cannot tell an interactive card from an
 auto-confirmed one, so with auto-confirm settings `[confirm]` may flash

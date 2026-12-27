@@ -72,9 +72,9 @@ class LoadSettingsTest(TmpDirCase):
     def test_attention_settings(self):
         s = self.settings("")
         self.assertEqual((s["focus"], s["bell_confirm"], s["bell_reply"]),
-                         ("manual", "off", "off"))
-        s = self.settings("[default]\nfocus = auto\nbell_reply = on\ngoto_key = none\n")
-        self.assertEqual((s["focus"], s["bell_reply"], s["goto_key"]), ("auto", "on", None))
+                         ("auto", "off", "off"))
+        s = self.settings("[default]\nfocus = manual\nbell_reply = on\ngoto_key = none\n")
+        self.assertEqual((s["focus"], s["bell_reply"], s["goto_key"]), ("manual", "on", None))
         for bad in ("focus = sometimes", "bell_confirm = loud"):
             with self.subTest(bad=bad):
                 with self.assertRaises(config.ConfigError):

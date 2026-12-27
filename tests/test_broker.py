@@ -278,7 +278,7 @@ class HoldLifecycleTest(BrokerCase):
 
 class BrokerAttentionTest(BrokerCase):
     def test_manual_focus_never_selects_a_window(self):
-        self.start(env={"FAKE_RUN_COMPLETED": "completed"})
+        self.start(focus="manual", env={"FAKE_RUN_COMPLETED": "completed"})
         self.assertTrue(self.call()["ok"])
         self.assertEqual(self.windows, [])
         self.assertIn(("run", "confirm"), self.states)

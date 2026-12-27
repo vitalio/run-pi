@@ -58,7 +58,7 @@ _OPTIONS = [
     ("--auto-max-steps N", "After N auto-confirmed steps in a row, hold every step until "
      "'ctl sticky off' (config: auto_max_steps; default 0 = no limit)."),
     ("--focus manual|auto", "manual never switches the visible window; auto shows the run window "
-     "while a card needs input and the agent window afterwards (config: focus; default manual)."),
+     "while a card needs input and the agent window afterwards (config: focus; default auto)."),
     ("--menu-items LIST", "Comma list of menu entries to show: hold, goto, hold_all, auto_start, "
      "auto_end, auto_reopen, help, quit (config: menu_items; default all)."),
     ("-n, --dry-run", "Print the env contract, runner, and tmux commands; change nothing."),
@@ -102,8 +102,9 @@ _NOTES = [
     "finished its turn). bell_confirm and bell_reply (on|off, default off) ring the "
     "tmux bell on the matching window. The broker cannot tell an interactive card from "
     "an auto-confirmed one, so confirm may flash briefly with auto-confirm settings. "
-    "With focus = auto the broker also switches windows itself (run window while a "
-    "card needs input, agent window afterwards).",
+    "By default (focus = auto) the broker also switches windows itself (run window "
+    "while a card needs input, agent window afterwards); focus = manual never "
+    "switches the visible window.",
     "mouse (on|off, default on) sets the tmux mouse option: tabs are clickable and the "
     "wheel scrolls tmux history. With the mouse on, terminal text selection needs "
     "Shift+drag; when xclip is installed, a drag in copy mode copies to the clipboard.",

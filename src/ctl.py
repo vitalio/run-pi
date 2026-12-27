@@ -132,7 +132,7 @@ def ctl_help_text(settings):
               "Tab labels and the status line show [running], [confirm] (the run window "
               "waits for you) or [reply] (the model waits for you in the chat); "
               "config keys bell_confirm and bell_reply ring the tab, and focus = auto "
-              "switches windows by itself.",
+              "(the default) switches windows by itself.",
               "While the prefix is held the key choices in the status line turn orange and PREFIX is shown."]
     return "\n".join(lines) + "\n"
 

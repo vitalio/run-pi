@@ -101,7 +101,7 @@ SCHEMA = {
     "tool_result_max_bytes": (524288, _int(1)),
     "menu_items": (list(MENU_ITEMS), _menu_items),
     "mouse": ("on", _choice(("on", "off"))),
-    "focus": ("manual", _choice(("manual", "auto"))),
+    "focus": ("auto", _choice(("manual", "auto"))),
     "bell_confirm": ("off", _choice(("on", "off"))),
     "bell_reply": ("off", _choice(("on", "off"))),
     "prefix": ("C-b", _tmux_key),

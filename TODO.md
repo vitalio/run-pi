@@ -1,6 +1,6 @@
-### 🎯 [NEXT] F37: Default focus mode is auto
+### 🔎 [REVIEW] F37: Default focus mode is auto
 
-> - **Note:** Bump: MINOR
+> - **Note:** focus now defaults to auto; docs and tests updated
 
 Problem: with the default `focus = manual` the broker never switches the visible window, so the operator has to switch to the run window by hand.
 
