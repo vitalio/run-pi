@@ -1,3 +1,18 @@
+### ✅ [DONE] F37: Default focus mode is auto
+
+> - **Note:** 2026-12-28, review passed: focus defaults to auto; docs, help and tests consistent; build and 236 tests pass
+
+Problem: with the default `focus = manual` the broker never switches the visible window, so the operator has to switch to the run window by hand.
+
+Required: the built-in default of `focus` becomes `auto` (run window while a card needs input, agent window afterwards); `manual` stays selectable.
+
+Acceptance criteria:
+- Default in `src/config.py` is `auto`; `--help` (`src/cli.py`), `ctl help` (`src/ctl.py`) and `README.md` (flag row, config table, focus section) describe `auto` as the default and change together because `tests/test_readme.py` checks the README against `--help`.
+- Tests in `tests/test_config.py` and related broker/launcher tests reflect the new default.
+- `python3 build.py`, `python3 build.py --check`, `sh install.sh --yes >/dev/null` and the test suite pass.
+
+---
+
 ### ✅ [DONE] F35: Compact auto-end size format (<50KB) everywhere
 
 > - **Note:** 2026-12-28, review passed: formatter, status line, menu, help, README consistent; 236 tests, build and install checks pass
@@ -353,22 +368,7 @@ Acceptance criteria:
 
 ---
 
-### ✅ [DONE] F19: Attach to the session terminal when the bundle is piped on stdin
-
-> - **Note:** 2026-12-25, Reviewed: attach uses /dev/tty, missing terminal fails before session start; tests pass, build current
-
-Problem: when the launcher is started with the bundle piped on stdin, it reads stdin to the end and later runs the final terminal-multiplexer attach command with the inherited stdin. That stdin is the exhausted pipe, not a terminal, so the attach fails right after the session card with `open terminal failed: not a terminal` and the agent window never appears. The session was already started, so a stale session is left behind.
-
-Reproduce: `printf 'bundle\n' | run-pi` in a real terminal (any bundle), confirm the START SESSION card, observe the failure.
-
-Expected: the attach command gets the controlling terminal (for example by opening `/dev/tty` for stdin of the attach process, or by passing the original terminal descriptor), regardless of how the bundle arrived. The exit code of the attach is still returned unchanged. When no controlling terminal exists, fail with a clear one-line error before starting the session instead of after it.
-
-Acceptance criteria:
-- A unit test shows the attach subprocess is started with a terminal stdin when the bundle came from a pipe, and that the missing-terminal case fails early with a clear error and starts no session.
-- Existing tests keep passing; README notes that a controlling terminal is required.
-
----
-
+- ✅ [DONE] F19: Attach to the session terminal when the bundle is piped on stdin — *2026-12-25, Reviewed: attach uses /dev/tty, missing terminal fails before session start; tests pass, build current*
 - ✅ [DONE] F15: Publish with a history free of internal references — *2026-12-25, Review passed: --all diff and message scans empty, single public author, check/tests/build parity pass* · depends: `F14`, `F12`, `F13`, `F5`, `F10`
 - ✅ [DONE] F5: README, install.sh, update and uninstall, CI — *2026-12-25, Reviewed: pipes escaped in README tables, column-count and help parity tests pass; build, shell checks, 151 tests OK* · depends: `F4`, `F6`, `F7`, `F9`, `F8`, `F11`, `F14`, `F12`, `F10`, `B3`, `F17`, `F18`
 - ✅ [DONE] F18: Clearer tmux tabs and status line, mouse support and scrollback — *2026-12-24, Reviewed: tab formats and styles use -wg and apply to all windows; 138 tests pass, build current. Note: one transient BrokenPipe in a broker test seen once* · depends: `F17`

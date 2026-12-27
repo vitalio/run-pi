@@ -1,18 +1,3 @@
-### 🔎 [REVIEW] F37: Default focus mode is auto
-
-> - **Note:** focus now defaults to auto; docs and tests updated
-
-Problem: with the default `focus = manual` the broker never switches the visible window, so the operator has to switch to the run window by hand.
-
-Required: the built-in default of `focus` becomes `auto` (run window while a card needs input, agent window afterwards); `manual` stays selectable.
-
-Acceptance criteria:
-- Default in `src/config.py` is `auto`; `--help` (`src/cli.py`), `ctl help` (`src/ctl.py`) and `README.md` (flag row, config table, focus section) describe `auto` as the default and change together because `tests/test_readme.py` checks the README against `--help`.
-- Tests in `tests/test_config.py` and related broker/launcher tests reflect the new default.
-- `python3 build.py`, `python3 build.py --check`, `sh install.sh --yes >/dev/null` and the test suite pass.
-
----
-
 ### 🎯 [NEXT] F36: Script view header as a full-width line of box-drawing characters
 
 > - **Note:** Bump: MINOR
