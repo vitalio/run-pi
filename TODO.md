@@ -1,3 +1,17 @@
+### 🎯 [NEXT] L2: Remove the tool-agnostic content section from AGENTS.md
+
+Problem: AGENTS.md section "Tool-Agnostic Content" turned a one-off history cleanup into a permanent rule: a ban on naming internal tools, hosts and the owning company, plus a verification scan against a local denylist kept outside the repository. No such standing rule is intended.
+
+Outcome: AGENTS.md has no "Tool-Agnostic Content" section and no mention of the denylist or of the naming ban. Closed tasks in TODO_ARCHIVE.md that mention the denylist stay as historical records.
+
+Acceptance criteria:
+- `git grep -i denylist -- AGENTS.md` prints nothing.
+- AGENTS.md has no rule about naming internal tools, hosts or companies.
+- Other AGENTS.md sections are unchanged.
+- The repository verification commands and `todo --check` pass.
+
+---
+
 ### 🎯 [NEXT] B7: Keep focus on the agent window and return to it after a card
 
 > - **Depends on:** `B6`
@@ -188,7 +202,6 @@ Independence: the shell window is not part of the session steps or the broker; c
 Problem: AGENTS.md of this repository contains implementation details (source files, modules, functions, step-by-step behavior) that go stale on refactors and duplicate code, README and help text.
 
 Outcome: AGENTS.md holds only what belongs in project agent guidance under the current authoring rules for such files: philosophy, invariants, negative constraints, boundaries and verification. Rationale that is removed stays available elsewhere in the repository in the form the project planner chooses, and no invariant is lost.
-The tool-agnostic content constraints of this repository stay in force.
 
 Acceptance criteria:
 - AGENTS.md has no implementation inventories or walk-throughs.
