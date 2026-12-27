@@ -1,3 +1,35 @@
+### ✅ [DONE] B11: Flaky test_wrong_peer_uid: client sendall hits BrokenPipe
+
+> - **Note:** 2026-12-28, Review passed: broker drains the request before the forbidden-peer reply; 237 tests pass, 200/200 stable runs; released as PATCH
+
+Problem: `tests/test_broker.py` `test_wrong_peer_uid` fails intermittently (about 1 run in 4) with `BrokenPipeError` in `raw()` at `conn.sendall`. In `src/broker.py` a peer with a forbidden UID gets the `forbidden peer` error and the connection is closed without the request being read. Suspected cause (verify first, not yet confirmed): closing a Unix socket with unread request data resets the peer, so the client can fail on `sendall` or lose the reply on `recv`. A real client (the extension) would then also miss the rejection reason, so a test-only tolerance for `BrokenPipeError` is not the intended fix: it could move the flake to `recv` and leave the broker behavior unchanged.
+
+Outcome: a client always receives the `forbidden peer` reply, and the test is stable.
+
+Approach:
+- First reproduce the flake with a repeated run of the single test and identify which call fails (`sendall` or `recv`) and why.
+- Fix the broker so a rejected peer's reply is delivered reliably, for example by reading the pending request (bounded in size and time) or by a graceful shutdown before close, without weakening the SO_PEERCRED check and without any change in what a forbidden peer can do.
+- If the reproduction shows a different cause, record it in the task note and adjust the fix; do not just swallow the exception in the test.
+
+Acceptance criteria:
+- `tests/test_broker.py` `test_wrong_peer_uid` passes in at least 200 consecutive runs; the test asserts the `forbidden peer` error and does not catch `BrokenPipeError` or `ConnectionResetError`.
+- The same reliable-reply behavior holds for the other early-close rejection paths in `src/broker.py`, or the task note states why they are unaffected.
+- A forbidden peer still gets no step executed and no row logged.
+- `python3 build.py`, `python3 build.py --check`, `sh install.sh --yes >/dev/null` and the test suite pass.
+
+Findings:
+- Reproduced 7/200 before the fix, always `BrokenPipeError` at `sendall`:
+  the broker replied and closed before the client wrote its request. Linux
+  also sets `ECONNRESET` on the peer when an AF_UNIX socket closes with
+  unread data, so `recv` could lose the reply as well.
+- Fix: the broker drains the request line (bounded by `MAX_REQUEST_BYTES`
+  and `READ_TIMEOUT`) before the `forbidden peer` reply; the request is
+  never parsed, so nothing executes and nothing is logged.
+- Other rejection paths (`request too large`, `unauthorized`, protocol
+  errors) already reply after the line was read, so they are unaffected.
+
+---
+
 ### ✅ [DONE] F36: Script view header as a full-width line of box-drawing characters
 
 > - **Note:** 2026-12-28, review passed: header and footer use box-drawing rule at full width, SCRIPT_MIN_WIDTH kept; tests, build and todo check pass
@@ -331,21 +363,7 @@ Acceptance criteria:
 
 ---
 
-### ✅ [DONE] F22: Cut the first release: verify release readiness on a green main
-
-> - **Note:** 2026-12-25, Review pass: build --check and 166 tests pass; release artifacts run-pi and install.sh exist and match README; VERSION 0.1.0 is the first release, tagged without further bump
-
-- Bump: `MINOR`
-- Affected files/symbols: `VERSION`, `run-pi` (built executable), `.github/workflows/ci.yml`, `README.md`, `install.sh`.
-- Problem: the project has 19 commits, a `ci.yml` with a tag-gated `release` job and a `VERSION` file, but no release tag has ever been created, so the release job never ran and `install.sh` has nothing to download.
-- Change: confirm release readiness so the review of this task produces the first annotated release tag: CI on `main` is green, `VERSION` matches the intended build, `python3 build.py --check` passes, and the `README.md` install instructions match what a tagged release publishes (artifacts listed in the `release` job).
-- Acceptance criteria:
-  - CI on `main` is green on the latest commit.
-  - `python3 build.py --check` and `python3 -m unittest discover -s tests` pass.
-  - The files attached by the `release` job exist in the repository and are named as in the install instructions.
-
----
-
+- ✅ [DONE] F22: Cut the first release: verify release readiness on a green main — *2026-12-25, Review pass: build --check and 166 tests pass; release artifacts run-pi and install.sh exist and match README; VERSION 0.1.0 is the first release, tagged without further bump*
 - ✅ [DONE] F21: Continue a completed session when it is bound with -s — *2026-12-25, Reopen of bound completed/archived sessions verified; tests moved above main guard; 166 tests pass*
 - ✅ [DONE] F20: Attach with the real terminal device, not /dev/tty — *2026-12-25, Pass: real device path resolved (stdout/stderr/stdin, then /proc stat), early failure before start, pty test with real tmux, 160 tests OK, build up to date*
 - ✅ [DONE] F19: Attach to the session terminal when the bundle is piped on stdin — *2026-12-25, Reviewed: attach uses /dev/tty, missing terminal fails before session start; tests pass, build current*
