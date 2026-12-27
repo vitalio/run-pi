@@ -1,3 +1,33 @@
+### 🎯 [NEXT] F39: Cancel threshold auto-compaction from the run-pi extension
+
+> - **Note:** Bump: MINOR
+
+Problem: pi compacts the context automatically when the fill passes its threshold, but the operator tracks the context limit and wants no automatic compaction. pi has no flag for it, and the zrun wrapper builds its own pi command, so launcher flags or a settings directory would not reach it.
+
+Required: in `src/ext/run_tool.js`, which both launch paths already load, handle `session_before_compact` and cancel it when `reason` is `threshold`; leave `manual` and `overflow` untouched. Describe the behavior in `README.md`.
+
+Acceptance criteria:
+- `tests/test_ext.py` covers cancel for `threshold` and no cancel for `manual` and `overflow`.
+- Manual check with a real pi: after the threshold cancel the session continues without a compaction retry loop; the result is noted in the task.
+- `python3 build.py --check` and the test suite pass.
+
+---
+
+### 🎯 [NEXT] F38: Dracula palette for the status line and the script preview
+
+> - **Note:** Bump: PATCH
+
+Problem: the prefix label has a dull olive background, the highlighted keys are black on a white block, and the script preview uses the default highlighting style.
+
+Required: take the colors from the Dracula palette. In `src/tmuxctl.py` keep the palette as named constants and build every status style from them: bar `#282a36` (`#343746` while the prefix is held), inactive tab `#44475a`, text `#f8f8f2`, active tab `#bd93f9` with bold dark text, prefix label `#50fa7b` with bold dark text, next-key hints bold `#8be9fd` with underline and no background. In `src/scriptview.py` run `pygmentize` with `-O style=dracula` (format stays `terminal256`), retry without the style option when that fails, and keep the dim border lines.
+
+Acceptance criteria:
+- Status styles in `src/tmuxctl.py` reference the palette constants only; no raw color literals elsewhere.
+- Tests cover the new styles and the highlight retry without the style option.
+- `README.md` describes the new look; `python3 build.py --check` and the test suite pass.
+
+---
+
 ### 🎯 [NEXT] L1: Review AGENTS.md: remove implementation details
 
 > - **Depends on:** `L2`
