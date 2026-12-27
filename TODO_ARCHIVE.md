@@ -1,3 +1,17 @@
+### ✅ [DONE] B6: Menu 'Hold all steps' blanks the agent window
+
+> - **Note:** 2026-12-27, Review passed: menu and hold bindings capture ctl output and report via display-message; per-entry tests; 184 tests OK
+
+Problem: choosing the menu entry that sets hold-all-steps on replaces the content of the agent window with the text "sticky on"; the agent output disappears and the tmux session had to be closed.
+
+Required: menu actions call the host control command without writing into the agent pane terminal; the result is shown only in the status line or a transient tmux message, and the agent window stays untouched.
+
+Acceptance criteria:
+- No menu or key binding sends output to the agent pane.
+- Unit tests cover the emitted menu commands for every entry.
+
+---
+
 ### ✅ [DONE] F30: Limit consecutive auto-confirmed steps, then hold every step until the operator releases it
 
 > - **Depends on:** `F29`
@@ -363,23 +377,7 @@ Acceptance criteria:
 
 ---
 
-### ✅ [DONE] F14: Remove internal tool and company references from the tree; keep run-pi abstract
-
-> - **Note:** 2026-12-24, Review passed: denylist scan of tracked files and HEAD message is empty; 116 tests, build parity and todo --check pass; AGENTS.md rule lists no names
-
-Problem: the repository names internal wrappers, container launchers, checkouts, a prototype and a company in `docs/adr/0001-architecture.md`, `AGENTS.md`, `tests/test_cli.py`, `TODO.md`, and `TODO_ARCHIVE.md`. `run-pi` must stay a generic tool: it knows only `pi`, `run`, a `-- <wrapper>` command, and the env contract.
-
-Affected: `docs/adr/0001-architecture.md`, `AGENTS.md`, `tests/test_cli.py`, `TODO.md`, `TODO_ARCHIVE.md`, any other tracked file found by the scan.
-- Replace each reference with neutral wording ("container wrapper", "wrapper command", "container runtime", "host checkout") or drop the sentence; use a neutral token such as `wrapper` in test data. Keep the env contract and the "wrapper translates host paths" note, but without product names.
-- Edit backlog text only through `todo` (`--edit`, `--append`); if an archived card cannot be edited that way, reword or remove the offending sentence in the smallest possible change and re-run `todo --check`.
-- Add a rule to `AGENTS.md`: the repository, docs, tests, task text, and commit messages stay tool-agnostic and never name internal tools, hosts, home-directory paths, or the owning company; the scan below is part of verification. The rule must not itself list the forbidden names.
-
-Acceptance criteria:
-- A case-insensitive scan of all tracked files (`git grep -i -f <denylist>`) finds nothing; the denylist is a local file kept outside the repository (for example under `$XDG_CONFIG_HOME`) so the repo never contains the names. `AGENTS.md` describes this scan without the names.
-- The ADR still describes the wrapper contract and the test suite stays green.
-
----
-
+- ✅ [DONE] F14: Remove internal tool and company references from the tree; keep run-pi abstract — *2026-12-24, Review passed: denylist scan of tracked files and HEAD message is empty; 116 tests, build parity and todo --check pass; AGENTS.md rule lists no names*
 - ✅ [DONE] F7: Test build.py --check failure paths — *2026-12-24, Review passed: main --check exit codes and help covered in-process; 116 tests pass, build --check ok* · depends: `F9`
 - ✅ [DONE] F9: Built executable shares one namespace: config _NAME_RE is shadowed by protocol _NAME_RE — *2026-12-24, Review passed: names renamed, build.py rejects duplicate top-level names, parity test; 114 tests OK, build --check OK*
 - ✅ [DONE] F8: Harden broker request line reading — *2026-12-24, Reviewed: limit-sized line with trailing bytes accepted; oversized input drained before the reply; broker tests stable over 8 repeated runs; full suite and build check pass*
