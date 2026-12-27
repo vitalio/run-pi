@@ -125,13 +125,18 @@ class Broker:
         self._reply(conn, {"ok": False, "error": message})
 
     def _handle(self, conn):
+        # The request is drained before any reply, even for a forbidden peer:
+        # closing first races the client's write (EPIPE) and closing with
+        # unread data resets the client, so it could miss the rejection.
+        # A forbidden peer's request is read but never parsed.
         try:
-            if _peer_uid(conn) != self.allowed_uid:
-                return self._fail(conn, "forbidden peer")
+            forbidden = _peer_uid(conn) != self.allowed_uid
             conn.settimeout(READ_TIMEOUT)
             raw = _read_line(conn)
         except OSError:
             return
+        if forbidden:
+            return self._fail(conn, "forbidden peer")
         if raw is None:
             return self._fail(conn, "request too large")
         try:

@@ -1,6 +1,6 @@
-### 🎯 [NEXT] B11: Flaky test_wrong_peer_uid: client sendall hits BrokenPipe
+### 🔎 [REVIEW] B11: Flaky test_wrong_peer_uid: client sendall hits BrokenPipe
 
-> - **Note:** Bump: PATCH
+> - **Note:** Broker drains the request before the forbidden-peer reply; flake fixed (200/200), regression test added
 
 Problem: `tests/test_broker.py` `test_wrong_peer_uid` fails intermittently (about 1 run in 4) with `BrokenPipeError` in `raw()` at `conn.sendall`. In `src/broker.py` a peer with a forbidden UID gets the `forbidden peer` error and the connection is closed without the request being read. Suspected cause (verify first, not yet confirmed): closing a Unix socket with unread request data resets the peer, so the client can fail on `sendall` or lose the reply on `recv`. A real client (the extension) would then also miss the rejection reason, so a test-only tolerance for `BrokenPipeError` is not the intended fix: it could move the flake to `recv` and leave the broker behavior unchanged.
 
@@ -16,6 +16,17 @@ Acceptance criteria:
 - The same reliable-reply behavior holds for the other early-close rejection paths in `src/broker.py`, or the task note states why they are unaffected.
 - A forbidden peer still gets no step executed and no row logged.
 - `python3 build.py`, `python3 build.py --check`, `sh install.sh --yes >/dev/null` and the test suite pass.
+
+Findings:
+- Reproduced 7/200 before the fix, always `BrokenPipeError` at `sendall`:
+  the broker replied and closed before the client wrote its request. Linux
+  also sets `ECONNRESET` on the peer when an AF_UNIX socket closes with
+  unread data, so `recv` could lose the reply as well.
+- Fix: the broker drains the request line (bounded by `MAX_REQUEST_BYTES`
+  and `READ_TIMEOUT`) before the `forbidden peer` reply; the request is
+  never parsed, so nothing executes and nothing is logged.
+- Other rejection paths (`request too large`, `unauthorized`, protocol
+  errors) already reply after the line was read, so they are unaffected.
 
 ---
 

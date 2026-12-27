@@ -2,6 +2,7 @@ import json
 import os
 import socket
 import threading
+import time
 import unittest
 from unittest import mock
 
@@ -9,6 +10,7 @@ import helpers
 import config
 import broker
 import runcli
+from protocol import MAX_REQUEST_BYTES
 
 TOKEN = "tok-123"
 
@@ -178,6 +180,23 @@ class BrokerTest(BrokerCase):
     def test_wrong_peer_uid(self):
         self.start(allowed_uid=os.getuid() + 1)
         self.assertEqual(self.call()["error"], "forbidden peer")
+        self.assertEqual(self.rows(), [])
+
+    def test_wrong_peer_uid_reply_survives_late_or_large_request(self):
+        """The broker waits for the request, so a late or large write still gets the reply."""
+        self.start(allowed_uid=os.getuid() + 1)
+        req = json.dumps({"token": TOKEN, "action": "run", "script": "echo hi"}).encode()
+        for name, data in (("late", req + b"\n"),
+                           ("oversized", b"x" * (MAX_REQUEST_BYTES + 1) + b"\n")):
+            with self.subTest(name=name):
+                with socket.socket(socket.AF_UNIX) as conn:
+                    conn.settimeout(10)
+                    conn.connect(self.sock)
+                    time.sleep(0.2)
+                    conn.sendall(data)
+                    with conn.makefile("rb") as stream:
+                        reply = stream.readline()
+                self.assertEqual(json.loads(reply)["error"], "forbidden peer")
         self.assertEqual(self.rows(), [])
 
     def test_cross_session_fix_target(self):
