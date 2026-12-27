@@ -2,6 +2,7 @@ import json
 import os
 import io
 import pty
+import re
 import unittest
 
 import ctl
@@ -97,9 +98,45 @@ class AttentionTest(helpers.TmpDirCase):
 
     def test_key_hint_words(self):
         s = defaults()
-        self.assertEqual(tmuxctl.key_hint(s), "Ctrl+b, then pause Tab:goto help menu quit")
-        self.assertEqual(tmuxctl.key_hint(dict(s, hold_key="x"), "<%s>"),
-                         "Ctrl+b, then <x>:pause <Tab>:goto <h>elp <m>enu <q>uit")
+        self.assertEqual(tmuxctl.key_hint(s), "Ctrl+b, then p(ause) Tab:goto h(elp) m(enu) q(uit)")
+        self.assertEqual(tmuxctl.key_hint(dict(s, hold_key="x", menu_chord="F6"), "<%s>", "[%s]"),
+                         "[Ctrl+b], then <x>:pause <Tab>:goto <h>(elp) <m>(enu) <q>(uit) | F6:menu")
+
+
+PREFIX_BRANCH = re.compile(r"#\{\?client_prefix,([^,{}]*),([^,{}]*)\}")
+
+
+def render(text, prefix):
+    """Resolve the client_prefix conditionals as tmux does for one client state."""
+    return PREFIX_BRANCH.sub(lambda m: m.group(1 if prefix else 2), text)
+
+
+class StatusFormatTest(unittest.TestCase):
+    STATE = " | auto-start: off | auto-end: off | auto-reopen: off #(x)"
+
+    def test_normal_format_is_plain_text(self):
+        text = render(tmuxctl.status_format(defaults(), "x"), False)
+        self.assertEqual(text, "Ctrl+b, then p(ause) Tab:goto h(elp) m(enu) q(uit)" + self.STATE)
+
+    def test_prefix_held_format_highlights_prefix_and_keys(self):
+        text = render(tmuxctl.status_format(dict(defaults(), quit_chord="F12"), "x"), True)
+        key = "#[%s]%%s#[default]" % tmuxctl.PREFIX_KEY_STYLE
+        self.assertEqual(text, "#[%s] Ctrl+b #[default], then " % tmuxctl.PREFIX_NAME_STYLE
+                         + "%s(ause) %s:goto %s(elp) %s(enu) %s(uit) | F12:quit" % (
+                             key % "p", key % "Tab", key % "h", key % "m", key % "q")
+                         + self.STATE)
+
+    def test_prefix_held_bar_is_lighter(self):
+        style = tmuxctl.STATUS_STYLE
+        self.assertIn("bg=%s" % tmuxctl.BAR_BG, render(style, False))
+        self.assertIn("bg=%s" % tmuxctl.PREFIX_BAR_BG, render(style, True))
+        self.assertNotEqual(tmuxctl.BAR_BG, tmuxctl.PREFIX_BAR_BG)
+
+    def test_no_prefix_label_in_look(self):
+        cmds = tmuxctl.Tmux("S1").look_commands(defaults())
+        self.assertEqual([a for c in cmds for a in c if "PREFIX" in a], [])
+        self.assertFalse(hasattr(tmuxctl, "PREFIX_LABEL"))
+        self.assertFalse(hasattr(tmuxctl, "PREFIX_KEYS_STYLE"))
 
 
 if __name__ == "__main__":

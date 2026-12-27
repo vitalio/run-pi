@@ -43,12 +43,25 @@ def _shortcut(key, fallback):
 
 
 # Status bar look: bar, inactive tabs and the active tab differ pairwise.
-# While the tmux prefix is held only the key-choice segment is highlighted.
-STATUS_STYLE = "fg=colour250,bg=colour234"
+# While the tmux prefix is held the bar turns slightly lighter, the prefix
+# name is padded and highlighted like a tab, and each key that can be pressed
+# next is highlighted; the tab styles never change.
+BAR_BG = "colour234"
+PREFIX_BAR_BG = "colour236"
+STATUS_STYLE = "fg=colour250,bg=#{?client_prefix,%s,%s}" % (PREFIX_BAR_BG, BAR_BG)
 TAB_STYLE = "fg=colour252,bg=colour238"
 CURRENT_TAB_STYLE = "fg=colour231,bg=colour27,bold"
-PREFIX_KEYS_STYLE = "#[fg=colour16 bg=colour208]"
-PREFIX_LABEL = "PREFIX"
+PREFIX_NAME_STYLE = "fg=colour231 bg=colour100"
+PREFIX_KEY_STYLE = "fg=colour16 bg=colour231"
+
+
+def _prefix_mark(style, pad=""):
+    """Format around one `%s` text: styled and padded only while the prefix is held."""
+    return "#{?client_prefix,#[%s]%s,}%%s#{?client_prefix,%s#[default],}" % (style, pad, pad)
+
+
+PREFIX_NAME_MARK = _prefix_mark(PREFIX_NAME_STYLE, " ")
+PREFIX_KEY_MARK = _prefix_mark(PREFIX_KEY_STYLE)
 MODIFIERS = {"C": "Ctrl", "M": "Alt", "S": "Shift"}
 
 
@@ -76,7 +89,6 @@ class TmuxError(Exception):
 
 
 ACTION_LABELS = {"hold": "pause", "goto": "goto", "help": "help", "menu": "menu", "quit": "quit"}
-TMUX_KEY_MARK = "#[reverse]%s#[noreverse]"
 
 
 def readable_key(name):
@@ -89,24 +101,25 @@ def readable_key(name):
 
 
 def _hint(key, action, mark):
-    """`pause` (first letter marked) when the key starts the label, else `Alt+x:pause`."""
+    """`p(ause)` when the key starts the label, else `Alt+x:pause`; `mark` wraps the key."""
     label = ACTION_LABELS[action]
     if len(key) == 1 and label.startswith(key):
-        return mark % key + label[1:]
+        return "%s(%s)" % (mark % key, label[1:])
     return "%s:%s" % (mark % readable_key(key), label)
 
 
-def key_hint(settings, mark="%s"):
-    """Effective keys, e.g. `Ctrl+b, then pause help menu quit`.
+def key_hint(settings, key_mark="%s", prefix_mark="%s"):
+    """Effective keys, e.g. `Ctrl+b, then p(ause) Tab:goto h(elp) m(enu) q(uit)`.
 
-    `mark` is a format applied to each key (the key letter is highlighted
-    individually in the status line); chords follow, separated by `|`.
+    `prefix_mark` wraps the prefix name and `key_mark` each key pressed after
+    the prefix; chords need no prefix, stay unmarked and follow after `|`.
     """
-    prefixed = [_hint(settings[k], a, mark) for a, k, _ in BINDINGS if settings[k]]
-    chords = [_hint(settings[c], a, mark) for a, _, c in BINDINGS if settings[c]]
+    prefixed = [_hint(settings[k], a, key_mark) for a, k, _ in BINDINGS if settings[k]]
+    chords = [_hint(settings[c], a, "%s") for a, _, c in BINDINGS if settings[c]]
     parts = []
     if prefixed:
-        head = "%s, then " % readable_key(settings["prefix"]) if settings["prefix"] else ""
+        head = (prefix_mark % readable_key(settings["prefix"]) + ", then "
+                if settings["prefix"] else "")
         parts.append(head + " ".join(prefixed))
     parts += chords
     return " | ".join(parts)
@@ -139,10 +152,8 @@ def hint_line(settings):
 
 
 def status_format(settings, status_cmd):
-    """status-right text; each key letter is highlighted on its own."""
-    keys = key_hint(settings, TMUX_KEY_MARK)
-    if keys:
-        keys = "#{?client_prefix,%s,}%s#{?client_prefix,#[default],}" % (PREFIX_KEYS_STYLE, keys)
+    """status-right text; the prefix name and keys are highlighted while the prefix is held."""
+    keys = key_hint(settings, PREFIX_KEY_MARK, PREFIX_NAME_MARK)
     text = "%s | %s" % (keys, state_text(settings)) if keys else state_text(settings)
     return "%s #(%s)" % (text, status_cmd)
 
@@ -242,8 +253,7 @@ class Tmux:
             self.argv("set-option", "-wg", "automatic-rename", "off"),
             self.argv("set-option", "-wg", "allow-rename", "off"),
             self.argv("set-option", "status-left-length", "40"),
-            self.argv("set-option", "status-left",
-                      " #S | #{?client_prefix,%s | ,}" % PREFIX_LABEL),
+            self.argv("set-option", "status-left", " #S | "),
             self.argv("set-option", "-g", "window-status-separator", ""),
             self.argv("set-option", "-wg", "window-status-format", TAB_FORMAT),
             self.argv("set-option", "-wg", "window-status-current-format", TAB_FORMAT),

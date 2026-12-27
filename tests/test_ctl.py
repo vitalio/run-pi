@@ -134,14 +134,12 @@ class TmuxUiTest(unittest.TestCase):
         for key in ("F9", "F10"):
             self.assertEqual(self.find(cmds, "bind-key", key), [])
         (status,) = self.find(cmds, "set-option", "status-right")
-        mark = "#[reverse]%s#[noreverse]"
-        hint = " ".join(mark % k + rest for k, rest in (("p", "ause"),))
-        hint += " #[reverse]Tab#[noreverse]:goto " + " ".join(
-            mark % k + rest for k, rest in (("h", "elp"), ("m", "enu"), ("q", "uit")))
+        k = tmuxctl.PREFIX_KEY_MARK
+        hint = "%s(ause) %s:goto %s(elp) %s(enu) %s(uit)" % (
+            k % "p", k % "Tab", k % "h", k % "m", k % "q")
         self.assertEqual(status[-1].split(" #(")[0],
-                         tmuxctl.STATE_LINE + "#{?client_prefix,#[fg=colour16 bg=colour208],}Ctrl+b, then %s"
-                         "#{?client_prefix,#[default],} | auto-start: off | auto-end: off | auto-reopen: off"
-                         % hint)
+                         tmuxctl.STATE_LINE + tmuxctl.PREFIX_NAME_MARK % "Ctrl+b" + ", then "
+                         + hint + " | auto-start: off | auto-end: off | auto-reopen: off")
         self.assertIn("ctl -s S1 status", status[-1])
 
     def look(self, xclip, **over):
@@ -158,7 +156,7 @@ class TmuxUiTest(unittest.TestCase):
                 ["set-option", "-g", "set-clipboard", "on"],
                 ["set-option", "-wg", "automatic-rename", "off"],
                 ["set-option", "-wg", "allow-rename", "off"],
-                ["set-option", "status-left", " #S | #{?client_prefix,PREFIX | ,}"],
+                ["set-option", "status-left", " #S | "],
                 ["set-option", "-wg", "window-status-format", tmuxctl.TAB_FORMAT],
                 ["set-option", "-wg", "window-status-current-format", tmuxctl.TAB_FORMAT]):
             self.assertIn(expected, cmds)
@@ -172,15 +170,14 @@ class TmuxUiTest(unittest.TestCase):
 
     def test_look_bar_and_tab_styles_differ(self):
         cmds = [c[3:] for c in self.look(False)]
-        styles = {c[-2]: dict(kv.split("=") for kv in c[-1].split(",") if "=" in kv)
-                  for c in cmds if c[-2].endswith("-style")}
-        names = ("status-style", "window-status-style", "window-status-current-style")
-        for name in names:
-            self.assertIn(name, styles)
-        bgs = [styles[n]["bg"] for n in names]
-        self.assertEqual(len(set(bgs)), 3)
-        self.assertNotEqual(styles[names[0]]["bg"], "green")
-        self.assertTrue(dict(c[-2:] for c in cmds)["window-status-current-style"].endswith(",bold"))
+        opts = dict(c[-2:] for c in cmds)
+        self.assertIn("bg=#{?client_prefix,%s,%s}" % (tmuxctl.PREFIX_BAR_BG, tmuxctl.BAR_BG),
+                      opts["status-style"])
+        tabs = [dict(kv.split("=") for kv in opts[n].split(",") if "=" in kv)["bg"]
+                for n in ("window-status-style", "window-status-current-style")]
+        bgs = [tmuxctl.BAR_BG, tmuxctl.PREFIX_BAR_BG] + tabs
+        self.assertEqual(len(set(bgs)), 4)
+        self.assertTrue(opts["window-status-current-style"].endswith(",bold"))
 
     def test_look_xclip_binds_drag_copy(self):
         binds = [c[3:] for c in self.look(True) if c[3] == "bind-key"]
@@ -197,8 +194,9 @@ class TmuxUiTest(unittest.TestCase):
     def test_status_text_for_custom_prefix(self):
         cmds = self.cmds(prefix="C-a", hold_key="x", help_key=None, menu_chord="F6")
         (status,) = self.find(cmds, "set-option", "status-right")
-        self.assertIn("Ctrl+a, then #[reverse]x#[noreverse]:pause ", status[-1])
-        self.assertIn("| F6:menu", status[-1].replace("#[reverse]", "").replace("#[noreverse]", ""))
+        self.assertIn(tmuxctl.PREFIX_NAME_MARK % "Ctrl+a" + ", then "
+                      + tmuxctl.PREFIX_KEY_MARK % "x" + ":pause ", status[-1])
+        self.assertIn(" | F6:menu | ", status[-1])
         self.assertNotIn("Ctrl+b", status[-1])
         (prefix,) = self.find(cmds, "set-option", "prefix")
         self.assertEqual(prefix[-1], "C-a")
@@ -312,17 +310,14 @@ class TmuxUiTest(unittest.TestCase):
             with self.subTest(raw=raw):
                 self.assertEqual(tmuxctl.readable_key(raw), text)
 
-    def test_prefix_highlights_only_the_key_segment(self):
+    def test_prefix_leaves_tab_styles_unchanged(self):
         cmds = [c[3:] for c in tmuxctl.Tmux("S1").look_commands(dict(defaults()))]
         opts = {c[-2]: c[-1] for c in cmds}
-        for name in ("status-style", "window-status-style", "window-status-current-style"):
+        for name in ("window-status-style", "window-status-current-style"):
             with self.subTest(option=name):
                 self.assertNotIn("client_prefix", opts[name])
-        text = tmuxctl.status_format(defaults(), "x")
-        self.assertEqual(text.count("#{?client_prefix,#[fg=colour16 bg=colour208],}"), 1)
-        self.assertEqual(text.count("#{?client_prefix,#[default],}"), 1)
-        self.assertTrue(text.index("auto-start") > text.index("#[default]"))
-        self.assertEqual(opts["status-left"], " #S | #{?client_prefix,PREFIX | ,}")
+        self.assertEqual(opts["window-status-style"], tmuxctl.TAB_STYLE)
+        self.assertEqual(opts["window-status-current-style"], tmuxctl.CURRENT_TAB_STYLE)
 
 
 class SessionMenuTest(CtlCase):
