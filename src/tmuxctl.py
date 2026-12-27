@@ -93,7 +93,11 @@ class Tmux:
                 % (shlex.join(runner), kill))
 
     def start_commands(self, runner, serve, cwd):
-        """Return the tmux argv lists that create both windows (window 0 selected)."""
+        """Return the tmux argv lists that create both windows (agent window selected).
+
+        The run window is created detached and the agent window is selected
+        explicitly, so focus starts on the agent output.
+        """
         # history-limit must be set before the first pane exists, so it shares
         # one tmux invocation with new-session (start-server keeps it alive).
         first = _chain([
@@ -104,7 +108,7 @@ class Tmux:
         ])
         return [
             self.argv(*first),
-            self.argv("new-window", "-t", "%s:1" % self.name, "-n", WINDOW_RUN, "-c", cwd,
+            self.argv("new-window", "-d", "-t", "%s:1" % self.name, "-n", WINDOW_RUN, "-c", cwd,
                       shlex.join(serve)),
             self.argv("select-window", "-t", "%s:%s" % (self.name, WINDOW_PI)),
         ]

@@ -174,6 +174,17 @@ class LaunchTest(LauncherCase):
         self.assertNotIn("--continue", runner)
         self.assertEqual(sum("kill-session" in e["argv"] for e in entries), 1)
 
+    def test_agent_window_is_selected_after_start(self):
+        self.assertEqual(self.launch(), 0)
+        cmds = [e["argv"][2:] for e in self.log()]
+        names = [c[0] if c[0] != "start-server" else "new-session" for c in cmds]
+        new_run = names.index("new-window")
+        self.assertIn("-d", cmds[new_run])
+        select = [i for i, c in enumerate(cmds) if c[0] == "select-window"]
+        self.assertEqual(len(select), 1)
+        self.assertGreater(select[0], new_run)
+        self.assertEqual(cmds[select[0]][-1], "run-pi-S1:agent")
+
     def test_resume_uses_continue(self):
         os.makedirs(self.layout().history)
         open(os.path.join(self.layout().history, "h.jsonl"), "w").close()
