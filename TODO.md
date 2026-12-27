@@ -1,3 +1,22 @@
+### 🎯 [NEXT] F33: Clearer tab labels, key hint wording and prefix highlight
+
+> - **Note:** Bump: PATCH
+
+Wish: make the tmux status bar easier to read. Affects `src/tmuxctl.py` (`TAB_FORMAT`, `TAB_STYLE`, `key_hint`, `_hint`, `prefix_conditional`, the prefix style constants), `src/ctl.py` help text if it repeats the hint, `README.md`, and tests.
+
+Required:
+- Tab labels read `[0] agent` and `[1] run` (index in brackets); the state suffix stays after the name.
+- Inactive tabs get more readable text (lighter foreground than the current grey on grey); the active tab keeps its current look.
+- Key hint drops the parentheses and shows whole words with the first letter highlighted as now, e.g. `Ctrl+b, then pause help menu quit`; keys that are not the first letter of the label keep the `key:label` form.
+- While the prefix is held, only the part of the status line with the key choices is highlighted, not the whole bar; the rest of the bar keeps its normal colors. The `PREFIX` label stays.
+
+Acceptance criteria:
+- Tests check the tab format, the new hint text (letter keys and non-letter keys), and that the held-prefix style applies only to the key-choice segment.
+- README, `--help` rows and the key help popup show the same wording where they quote the hint.
+- `python3 build.py`, `python3 build.py --check`, and `sh install.sh --yes >/dev/null` pass.
+
+---
+
 ### 🎯 [NEXT] F31: Print the full script with syntax highlighting before the step card
 
 > - **Depends on:** `B7`
@@ -38,13 +57,14 @@ Acceptance criteria:
 > - **Depends on:** `F28`
 > - **Note:** Bump: MINOR
 
-Today the session has two windows (`0:agent`, `1:run`) and only one is visible, so the run card is hidden unless the user switches tabs. Add a config key `layout` (`tabs` default, `split`): with `split`, one window holds the agent pane on the left and the run pane on the right (vertical divider, `split-window -h`), the agent pane focused at start.
+Today the session has two windows (`0:agent`, `1:run`) and only one is visible, so the run card is hidden unless the user switches tabs. Add a config key `layout` (`tabs` default, `split`, `auto`): with `split`, one window holds the agent pane on the left and the run pane on the right (vertical divider, `split-window -h`), the agent pane focused at start. With `auto`, `split` is used when the terminal is at least `split_min_cols` columns wide at launch, otherwise `tabs`; the width is checked once at start (no re-layout on resize; a dynamic switch via a `client-resized` hook is a separate later task).
 
-Open points to settle while scoping: pane width ratio (config key or fixed), how the HOLD action focuses the run pane (select-pane instead of select-window), how the broker locates the run pane/window for focus calls, whether the tab look settings still apply, and the minimum terminal width for `split`.
+Open points to settle while scoping: pane width ratio (config key or fixed), the default and unit of `split_min_cols`, how the HOLD action focuses the run pane (select-pane instead of select-window), how the broker locates the run pane/window for focus calls, and whether the tab look settings still apply.
 
 Acceptance criteria:
 - `layout=tabs` behaves exactly as now.
 - `layout=split` starts both panes in one window, agent left and focused; HOLD and the broker focus calls work with panes.
+- `layout=auto` picks `split` or `tabs` by the launch width against `split_min_cols`; tests cover both sides of the threshold.
 - `--dry-run`, README config table, `--help` rows and tests updated together.
 
 ---
