@@ -1,3 +1,23 @@
+### ✅ [DONE] F34: Prefix-mode look of the status line: highlighted Ctrl+b, accented keys, tinted bar
+
+> - **Depends on:** `F35`
+> - **Note:** 2026-12-28, review passed: p(ause) hints, prefix-held highlight of name, keys and bar, PREFIX label removed; tests, build check pass; released v0.11.0
+
+Problem: while the tmux prefix is held, the status line looks unpleasant: everything except the key letters turns reddish, the key letters are inverted against the rest, and a PREFIX label appears in front of the tabs. Without the prefix the hints lost the `p(ause)` form and read worse.
+
+Required (colors live only in constants of `src/tmuxctl.py`; the active tab styles `TAB_STYLE` and `CURRENT_TAB_STYLE` stay unchanged):
+- Without the prefix: hints in the `p(ause) h(elp) m(enu) q(uit)` form plus `Tab:goto`, no per-letter highlight; the `Ctrl+b, then` text stays plain.
+- While the prefix is held: ` Ctrl+b ` (with a space on each side, like a tab) is white on a muted gruvbox-style green; the whole status bar background becomes slightly lighter; the keys that can be pressed (first letters and `Tab`) are black on white.
+- The `PREFIX` label in `status-left` and the orange `PREFIX_KEYS_STYLE` are removed.
+- `--help` (`src/cli.py`), `ctl help` (`src/ctl.py`) and `README.md` describe the behavior in words without naming colors, and change together because `tests/test_readme.py` checks the README against `--help`.
+
+Acceptance criteria:
+- `status_format` output carries the prefix-conditional styles for `Ctrl+b`, the keys and the bar; no `PREFIX` text remains in `look_commands`.
+- Tests in `tests/test_tmuxctl.py` cover the normal and prefix-held formats and the removal of the label.
+- `python3 build.py`, `python3 build.py --check`, `sh install.sh --yes >/dev/null` and the test suite pass.
+
+---
+
 ### ✅ [DONE] B11: Flaky test_wrong_peer_uid: client sendall hits BrokenPipe
 
 > - **Note:** 2026-12-28, Review passed: broker drains the request before the forbidden-peer reply; 237 tests pass, 200/200 stable runs; released as PATCH
@@ -347,22 +367,7 @@ Acceptance criteria:
 
 ---
 
-### ✅ [DONE] B4: Terminal attach shows nothing: controlling terminal is opened read-only
-
-> - **Note:** 2026-12-26, review passed: open_tty read-write; pty test observes drawn tmux screen; suite and build check pass
-
-Problem: when a bundle is piped on stdin, `run-pi` opens the controlling terminal by its real device path with `open(path, "rb")` (`open_tty` in `src/launcher.py`) and passes it as stdin of `tmux attach-session`. tmux draws through that same descriptor, so a read-only descriptor makes the attach client print nothing: the session is created, but the terminal stays blank and no agent is visible. Reproduced under a pseudo-terminal: with `rb` the attach writes 0 bytes; with a read-write open (`r+b`, unbuffered) it writes the full tmux screen.
-
-Fix: open the terminal read-write (for example `open(path, "r+b", buffering=0)`), still by the real device path and never `/dev/tty`.
-
-Acceptance criteria:
-- `open_tty` returns a descriptor that is both readable and writable.
-- A pseudo-terminal test (extend `tests/test_attach_pty.py`) fails with a read-only open: it must observe output on the pty master after the attach starts, not only check the device path.
-- `python3 build.py`, `python3 build.py --check` and the full test suite pass.
-- Bump: `PATCH`
-
----
-
+- ✅ [DONE] B4: Terminal attach shows nothing: controlling terminal is opened read-only — *2026-12-26, review passed: open_tty read-write; pty test observes drawn tmux screen; suite and build check pass*
 - ✅ [DONE] F22: Cut the first release: verify release readiness on a green main — *2026-12-25, Review pass: build --check and 166 tests pass; release artifacts run-pi and install.sh exist and match README; VERSION 0.1.0 is the first release, tagged without further bump*
 - ✅ [DONE] F21: Continue a completed session when it is bound with -s — *2026-12-25, Reopen of bound completed/archived sessions verified; tests moved above main guard; 166 tests pass*
 - ✅ [DONE] F20: Attach with the real terminal device, not /dev/tty — *2026-12-25, Pass: real device path resolved (stdout/stderr/stdin, then /proc stat), early failure before start, pty test with real tmux, 160 tests OK, build up to date*

@@ -1,23 +1,3 @@
-### 🔎 [REVIEW] F34: Prefix-mode look of the status line: highlighted Ctrl+b, accented keys, tinted bar
-
-> - **Depends on:** `F35`
-> - **Note:** Status line: p(ause) hints, highlighted prefix name and keys, lighter bar while the prefix is held; PREFIX label removed
-
-Problem: while the tmux prefix is held, the status line looks unpleasant: everything except the key letters turns reddish, the key letters are inverted against the rest, and a PREFIX label appears in front of the tabs. Without the prefix the hints lost the `p(ause)` form and read worse.
-
-Required (colors live only in constants of `src/tmuxctl.py`; the active tab styles `TAB_STYLE` and `CURRENT_TAB_STYLE` stay unchanged):
-- Without the prefix: hints in the `p(ause) h(elp) m(enu) q(uit)` form plus `Tab:goto`, no per-letter highlight; the `Ctrl+b, then` text stays plain.
-- While the prefix is held: ` Ctrl+b ` (with a space on each side, like a tab) is white on a muted gruvbox-style green; the whole status bar background becomes slightly lighter; the keys that can be pressed (first letters and `Tab`) are black on white.
-- The `PREFIX` label in `status-left` and the orange `PREFIX_KEYS_STYLE` are removed.
-- `--help` (`src/cli.py`), `ctl help` (`src/ctl.py`) and `README.md` describe the behavior in words without naming colors, and change together because `tests/test_readme.py` checks the README against `--help`.
-
-Acceptance criteria:
-- `status_format` output carries the prefix-conditional styles for `Ctrl+b`, the keys and the bar; no `PREFIX` text remains in `look_commands`.
-- Tests in `tests/test_tmuxctl.py` cover the normal and prefix-held formats and the removal of the label.
-- `python3 build.py`, `python3 build.py --check`, `sh install.sh --yes >/dev/null` and the test suite pass.
-
----
-
 ### 🎯 [NEXT] L1: Review AGENTS.md: remove implementation details
 
 > - **Depends on:** `L2`
