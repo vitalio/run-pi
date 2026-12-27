@@ -1,3 +1,22 @@
+### ✅ [DONE] F33: Clearer tab labels, key hint wording and prefix highlight
+
+> - **Note:** 2026-12-27, Review passed: tab labels, hint words and key-segment prefix highlight verified; tests, build check ok
+
+Wish: make the tmux status bar easier to read. Affects `src/tmuxctl.py` (`TAB_FORMAT`, `TAB_STYLE`, `key_hint`, `_hint`, `prefix_conditional`, the prefix style constants), `src/ctl.py` help text if it repeats the hint, `README.md`, and tests.
+
+Required:
+- Tab labels read `[0] agent` and `[1] run` (index in brackets); the state suffix stays after the name.
+- Inactive tabs get more readable text (lighter foreground than the current grey on grey); the active tab keeps its current look.
+- Key hint drops the parentheses and shows whole words with the first letter highlighted as now, e.g. `Ctrl+b, then pause help menu quit`; keys that are not the first letter of the label keep the `key:label` form.
+- While the prefix is held, only the part of the status line with the key choices is highlighted, not the whole bar; the rest of the bar keeps its normal colors. The `PREFIX` label stays.
+
+Acceptance criteria:
+- Tests check the tab format, the new hint text (letter keys and non-letter keys), and that the held-prefix style applies only to the key-choice segment.
+- README, `--help` rows and the key help popup show the same wording where they quote the hint.
+- `python3 build.py`, `python3 build.py --check`, and `sh install.sh --yes >/dev/null` pass.
+
+---
+
 ### ✅ [DONE] F28: Session activity indication and goto key instead of automatic focus switching
 
 > - **Depends on:** `F26`
@@ -361,24 +380,7 @@ Acceptance criteria:
 
 ---
 
-### ✅ [DONE] F17: Prefix-based key bindings for pause, help and menu with a visible hint
-
-> - **Depends on:** `B3`
-> - **Note:** 2026-12-24, Review passed: 134 tests OK, build up to date; bindings, status hint, validation, dry-run covered
-
-Direct function-key bindings (`hold_key` F9, `menu_key` F10) clash with terminal shortcuts. Move the run-pi keys behind the tmux prefix and show the real combination in the status line.
-
-Affected: `src/config.py`, `src/tmuxctl.py`, `src/ctl.py` (help text), `src/cli.py` (`--help`), `tests/test_config.py`, `tests/test_launcher.py`, `tests/test_ctl.py`.
-Acceptance criteria:
-- New config key `prefix` (default `C-b`), validated like other tmux keys, applied with `set-option prefix` only on the private `run-pi` tmux server.
-- Keys are bound in the `prefix` key table: `hold_key` default `p` (hold the next step, shows the run window), `help_key` default `h` (new key, opens the help popup), `menu_key` default `m` (menu). All three are configurable; `none` disables a key; duplicates among them are rejected.
-- Optional root-table chords via new config keys (for example `hold_chord`, `help_chord`, `menu_chord`), default `none`; they bind without the prefix (`bind-key -n`) and never default to function keys.
-- The status line always shows the effective prefix and keys, for example `C-b: p pause | h help | m menu`, derived from the configuration and never hardcoded; while the prefix is pressed (`client_prefix`) the hint is highlighted.
-- Old defaults F9 and F10 are removed; `--help`, the help popup, and the menu entries show the new keys.
-- Tests cover the bindings, the status text for a non-default prefix, validation, and `--dry-run` output.
-
----
-
+- ✅ [DONE] F17: Prefix-based key bindings for pause, help and menu with a visible hint — *2026-12-24, Review passed: 134 tests OK, build up to date; bindings, status hint, validation, dry-run covered* · depends: `B3`
 - ✅ [DONE] F16: Abort the launch when the session start is cancelled at the START SESSION card — *2026-12-24, Reviewed: cancel at START SESSION aborts with exit 130 before any state, tmux or agent; --confirm only on bundle start; tests, build parity, ADR verified*
 - ✅ [DONE] B3: Enable extended keys on the tmux server so Shift+Enter works in the agent window — *2026-12-24, Review passed: tests green, argv and version branch covered, dry-run and help updated; live Shift+Enter check left to operator* · depends: `B2`
 - ✅ [DONE] F10: Live check of launcher with real pi and tmux — *2026-12-24, Review waived by operator* · depends: `F4`, `F6`, `F8`, `F11`, `B2`

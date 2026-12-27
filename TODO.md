@@ -1,22 +1,3 @@
-### 🔎 [REVIEW] F33: Clearer tab labels, key hint wording and prefix highlight
-
-> - **Note:** Tab labels, hint wording and key-segment prefix highlight
-
-Wish: make the tmux status bar easier to read. Affects `src/tmuxctl.py` (`TAB_FORMAT`, `TAB_STYLE`, `key_hint`, `_hint`, `prefix_conditional`, the prefix style constants), `src/ctl.py` help text if it repeats the hint, `README.md`, and tests.
-
-Required:
-- Tab labels read `[0] agent` and `[1] run` (index in brackets); the state suffix stays after the name.
-- Inactive tabs get more readable text (lighter foreground than the current grey on grey); the active tab keeps its current look.
-- Key hint drops the parentheses and shows whole words with the first letter highlighted as now, e.g. `Ctrl+b, then pause help menu quit`; keys that are not the first letter of the label keep the `key:label` form.
-- While the prefix is held, only the part of the status line with the key choices is highlighted, not the whole bar; the rest of the bar keeps its normal colors. The `PREFIX` label stays.
-
-Acceptance criteria:
-- Tests check the tab format, the new hint text (letter keys and non-letter keys), and that the held-prefix style applies only to the key-choice segment.
-- README, `--help` rows and the key help popup show the same wording where they quote the hint.
-- `python3 build.py`, `python3 build.py --check`, and `sh install.sh --yes >/dev/null` pass.
-
----
-
 ### 🎯 [NEXT] F31: Print the full script with syntax highlighting before the step card
 
 > - **Depends on:** `B7`
