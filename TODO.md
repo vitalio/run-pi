@@ -1,20 +1,3 @@
-### 🔎 [REVIEW] B10: Tool call fails with 'cannot reach the broker' when the broker is not listening yet
-
-> - **Note:** Connect retries on ENOENT/ECONNREFUSED for 10s; errors name errno and path
-
-Problem: when a session sat long on the start card and then launched, the first tool call failed with `cannot reach the broker`. `src/ext/run_tool.js` maps every socket error to that message, hiding the errno, and `pi` starts in parallel with the broker that binds the socket in the run window, so the first call can arrive before the socket is listening. The exact cause is not verified.
-
-Required in `src/ext/run_tool.js`:
-- On `ENOENT` or `ECONNREFUSED` the connection is retried every 200 ms for at most 10 seconds in total; other errors fail at once.
-- After the limit the error names the errno and the socket path, for example `cannot reach the broker (ECONNREFUSED at <path>)`.
-- Retries apply only to connecting; a request already written is never resent.
-
-Acceptance criteria:
-- `tests/test_ext.py` covers: socket appears during the retry window (call succeeds), socket never appears (error with errno and path after the limit, test uses a shortened limit), and another errno (no retry).
-- `python3 build.py`, `python3 build.py --check`, `sh install.sh --yes >/dev/null` and the test suite pass.
-
----
-
 ### 🎯 [NEXT] D4: Design: sticky pause when the context fill passes a threshold
 
 Wish: when the agent context passes a threshold (for example 90% of a 300k token limit), run-pi sets a pause (hold) that lasts for the whole rest of the session, not for one step, so the operator can decide what to do before the context overflows.
@@ -163,3 +146,9 @@ Acceptance criteria:
 > - **Depends on:** `F34`
 
 The status-right text (auto-start/auto-end/auto-reopen) is built once at launch, so after a per-session change from the menu it no longer matches the live state. Impact: misleading status line until restart.
+
+---
+
+### ⚪ [NEW] B11: Flaky test_wrong_peer_uid: client sendall hits BrokenPipe
+
+Problem: `tests/test_broker.py` `test_wrong_peer_uid` fails intermittently (about 1 run in 4) with `BrokenPipeError` in `raw()` at `conn.sendall`, because the broker closes a forbidden peer without reading the request. Impact: the suite is unreliable; either the test must tolerate the early close or the broker must drain before closing.

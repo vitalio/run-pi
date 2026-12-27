@@ -1,3 +1,20 @@
+### ✅ [DONE] B10: Tool call fails with 'cannot reach the broker' when the broker is not listening yet
+
+> - **Note:** 2026-12-27, review passed: retry on ENOENT/ECONNREFUSED, errno and path in errors, tests cover all three cases
+
+Problem: when a session sat long on the start card and then launched, the first tool call failed with `cannot reach the broker`. `src/ext/run_tool.js` maps every socket error to that message, hiding the errno, and `pi` starts in parallel with the broker that binds the socket in the run window, so the first call can arrive before the socket is listening. The exact cause is not verified.
+
+Required in `src/ext/run_tool.js`:
+- On `ENOENT` or `ECONNREFUSED` the connection is retried every 200 ms for at most 10 seconds in total; other errors fail at once.
+- After the limit the error names the errno and the socket path, for example `cannot reach the broker (ECONNREFUSED at <path>)`.
+- Retries apply only to connecting; a request already written is never resent.
+
+Acceptance criteria:
+- `tests/test_ext.py` covers: socket appears during the retry window (call succeeds), socket never appears (error with errno and path after the limit, test uses a shortened limit), and another errno (no retry).
+- `python3 build.py`, `python3 build.py --check`, `sh install.sh --yes >/dev/null` and the test suite pass.
+
+---
+
 ### ✅ [DONE] F31: Print the full script with syntax highlighting before the step card
 
 > - **Depends on:** `B7`
@@ -357,24 +374,7 @@ Acceptance criteria:
 
 ---
 
-### ✅ [DONE] F5: README, install.sh, update and uninstall, CI
-
-> - **Depends on:** `F4`, `F6`, `F7`, `F9`, `F8`, `F11`, `F14`, `F12`, `F10`, `B3`, `F17`, `F18`
-> - **Note:** 2026-12-25, Reviewed: pipes escaped in README tables, column-count and help parity tests pass; build, shell checks, 151 tests OK
-
-Affected: `README.md`, `install.sh`, `.github/workflows/ci.yml`, `AGENTS.md`.
-- README per the standalone CLI layout (overview, Quick Installation, Quick Start, Commands, Options, Environment, config and presets reference); `--help` parity; `--update [--check|--force]` and `--uninstall [--purge]` with the repo marker check; CI and tag release per the release rules.
-Acceptance criteria:
-- `README.md` options table matches `--help`; `bash -n install.sh` and `shellcheck -S warning install.sh` pass; CI checks the tag against `VERSION`.
-
-- Review (589e886 — changes requested):
-  - Delivered & verified: `python3 build.py --check`, `bash -n install.sh`, `shellcheck -S warning install.sh` and 150 unit tests pass; `--help` lines are within 100 columns; install, `--update --check` (via `RUN_PI_UPDATE_URL`), and `--uninstall` work end to end; the CI tag-vs-`VERSION` check, release job, and `REPO` marker flow are in place; git identity is correct. Preserve all of this.
-  - To fix:
-    1. `README.md` Commands and Options tables: cells such as `ctl -s S sticky [on|off]`, `--update [--check|--force]`, `--auto-start off|clean` contain a raw `|` inside a table cell, which splits the row on GitHub even within backticks. Escape them (`\|`) and adjust `tests/test_readme.py` (`test_every_help_row_is_documented`) to compare against the escaped form, so help/README parity still holds with one match per row.
-    2. Acceptance: every README table row renders with the right column count (check by splitting rows on unescaped `|`), and the test fails when a row is missing.
-
----
-
+- ✅ [DONE] F5: README, install.sh, update and uninstall, CI — *2026-12-25, Reviewed: pipes escaped in README tables, column-count and help parity tests pass; build, shell checks, 151 tests OK* · depends: `F4`, `F6`, `F7`, `F9`, `F8`, `F11`, `F14`, `F12`, `F10`, `B3`, `F17`, `F18`
 - ✅ [DONE] F18: Clearer tmux tabs and status line, mouse support and scrollback — *2026-12-24, Reviewed: tab formats and styles use -wg and apply to all windows; 138 tests pass, build current. Note: one transient BrokenPipe in a broker test seen once* · depends: `F17`
 - ✅ [DONE] F17: Prefix-based key bindings for pause, help and menu with a visible hint — *2026-12-24, Review passed: 134 tests OK, build up to date; bindings, status hint, validation, dry-run covered* · depends: `B3`
 - ✅ [DONE] F16: Abort the launch when the session start is cancelled at the START SESSION card — *2026-12-24, Reviewed: cancel at START SESSION aborts with exit 130 before any state, tmux or agent; --confirm only on bundle start; tests, build parity, ADR verified*
