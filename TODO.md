@@ -1,3 +1,24 @@
+### 🎯 [NEXT] B11: Flaky test_wrong_peer_uid: client sendall hits BrokenPipe
+
+> - **Note:** Bump: PATCH
+
+Problem: `tests/test_broker.py` `test_wrong_peer_uid` fails intermittently (about 1 run in 4) with `BrokenPipeError` in `raw()` at `conn.sendall`. In `src/broker.py` a peer with a forbidden UID gets the `forbidden peer` error and the connection is closed without the request being read. Suspected cause (verify first, not yet confirmed): closing a Unix socket with unread request data resets the peer, so the client can fail on `sendall` or lose the reply on `recv`. A real client (the extension) would then also miss the rejection reason, so a test-only tolerance for `BrokenPipeError` is not the intended fix: it could move the flake to `recv` and leave the broker behavior unchanged.
+
+Outcome: a client always receives the `forbidden peer` reply, and the test is stable.
+
+Approach:
+- First reproduce the flake with a repeated run of the single test and identify which call fails (`sendall` or `recv`) and why.
+- Fix the broker so a rejected peer's reply is delivered reliably, for example by reading the pending request (bounded in size and time) or by a graceful shutdown before close, without weakening the SO_PEERCRED check and without any change in what a forbidden peer can do.
+- If the reproduction shows a different cause, record it in the task note and adjust the fix; do not just swallow the exception in the test.
+
+Acceptance criteria:
+- `tests/test_broker.py` `test_wrong_peer_uid` passes in at least 200 consecutive runs; the test asserts the `forbidden peer` error and does not catch `BrokenPipeError` or `ConnectionResetError`.
+- The same reliable-reply behavior holds for the other early-close rejection paths in `src/broker.py`, or the task note states why they are unaffected.
+- A forbidden peer still gets no step executed and no row logged.
+- `python3 build.py`, `python3 build.py --check`, `sh install.sh --yes >/dev/null` and the test suite pass.
+
+---
+
 ### 🎯 [NEXT] L1: Review AGENTS.md: remove implementation details
 
 > - **Depends on:** `L2`
@@ -130,9 +151,3 @@ Independence: the shell window is not part of the session steps or the broker; c
 > - **Depends on:** `F34`
 
 The status-right text (auto-start/auto-end/auto-reopen) is built once at launch, so after a per-session change from the menu it no longer matches the live state. Impact: misleading status line until restart.
-
----
-
-### ⚪ [NEW] B11: Flaky test_wrong_peer_uid: client sendall hits BrokenPipe
-
-Problem: `tests/test_broker.py` `test_wrong_peer_uid` fails intermittently (about 1 run in 4) with `BrokenPipeError` in `raw()` at `conn.sendall`, because the broker closes a forbidden peer without reading the request. Impact: the suite is unreliable; either the test must tolerate the early close or the broker must drain before closing.
