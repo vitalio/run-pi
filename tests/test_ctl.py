@@ -135,12 +135,12 @@ class TmuxUiTest(unittest.TestCase):
             self.assertEqual(self.find(cmds, "bind-key", key), [])
         (status,) = self.find(cmds, "set-option", "status-right")
         mark = "#[reverse]%s#[noreverse]"
-        hint = " ".join(mark % k + "(%s)" % rest for k, rest in
-                        (("p", "ause"),))
+        hint = " ".join(mark % k + rest for k, rest in (("p", "ause"),))
         hint += " #[reverse]Tab#[noreverse]:goto " + " ".join(
-            mark % k + "(%s)" % rest for k, rest in (("h", "elp"), ("m", "enu"), ("q", "uit")))
+            mark % k + rest for k, rest in (("h", "elp"), ("m", "enu"), ("q", "uit")))
         self.assertEqual(status[-1].split(" #(")[0],
-                         tmuxctl.STATE_LINE + "Ctrl+b, then %s | auto-start: off | auto-end: off | auto-reopen: off"
+                         tmuxctl.STATE_LINE + "#{?client_prefix,#[fg=colour16 bg=colour208],}Ctrl+b, then %s"
+                         "#{?client_prefix,#[default],} | auto-start: off | auto-end: off | auto-reopen: off"
                          % hint)
         self.assertIn("ctl -s S1 status", status[-1])
 
@@ -172,9 +172,7 @@ class TmuxUiTest(unittest.TestCase):
 
     def test_look_bar_and_tab_styles_differ(self):
         cmds = [c[3:] for c in self.look(False)]
-        styles = {c[-2]: dict(kv.split("=") for kv in
-                              c[-1].rsplit(",", 1)[-1].rstrip("}").replace(" ", ",").split(",")
-                              if "=" in kv)
+        styles = {c[-2]: dict(kv.split("=") for kv in c[-1].split(",") if "=" in kv)
                   for c in cmds if c[-2].endswith("-style")}
         names = ("status-style", "window-status-style", "window-status-current-style")
         for name in names:
@@ -182,7 +180,7 @@ class TmuxUiTest(unittest.TestCase):
         bgs = [styles[n]["bg"] for n in names]
         self.assertEqual(len(set(bgs)), 3)
         self.assertNotEqual(styles[names[0]]["bg"], "green")
-        self.assertTrue(dict(c[-2:] for c in cmds)["window-status-current-style"].endswith("bold}"))
+        self.assertTrue(dict(c[-2:] for c in cmds)["window-status-current-style"].endswith(",bold"))
 
     def test_look_xclip_binds_drag_copy(self):
         binds = [c[3:] for c in self.look(True) if c[3] == "bind-key"]
@@ -200,7 +198,7 @@ class TmuxUiTest(unittest.TestCase):
         cmds = self.cmds(prefix="C-a", hold_key="x", help_key=None, menu_chord="F6")
         (status,) = self.find(cmds, "set-option", "status-right")
         self.assertIn("Ctrl+a, then #[reverse]x#[noreverse]:pause ", status[-1])
-        self.assertIn("| F6:menu |", status[-1].replace("#[reverse]", "").replace("#[noreverse]", ""))
+        self.assertIn("| F6:menu", status[-1].replace("#[reverse]", "").replace("#[noreverse]", ""))
         self.assertNotIn("Ctrl+b", status[-1])
         (prefix,) = self.find(cmds, "set-option", "prefix")
         self.assertEqual(prefix[-1], "C-a")
@@ -314,15 +312,16 @@ class TmuxUiTest(unittest.TestCase):
             with self.subTest(raw=raw):
                 self.assertEqual(tmuxctl.readable_key(raw), text)
 
-    def test_prefix_mode_styles_are_conditional(self):
+    def test_prefix_highlights_only_the_key_segment(self):
         cmds = [c[3:] for c in tmuxctl.Tmux("S1").look_commands(dict(defaults()))]
         opts = {c[-2]: c[-1] for c in cmds}
         for name in ("status-style", "window-status-style", "window-status-current-style"):
             with self.subTest(option=name):
-                value = opts[name]
-                self.assertTrue(value.startswith("#{?client_prefix,fg=colour16 bg=colour"))
-                self.assertEqual(value.count("#{"), 1)
-                self.assertEqual(value.count(","), 2)
+                self.assertNotIn("client_prefix", opts[name])
+        text = tmuxctl.status_format(defaults(), "x")
+        self.assertEqual(text.count("#{?client_prefix,#[fg=colour16 bg=colour208],}"), 1)
+        self.assertEqual(text.count("#{?client_prefix,#[default],}"), 1)
+        self.assertTrue(text.index("auto-start") > text.index("#[default]"))
         self.assertEqual(opts["status-left"], " #S | #{?client_prefix,PREFIX | ,}")
 
 

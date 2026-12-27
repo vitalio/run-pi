@@ -1,6 +1,6 @@
-### 🎯 [NEXT] F33: Clearer tab labels, key hint wording and prefix highlight
+### 🔎 [REVIEW] F33: Clearer tab labels, key hint wording and prefix highlight
 
-> - **Note:** Bump: PATCH
+> - **Note:** Tab labels, hint wording and key-segment prefix highlight
 
 Wish: make the tmux status bar easier to read. Affects `src/tmuxctl.py` (`TAB_FORMAT`, `TAB_STYLE`, `key_hint`, `_hint`, `prefix_conditional`, the prefix style constants), `src/ctl.py` help text if it repeats the hint, `README.md`, and tests.
 

@@ -73,6 +73,13 @@ class AttentionTest(helpers.TmpDirCase):
     def test_tab_format_reads_the_state_option(self):
         self.assertIn("#{@runpi_state}", tmuxctl.TAB_FORMAT)
         self.assertIn("#{@runpi_state}", tmuxctl.STATE_LINE)
+        self.assertTrue(tmuxctl.TAB_FORMAT.startswith(" [#I] #W"))
+
+    def test_key_hint_words(self):
+        s = defaults()
+        self.assertEqual(tmuxctl.key_hint(s), "Ctrl+b, then pause Tab:goto help menu quit")
+        self.assertEqual(tmuxctl.key_hint(dict(s, hold_key="x"), "<%s>"),
+                         "Ctrl+b, then <x>:pause <Tab>:goto <h>elp <m>enu <q>uit")
 
 
 if __name__ == "__main__":

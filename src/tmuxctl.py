@@ -12,8 +12,8 @@ HISTORY_LIMIT = "50000"
 STATE_OPTION = "@runpi_state"
 # Attention order for the goto key; `running` never asks for the operator.
 ATTENTION_ORDER = ("confirm", "reply")
-# Tab label: window index and name, then the state in brackets when one is set.
-TAB_FORMAT = " #I #W#{?#{%s}, [#{%s}],} " % (STATE_OPTION, STATE_OPTION)
+# Tab label: `[index] name`, then the state in brackets when one is set.
+TAB_FORMAT = " [#I] #W#{?#{%s}, [#{%s}],} " % (STATE_OPTION, STATE_OPTION)
 # Status line prefix listing every window that has a state.
 _STATE_ITEM = "#{?#{%s},#W: #{%s} | ,}" % (STATE_OPTION, STATE_OPTION)
 STATE_LINE = "#{W:%s,%s}" % (_STATE_ITEM, _STATE_ITEM)
@@ -43,13 +43,11 @@ def _shortcut(key, fallback):
 
 
 # Status bar look: bar, inactive tabs and the active tab differ pairwise.
-# While the tmux prefix is held the whole bar switches to the PREFIX colors.
+# While the tmux prefix is held only the key-choice segment is highlighted.
 STATUS_STYLE = "fg=colour250,bg=colour234"
-TAB_STYLE = "fg=colour243,bg=colour238"
+TAB_STYLE = "fg=colour252,bg=colour238"
 CURRENT_TAB_STYLE = "fg=colour231,bg=colour27,bold"
-PREFIX_STATUS_STYLE = "fg=colour16 bg=colour208"
-PREFIX_TAB_STYLE = "fg=colour16 bg=colour208"
-PREFIX_CURRENT_TAB_STYLE = "fg=colour16 bg=colour220 bold"
+PREFIX_KEYS_STYLE = "#[fg=colour16 bg=colour208]"
 PREFIX_LABEL = "PREFIX"
 MODIFIERS = {"C": "Ctrl", "M": "Alt", "S": "Shift"}
 
@@ -73,14 +71,6 @@ AUTO_FLAGS = (("--auto-start", "auto_start"), ("--auto-end-bytes", "auto_end_byt
               ("--auto-reopen", "auto_reopen"))
 
 
-def prefix_conditional(normal, held):
-    """A style format that picks `held` while the prefix is pressed.
-
-    Branches use spaces between attributes, because a comma would end a branch.
-    """
-    return "#{?client_prefix,%s,%s}" % (held, normal.replace(",", " "))
-
-
 class TmuxError(Exception):
     """A tmux call failed; the message is short and safe to print."""
 
@@ -99,15 +89,15 @@ def readable_key(name):
 
 
 def _hint(key, action, mark):
-    """`p(ause)` when the key starts the label, else `Alt+x:pause`."""
+    """`pause` (first letter marked) when the key starts the label, else `Alt+x:pause`."""
     label = ACTION_LABELS[action]
     if len(key) == 1 and label.startswith(key):
-        return "%s(%s)" % (mark % key, label[1:])
+        return mark % key + label[1:]
     return "%s:%s" % (mark % readable_key(key), label)
 
 
 def key_hint(settings, mark="%s"):
-    """Effective keys, e.g. `Ctrl+b, then p(ause) h(elp) m(enu) q(uit)`.
+    """Effective keys, e.g. `Ctrl+b, then pause help menu quit`.
 
     `mark` is a format applied to each key (the key letter is highlighted
     individually in the status line); chords follow, separated by `|`.
@@ -142,6 +132,8 @@ def hint_line(settings):
 def status_format(settings, status_cmd):
     """status-right text; each key letter is highlighted on its own."""
     keys = key_hint(settings, TMUX_KEY_MARK)
+    if keys:
+        keys = "#{?client_prefix,%s,}%s#{?client_prefix,#[default],}" % (PREFIX_KEYS_STYLE, keys)
     text = "%s | %s" % (keys, state_text(settings)) if keys else state_text(settings)
     return "%s #(%s)" % (text, status_cmd)
 
@@ -246,12 +238,9 @@ class Tmux:
             self.argv("set-option", "-g", "window-status-separator", ""),
             self.argv("set-option", "-wg", "window-status-format", TAB_FORMAT),
             self.argv("set-option", "-wg", "window-status-current-format", TAB_FORMAT),
-            self.argv("set-option", "-g", "status-style",
-                      prefix_conditional(STATUS_STYLE, PREFIX_STATUS_STYLE)),
-            self.argv("set-option", "-wg", "window-status-style",
-                      prefix_conditional(TAB_STYLE, PREFIX_TAB_STYLE)),
-            self.argv("set-option", "-wg", "window-status-current-style",
-                      prefix_conditional(CURRENT_TAB_STYLE, PREFIX_CURRENT_TAB_STYLE)),
+            self.argv("set-option", "-g", "status-style", STATUS_STYLE),
+            self.argv("set-option", "-wg", "window-status-style", TAB_STYLE),
+            self.argv("set-option", "-wg", "window-status-current-style", CURRENT_TAB_STYLE),
         ]
         if xclip:
             for table in COPY_TABLES:

@@ -151,8 +151,9 @@ auto_allow = docs, tests
 | `quit_chord` | `none` | Prefix-less binding for quit. |
 
 Keys inside the tmux session are pressed after the prefix. `none` disables a
-key. The status line shows the prefix as `Ctrl+b`, the keys as p(ause),
-Tab:goto, h(elp), m(enu), q(uit), and the effective approval settings in words:
+key. The status line shows the prefix as `Ctrl+b`, the keys as `pause`,
+`Tab:goto`, `help`, `menu`, `quit` (the first letter of each word is the key),
+and the effective approval settings in words:
 `auto-start: off|clean` (`auto_start` modes: `off` asks at every START STEP,
 `clean` skips Enter when there are no findings), `auto-end: off` or
 `auto-end: up to N bytes` (`auto_end_bytes`), `auto-reopen: off|on`, and
@@ -171,9 +172,10 @@ when that is 0. `menu_items` (or `--menu-items`) hides entries; key bindings
 and `ctl` commands are unchanged. Menu actions never write into the agent
 pane.
 
-While the prefix is held the whole status bar turns orange (tabs included)
-and shows a `PREFIX` label, like a mode indicator; it returns to the normal
-dark bar after the key. Each key letter in the hint is highlighted on its own. With
+While the prefix is held only the key choices in the status line turn orange
+and a `PREFIX` label appears, like a mode indicator; the rest of the bar keeps
+its colors, and the highlight ends after the key. Tabs read `[0] agent` and
+`[1] run`. Each key letter in the hint is highlighted on its own. With
 the mouse on, terminal text selection needs Shift+drag. Shift+Enter inserts a
 new line; use Ctrl+J if the terminal cannot report modifiers.
 
