@@ -1,3 +1,27 @@
+### ✅ [DONE] F28: Session activity indication and goto key instead of automatic focus switching
+
+> - **Depends on:** `F26`
+> - **Note:** 2026-12-27, review passed: window states, bells, goto key, focus setting and startup attention verified; 221 tests pass
+
+Wish: the broker must not switch the visible window by itself; instead tmux shows what is happening and where attention is needed.
+
+Required:
+- Config key focus (manual|auto, default manual). manual: no automatic window switching at all; auto: today behavior (run window while a card needs input, agent window afterwards).
+- Per-window state shown on the tab label and in the status line: running (a step is executing), confirm (the run window waits for the operator: START STEP, END STEP, reopen), reply (the model finished its turn and waits for the operator in the chat). The state lives in a window option written by the broker; the tab formats read it.
+- The reply state comes from the pi extension: on the end-of-turn event it sends a state notification to the broker and clears it on the next tool call or turn start (use a turn-start event if pi exposes one). The socket action carries only a fixed enum of display states (no settings), stays token-authenticated and subject to the strict key allow-list.
+- Bell per state: config keys bell_confirm and bell_reply (on/off) ring the tmux bell on the matching window so the tab flashes; running never rings.
+- Goto key: config goto_key (default Tab, after the prefix) and goto_chord (default none) select the window that needs attention (confirm first, then reply); no-op when nothing waits.
+- Known limit: the broker cannot tell an interactive card from an auto-confirmed one, so with auto-confirm settings the confirm mark may flash briefly while a step runs; an exact signal would need support from the step runner and is out of scope here.
+
+Acceptance criteria:
+- manual mode never emits a select-window call from the broker; auto mode keeps the existing calls.
+- Tests with a stub tmux cover the three states, bells on and off, goto priority, the new socket action (valid, unknown value, wrong token), and clearing of the reply state.
+- --help rows, README tables, key help and the menu entry list (goto) change together.
+
+Startup attention: the wrapped agent launcher may print status lines and wait for Enter before the agent starts. While the agent window waits for such input, show an attention state on its tab (same marks and bell settings as the confirm state), so a waiting launcher is not mistaken for a hang.
+
+---
+
 ### ✅ [DONE] F26: Interactive session menu: checkmarks, inline help, per-session changes, hideable entries
 
 > - **Depends on:** `F24`
@@ -355,35 +379,7 @@ Acceptance criteria:
 
 ---
 
-### ✅ [DONE] F16: Abort the launch when the session start is cancelled at the START SESSION card
-
-> - **Note:** 2026-12-24, Reviewed: cancel at START SESSION aborts with exit 130 before any state, tmux or agent; --confirm only on bundle start; tests, build parity, ADR verified
-
-Problem: `RunCli.start` runs `run --start --json-out` and only checks that a session name came back. An operator who abandons the session at the START SESSION card still gets tmux windows, the bridge files and the agent.
-
-Contract (inline, provided by `run`): `run --start --confirm --json-out PATH` shows the card and asks the operator to continue or cancel. On cancel it exits 130 and PATH holds `{"ok": false, "error": {"code": "cancelled", ...}, "session": "<name>"}`; the session directory keeps a `cancelled` marker. Without `--confirm` there is no prompt.
-
-Affected: `src/runcli.py` (`RunCli.start`, a distinct error for the cancelled case), `src/launcher.py` (`launch`), `src/cli.py` (`main` exit code and message), `tests/test_runcli.py` or equivalent, `tests/test_launcher.py`, `tests/test_cli.py`, `docs/adr/0001-architecture.md`.
-
-Behaviour:
-- When the launcher starts a session from a piped bundle it always passes `--confirm` to `run --start`. Binding with `-s SESSION` is unchanged.
-- On `cancelled` it stops before any file is written under the state directories, before `Layout`, `prepare`, tmux, and the agent command; it prints `run-pi: session start cancelled` to stderr and returns exit code 130. No traceback.
-- Other start errors keep their current message and exit code 1.
-- The cancelled session is left as `run` keeps it; the launcher does not delete or clean it.
-
-Acceptance criteria:
-- Tests with a stub `run`: cancel results in exit 130, the stub agent and tmux are never invoked, the state directory is untouched; a normal start still proceeds; `run` is called with `--confirm` only when a bundle is piped.
-- The ADR documents the cancel contract and exit code next to the env contract.
-- Text stays tool-agnostic (wrapper, caller; no names of upper layers).
-
-Design notes:
-- `src/runcli.py`: add `RunCancelled(RunError)`; `RunCli.start` adds `--confirm` to `run --start --json-out PATH` (the bundle is only ever piped in the start path) and raises it when the document has `ok` false and `error.code == "cancelled"`; any other failed document keeps the existing `RunError` message. The existing assertion on `args[:2]` in `tests/test_runcli.py` must be updated for the new argument list; extend the fake `run` stub with a cancel switch.
-- `src/cli.py`: `main` catches `RunCancelled` before the generic `(LauncherError, RunError, TmuxError)` handler, prints `run-pi: session start cancelled` to stderr (no `error:` prefix) and returns 130.
-- `src/launcher.py`: `launch` needs no cleanup logic; `runcli.start` already runs before `Layout`, `session_lock`, `prepare`; tests must prove it by checking the state dir stays empty.
-- Dry-run and `-s SESSION` paths never call `start`, so they never pass `--confirm`.
-
----
-
+- ✅ [DONE] F16: Abort the launch when the session start is cancelled at the START SESSION card — *2026-12-24, Reviewed: cancel at START SESSION aborts with exit 130 before any state, tmux or agent; --confirm only on bundle start; tests, build parity, ADR verified*
 - ✅ [DONE] B3: Enable extended keys on the tmux server so Shift+Enter works in the agent window — *2026-12-24, Review passed: tests green, argv and version branch covered, dry-run and help updated; live Shift+Enter check left to operator* · depends: `B2`
 - ✅ [DONE] F10: Live check of launcher with real pi and tmux — *2026-12-24, Review waived by operator* · depends: `F4`, `F6`, `F8`, `F11`, `B2`
 - ✅ [DONE] B2: Pass --transport only with --system in the run --show call — *2026-12-24, Verified: argv per scope, stub rejects --transport without --system, build check and 121 tests pass*

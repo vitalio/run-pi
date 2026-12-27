@@ -1,27 +1,3 @@
-### 🔎 [REVIEW] F28: Session activity indication and goto key instead of automatic focus switching
-
-> - **Depends on:** `F26`
-> - **Note:** Window states on tabs and status line, bells, goto key, focus setting, startup attention
-
-Wish: the broker must not switch the visible window by itself; instead tmux shows what is happening and where attention is needed.
-
-Required:
-- Config key focus (manual|auto, default manual). manual: no automatic window switching at all; auto: today behavior (run window while a card needs input, agent window afterwards).
-- Per-window state shown on the tab label and in the status line: running (a step is executing), confirm (the run window waits for the operator: START STEP, END STEP, reopen), reply (the model finished its turn and waits for the operator in the chat). The state lives in a window option written by the broker; the tab formats read it.
-- The reply state comes from the pi extension: on the end-of-turn event it sends a state notification to the broker and clears it on the next tool call or turn start (use a turn-start event if pi exposes one). The socket action carries only a fixed enum of display states (no settings), stays token-authenticated and subject to the strict key allow-list.
-- Bell per state: config keys bell_confirm and bell_reply (on/off) ring the tmux bell on the matching window so the tab flashes; running never rings.
-- Goto key: config goto_key (default Tab, after the prefix) and goto_chord (default none) select the window that needs attention (confirm first, then reply); no-op when nothing waits.
-- Known limit: the broker cannot tell an interactive card from an auto-confirmed one, so with auto-confirm settings the confirm mark may flash briefly while a step runs; an exact signal would need support from the step runner and is out of scope here.
-
-Acceptance criteria:
-- manual mode never emits a select-window call from the broker; auto mode keeps the existing calls.
-- Tests with a stub tmux cover the three states, bells on and off, goto priority, the new socket action (valid, unknown value, wrong token), and clearing of the reply state.
-- --help rows, README tables, key help and the menu entry list (goto) change together.
-
-Startup attention: the wrapped agent launcher may print status lines and wait for Enter before the agent starts. While the agent window waits for such input, show an attention state on its tab (same marks and bell settings as the confirm state), so a waiting launcher is not mistaken for a hang.
-
----
-
 ### 🎯 [NEXT] F31: Print the full script with syntax highlighting before the step card
 
 > - **Depends on:** `B7`
