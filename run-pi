@@ -10,7 +10,7 @@ import re
 
 SECTION = "default"
 # Entries of the interactive tmux menu, in menu order.
-MENU_ITEMS = ("hold", "hold_all", "auto_start", "auto_end", "auto_reopen", "help", "quit")
+MENU_ITEMS = ("hold", "goto", "hold_all", "auto_start", "auto_end", "auto_reopen", "help", "quit")
 # Byte limit used when the menu switches auto-end on and auto_end_bytes is 0.
 DEFAULT_AUTO_END_BYTES = 20000
 THINKING_LEVELS = ("off", "minimal", "low", "medium", "high", "xhigh")
@@ -106,20 +106,26 @@ SCHEMA = {
     "tool_result_max_bytes": (524288, _int(1)),
     "menu_items": (list(MENU_ITEMS), _menu_items),
     "mouse": ("on", _choice(("on", "off"))),
+    "focus": ("manual", _choice(("manual", "auto"))),
+    "bell_confirm": ("off", _choice(("on", "off"))),
+    "bell_reply": ("off", _choice(("on", "off"))),
     "prefix": ("C-b", _tmux_key),
     "hold_key": ("p", _tmux_key),
+    "goto_key": ("Tab", _tmux_key),
     "help_key": ("h", _tmux_key),
     "menu_key": ("m", _tmux_key),
     "quit_key": ("q", _tmux_key),
     "hold_chord": (None, _tmux_key),
+    "goto_chord": (None, _tmux_key),
     "help_chord": (None, _tmux_key),
     "menu_chord": (None, _tmux_key),
     "quit_chord": (None, _tmux_key),
 }
-KEY_NAMES = ("prefix", "hold_key", "help_key", "menu_key", "quit_key", "hold_chord",
-             "help_chord", "menu_chord", "quit_chord")
+KEY_NAMES = ("prefix", "hold_key", "goto_key", "help_key", "menu_key", "quit_key",
+             "hold_chord", "goto_chord", "help_chord", "menu_chord", "quit_chord")
 # Keys bound in the prefix table and root-table chords, as (action, key, chord).
-BINDINGS = (("hold", "hold_key", "hold_chord"), ("help", "help_key", "help_chord"),
+BINDINGS = (("hold", "hold_key", "hold_chord"), ("goto", "goto_key", "goto_chord"),
+            ("help", "help_key", "help_chord"),
             ("menu", "menu_key", "menu_chord"),
             ("quit", "quit_key", "quit_chord"))
 
@@ -488,9 +494,13 @@ MAX_REASONING_BYTES = 8192
 MAX_NOTE_BYTES = 4096
 MAX_REPORT_BYTES = 256 * 1024
 
+# Display states the agent side may report (never settings).
+STATES = ("reply", "idle")
+
 ALLOWED_KEYS = {
     "run": frozenset({"action", "token", "script", "fix_target", "reasoning"}),
     "done": frozenset({"action", "token", "note", "report"}),
+    "state": frozenset({"action", "token", "state"}),
 }
 
 _ANSI_RE = re.compile(
@@ -577,6 +587,11 @@ def parse_request(raw, session):
         out["fix_target"] = normalize_fix_target(fix, session) if fix else None
         reasoning = _string(request, "reasoning", MAX_REQUEST_BYTES, nul_ok=True)
         out["reasoning"] = sanitize_text(reasoning, MAX_REASONING_BYTES) if reasoning else ""
+    elif action == "state":
+        value = request.get("state")
+        if not isinstance(value, str) or value not in STATES:
+            raise ProtocolError("invalid state")
+        out["state"] = value
     else:
         note = _string(request, "note", MAX_NOTE_BYTES) or ""
         report = _string(request, "report", MAX_REPORT_BYTES) or ""
@@ -597,6 +612,7 @@ import threading
 
 
 READ_TIMEOUT = 10.0
+BELL_KEYS = {"confirm": "bell_confirm", "reply": "bell_reply"}
 NOT_RUN_NOTE = "run exited without a result"
 
 
@@ -633,7 +649,8 @@ def _read_line(conn):
 
 class Broker:
     def __init__(self, session, token, sock_path, runcli, settings, work_dir,
-                 select_window=None, allowed_uid=None):
+                 select_window=None, allowed_uid=None, set_state=None, ring=None,
+                 startup_attention=False):
         self.session = session
         self.token = token
         self.sock_path = sock_path
@@ -641,6 +658,10 @@ class Broker:
         self.settings = settings
         self.work_dir = work_dir
         self.select_window = select_window or (lambda name: None)
+        self.set_state = set_state or (lambda window, state: None)
+        self.ring = ring or (lambda window: None)
+        self.startup_attention = startup_attention
+        self._states = {}
         self.allowed_uid = os.getuid() if allowed_uid is None else allowed_uid
         self._sock = None
         self._stop = threading.Event()
@@ -663,6 +684,8 @@ class Broker:
         self._sock.listen(4)
         self._reset_auto()
         self._sock.settimeout(0.2)
+        if self.startup_attention:
+            self._mark(WINDOW_PI, "confirm")
 
     def serve_forever(self):
         while not self._stop.is_set():
@@ -716,8 +739,17 @@ class Broker:
             return self._fail(conn, "unauthorized")
         try:
             request = parse_request(raw, self.session)
-            if request["action"] == "run":
-                result = self.run_step(request)
+            action = request["action"]
+            if action != "state":
+                self._mark(WINDOW_PI, "")
+            if action == "run":
+                self._mark(WINDOW_RUN, "running")
+                try:
+                    result = self.run_step(request)
+                finally:
+                    self._mark(WINDOW_RUN, "")
+            elif action == "state":
+                result = self.notify_state(request)
             else:
                 result = self.finish(request)
         except (ProtocolError, RunError) as exc:
@@ -725,6 +757,26 @@ class Broker:
         except Exception:
             return self._fail(conn, "internal error")
         self._reply(conn, result)
+
+    # -- display state ----------------------------------------------------
+    def _mark(self, window, state):
+        """Show `state` on a window tab (empty clears) and ring its bell once."""
+        if self._states.get(window, "") == state:
+            return
+        self._states[window] = state
+        self.set_state(window, state)
+        key = BELL_KEYS.get(state)
+        if key and self.settings[key] == "on":
+            self.ring(window)
+
+    def _focus(self, window):
+        """Switch the visible window only in focus=auto."""
+        if self.settings["focus"] == "auto":
+            self.select_window(window)
+
+    def notify_state(self, request):
+        self._mark(WINDOW_PI, "reply" if request["state"] == "reply" else "")
+        return {"ok": True}
 
     # -- actions ----------------------------------------------------------
     def _cap(self, text):
@@ -833,22 +885,26 @@ class Broker:
 
     def _reopen(self):
         self._hold_prepare()
-        self.select_window(WINDOW_RUN)
+        self._focus(WINDOW_RUN)
+        self._mark(WINDOW_RUN, "confirm")
         try:
             self.cli.reopen(self.session)
         finally:
-            self.select_window(WINDOW_PI)
+            self._focus(WINDOW_PI)
+            self._mark(WINDOW_RUN, "running")
             self._hold_release()
         self._reopened = True
 
     def _interactive(self, ref, sha, path, fix):
         limit = self._count_step()
         self._hold_prepare()
-        self.select_window(WINDOW_RUN)
+        self._focus(WINDOW_RUN)
+        self._mark(WINDOW_RUN, "confirm")
         try:
             self.cli.execute(ref, sha, path, fix)
         finally:
-            self.select_window(WINDOW_PI)
+            self._focus(WINDOW_PI)
+            self._mark(WINDOW_RUN, "running")
             self._hold_release()
             self._limit_check(limit)
         try:
@@ -896,6 +952,14 @@ WINDOW_PI = "agent"
 WINDOW_RUN = "run"
 CSI_U_VERSION = (3, 5)
 HISTORY_LIMIT = "50000"
+STATE_OPTION = "@runpi_state"
+# Attention order for the goto key; `running` never asks for the operator.
+ATTENTION_ORDER = ("confirm", "reply")
+# Tab label: window index and name, then the state in brackets when one is set.
+TAB_FORMAT = " #I #W#{?#{%s}, [#{%s}],} " % (STATE_OPTION, STATE_OPTION)
+# Status line prefix listing every window that has a state.
+_STATE_ITEM = "#{?#{%s},#W: #{%s} | ,}" % (STATE_OPTION, STATE_OPTION)
+STATE_LINE = "#{W:%s,%s}" % (_STATE_ITEM, _STATE_ITEM)
 COPY_TABLES = ("copy-mode", "copy-mode-vi")
 CLIPBOARD_COPY = "xclip -selection clipboard -in"
 
@@ -938,6 +1002,7 @@ NO_MARK = "  "
 # Menu entry -> (label, one-line explanation); the menu shows both in one row.
 MENU_TEXT = {
     "hold": ("Hold next step", "pause before the next step runs"),
+    "goto": ("Go to waiting window", "select the window that needs attention"),
     "hold_all": ("Hold every step", "pause before each step until turned off"),
     "auto_start": ("Auto-start", "skip Enter on a START STEP without findings"),
     "auto_end": ("Auto-end", "confirm END STEP when the output is up to %d bytes"),
@@ -963,7 +1028,7 @@ class TmuxError(Exception):
     """A tmux call failed; the message is short and safe to print."""
 
 
-ACTION_LABELS = {"hold": "pause", "help": "help", "menu": "menu", "quit": "quit"}
+ACTION_LABELS = {"hold": "pause", "goto": "goto", "help": "help", "menu": "menu", "quit": "quit"}
 TMUX_KEY_MARK = "#[reverse]%s#[noreverse]"
 
 
@@ -1035,6 +1100,16 @@ def key_flags(settings):
 def auto_flags(settings):
     """Launch values of the approval settings the menu can switch for the session."""
     return [x for flag, key in AUTO_FLAGS for x in (flag, str(settings[key]))]
+
+
+def pick_attention(rows):
+    """Window name for the goto key from (name, state) rows: confirm, then reply."""
+    states = list(rows)
+    for want in ATTENTION_ORDER:
+        for name, state in states:
+            if state == want:
+                return name
+    return None
 
 
 def quit_command(tmux):
@@ -1112,8 +1187,8 @@ class Tmux:
             self.argv("set-option", "status-left",
                       " #S | #{?client_prefix,%s | ,}" % PREFIX_LABEL),
             self.argv("set-option", "-g", "window-status-separator", ""),
-            self.argv("set-option", "-wg", "window-status-format", " #I #W "),
-            self.argv("set-option", "-wg", "window-status-current-format", " #I #W "),
+            self.argv("set-option", "-wg", "window-status-format", TAB_FORMAT),
+            self.argv("set-option", "-wg", "window-status-current-format", TAB_FORMAT),
             self.argv("set-option", "-g", "status-style",
                       prefix_conditional(STATUS_STYLE, PREFIX_STATUS_STYLE)),
             self.argv("set-option", "-wg", "window-status-style",
@@ -1164,8 +1239,10 @@ class Tmux:
         hold = [("run-shell", "-b", self._quiet([sh("hold")])),
                 ("select-window", "-t", run_win), ("display-message", "HOLD")]
         popup = sh("help", *key_flags(settings)) + "; printf 'Press Enter to close'; read -r _"
+        goto = sh("goto", "--tmux", self.binary)
         commands = {
             "hold": _chain(hold, quoted=True),
+            "goto": shlex.join(["run-shell", "-b", self._quiet([goto])]),
             "hold_all": switch("sticky", "toggle"),
             "auto_start": switch("set", "auto_start", "toggle", *auto),
             "auto_end": switch("set", "auto_end", "toggle", *auto),
@@ -1174,7 +1251,8 @@ class Tmux:
             "quit": shlex.join(quit_command(self)),
         }
         shortcuts = dict(MENU_SHORTCUTS, hold=_shortcut(settings["hold_key"], "p"),
-                         help=_shortcut(settings["help_key"], "?"))
+                         help=_shortcut(settings["help_key"], "?"),
+                         goto=_shortcut(settings["goto_key"], "g"))
         menu = ["display-menu", "-T", "run-pi"]
         for name in settings["menu_items"]:
             label, why = MENU_TEXT[name]
@@ -1195,12 +1273,13 @@ class Tmux:
             self.argv("set-option", "status-interval", "1"),
             self.argv("set-option", "status-right-length", "200"),
             self.argv("set-option", "status-right",
-                      status_format(settings, sh("status"))),
+                      STATE_LINE + status_format(settings, sh("status"))),
         ]
         if settings["prefix"]:
             cmds.append(self.argv("set-option", "prefix", settings["prefix"]))
         popup = sh("help", *key_flags(settings)) + "; printf 'Press Enter to close'; read -r _"
         actions = {"hold": _chain(hold, bound=True),
+                   "goto": ["run-shell", "-b", self._quiet([sh("goto", "--tmux", self.binary)])],
                    "help": ["display-popup", "-E", popup],
                    "menu": ["run-shell", "-b", self._quiet([sh("menu", *self.menu_flags(settings, ctl))])],
                    "quit": quit_command(self)}
@@ -1223,6 +1302,48 @@ class Tmux:
         if proc.returncode != 0:
             line = (proc.stderr.strip().splitlines() or ["failed"])[0][:200]
             raise TmuxError("tmux: %s" % line)
+
+    def _window(self, window):
+        return "%s:%s" % (self.name, window)
+
+    def set_state(self, window, state):
+        """Write the window state option the tab formats read; empty clears it."""
+        target = self._window(window)
+        args = ["-w", "-t", target, STATE_OPTION, state] if state else \
+            ["-w", "-u", "-t", target, STATE_OPTION]
+        try:
+            subprocess.run(self.argv("set-option", *args), capture_output=True)
+        except OSError:
+            pass
+
+    def ring(self, window):
+        """Ring the tmux bell on a window by writing BEL to its pane tty."""
+        try:
+            proc = subprocess.run(
+                self.argv("display-message", "-p", "-t", self._window(window), "#{pane_tty}"),
+                capture_output=True, text=True)
+            tty = proc.stdout.strip()
+            if proc.returncode == 0 and tty.startswith("/dev/"):
+                with open(tty, "wb", buffering=0) as handle:
+                    handle.write(b"\a")
+        except OSError:
+            pass
+
+    def goto(self):
+        """Select the window that needs attention; return its name or None."""
+        try:
+            proc = subprocess.run(
+                self.argv("list-windows", "-t", self.name, "-F",
+                          "#{window_name}\t#{%s}" % STATE_OPTION),
+                capture_output=True, text=True)
+        except OSError:
+            raise TmuxError("cannot execute %s" % self.binary)
+        if proc.returncode != 0:
+            raise TmuxError("tmux: %s" % ((proc.stderr.strip().splitlines() or ["failed"])[0][:200]))
+        window = pick_attention(l.partition("\t")[::2] for l in proc.stdout.splitlines())
+        if window:
+            self.execute(self.argv("select-window", "-t", self._window(window)), None)
+        return window
 
     def select(self, window):
         """Select a window by name; failures are ignored (display only)."""
@@ -1247,7 +1368,7 @@ import subprocess
 import sys
 
 
-EXT_SOURCE = '"use strict";\n// run-pi tool extension: registers run(script, fix_target?) and forwards\n// "[SESSION] DONE" replies. It talks to the run-pi broker over a Unix socket.\nconst fs = require("fs");\nconst net = require("net");\nconst path = require("path");\n\nconst DONE_RE = /^\\[([^\\]\\s]+)\\]\\s+DONE(?::\\s*(.*))?$/;\nconst MAX_MESSAGE = 200;\n\nfunction shortMessage(text) {\n  const line = String(text || "failed").trim().split("\\n")[0];\n  return line.slice(0, MAX_MESSAGE) || "failed";\n}\n\nfunction errorResult(text) {\n  return { content: [{ type: "text", text: "run-pi: " + shortMessage(text) }], isError: true, details: {} };\n}\n\nfunction loadBridge(env, dir) {\n  const file = env.RUN_PI_BRIDGE || path.join(dir, "bridge.json");\n  let doc;\n  try {\n    doc = JSON.parse(fs.readFileSync(file, "utf8"));\n  } catch (e) {\n    throw new Error("cannot read bridge.json");\n  }\n  if (!doc || typeof doc.token !== "string" || typeof doc.session !== "string") {\n    throw new Error("invalid bridge.json");\n  }\n  // A relative socket is resolved against the directory of the bridge.json actually loaded.\n  const fromDoc = typeof doc.socket === "string" && doc.socket\n    ? path.resolve(path.dirname(file), doc.socket) : "";\n  const socket = env.RUN_PI_SOCKET || fromDoc;\n  if (!socket) throw new Error("no broker socket");\n  return { socket, session: doc.session, token: doc.token };\n}\n\n// One request line out, one reply line in. No timeout: human review can take minutes.\nfunction request(socketPath, payload) {\n  return new Promise((resolve, reject) => {\n    const sock = net.createConnection(socketPath);\n    let buf = "";\n    let settled = false;\n    const finish = (fn, value) => {\n      if (settled) return;\n      settled = true;\n      sock.destroy();\n      fn(value);\n    };\n    sock.setTimeout(0);\n    sock.setEncoding("utf8");\n    sock.on("connect", () => sock.write(JSON.stringify(payload) + "\\n"));\n    sock.on("data", (chunk) => {\n      buf += chunk;\n      const end = buf.indexOf("\\n");\n      if (end < 0) return;\n      try {\n        finish(resolve, JSON.parse(buf.slice(0, end)));\n      } catch (e) {\n        finish(reject, new Error("invalid reply from broker"));\n      }\n    });\n    sock.on("error", () => finish(reject, new Error("cannot reach the broker")));\n    sock.on("close", () => finish(reject, new Error("broker closed the connection")));\n  });\n}\n\n// Text blocks (never thinking) before the matching toolCall of its assistant message.\nfunction reasoningFor(ctx, toolCallId) {\n  try {\n    const branch = ctx.sessionManager.getBranch();\n    for (let i = branch.length - 1; i >= 0; i--) {\n      const msg = branch[i] && branch[i].message;\n      if (!msg || msg.role !== "assistant" || !Array.isArray(msg.content)) continue;\n      const at = msg.content.findIndex((b) => b && b.type === "toolCall" && b.id === toolCallId);\n      if (at < 0) continue;\n      return msg.content\n        .slice(0, at)\n        .filter((b) => b && b.type === "text" && typeof b.text === "string")\n        .map((b) => b.text.trim())\n        .filter(Boolean)\n        .join("\\n\\n");\n    }\n  } catch (e) {\n    // reasoning is display-only; never fail a step because of it\n  }\n  return "";\n}\n\nfunction lastAssistantText(messages) {\n  for (let i = (messages || []).length - 1; i >= 0; i--) {\n    const msg = messages[i];\n    if (!msg || msg.role !== "assistant") continue;\n    if (msg.stopReason === "error" || msg.stopReason === "aborted") return null;\n    if (!Array.isArray(msg.content) || msg.content.some((b) => b && b.type === "toolCall")) return null;\n    return msg.content\n      .filter((b) => b && b.type === "text" && typeof b.text === "string")\n      .map((b) => b.text)\n      .join("\\n")\n      .trim();\n  }\n  return null;\n}\n\nfunction parseDone(text, session) {\n  const lines = (text || "").split("\\n").map((l) => l.trim()).filter(Boolean);\n  const m = lines.length ? DONE_RE.exec(lines[lines.length - 1]) : null;\n  if (!m || m[1] !== session) return null;\n  return { note: (m[2] || "").trim() || "Completed", report: text };\n}\n\nfunction register(pi, env, dir) {\n  env = env || process.env;\n  dir = dir || __dirname;\n  let bridge = null;\n  const getBridge = () => bridge || (bridge = loadBridge(env, dir));\n\n  pi.registerTool({\n    name: "run",\n    label: "run",\n    description: "Run a shell script through the human-reviewed run-block bridge. " +\n      "Pass fix_target (a step of this session) to repair a failed step.",\n    parameters: {\n      type: "object",\n      properties: {\n        script: { type: "string", description: "Script to run" },\n        fix_target: { type: "string", description: "Failed step to repair (optional)" },\n      },\n      required: ["script"],\n      additionalProperties: false,\n    },\n    async execute(toolCallId, params, signal, onUpdate, ctx) {\n      try {\n        const b = getBridge();\n        const req = { action: "run", token: b.token, script: params.script, reasoning: reasoningFor(ctx, toolCallId) };\n        if (params.fix_target) req.fix_target = params.fix_target;\n        const reply = await request(b.socket, req);\n        if (!reply || !reply.ok) return errorResult(reply && reply.error);\n        if (typeof reply.prompt === "string" && reply.prompt) {\n          pi.sendUserMessage(reply.prompt, { deliverAs: "steer" });\n        }\n        return {\n          content: [{ type: "text", text: String(reply.output || "") || "(no output)" }],\n          details: { step: reply.step, outcome: reply.outcome },\n        };\n      } catch (e) {\n        return errorResult(e && e.message);\n      }\n    },\n  });\n\n  pi.on("agent_end", async (event, ctx) => {\n    try {\n      const b = getBridge();\n      const text = lastAssistantText(event.messages);\n      const done = text && parseDone(text, b.session);\n      if (!done) return;\n      const reply = await request(b.socket, { action: "done", token: b.token, note: done.note, report: done.report });\n      if (!reply || !reply.ok) throw new Error(reply && reply.error);\n    } catch (e) {\n      if (ctx && ctx.hasUI && ctx.ui) ctx.ui.notify("run-pi: " + shortMessage(e && e.message), "error");\n    }\n  });\n}\n\nmodule.exports = (pi) => register(pi);\nmodule.exports.default = module.exports;\nmodule.exports.register = register;\n'
+EXT_SOURCE = '"use strict";\n// run-pi tool extension: registers run(script, fix_target?) and forwards\n// "[SESSION] DONE" replies. It talks to the run-pi broker over a Unix socket.\nconst fs = require("fs");\nconst net = require("net");\nconst path = require("path");\n\nconst DONE_RE = /^\\[([^\\]\\s]+)\\]\\s+DONE(?::\\s*(.*))?$/;\nconst MAX_MESSAGE = 200;\n\nfunction shortMessage(text) {\n  const line = String(text || "failed").trim().split("\\n")[0];\n  return line.slice(0, MAX_MESSAGE) || "failed";\n}\n\nfunction errorResult(text) {\n  return { content: [{ type: "text", text: "run-pi: " + shortMessage(text) }], isError: true, details: {} };\n}\n\nfunction loadBridge(env, dir) {\n  const file = env.RUN_PI_BRIDGE || path.join(dir, "bridge.json");\n  let doc;\n  try {\n    doc = JSON.parse(fs.readFileSync(file, "utf8"));\n  } catch (e) {\n    throw new Error("cannot read bridge.json");\n  }\n  if (!doc || typeof doc.token !== "string" || typeof doc.session !== "string") {\n    throw new Error("invalid bridge.json");\n  }\n  // A relative socket is resolved against the directory of the bridge.json actually loaded.\n  const fromDoc = typeof doc.socket === "string" && doc.socket\n    ? path.resolve(path.dirname(file), doc.socket) : "";\n  const socket = env.RUN_PI_SOCKET || fromDoc;\n  if (!socket) throw new Error("no broker socket");\n  return { socket, session: doc.session, token: doc.token };\n}\n\n// One request line out, one reply line in. No timeout: human review can take minutes.\nfunction request(socketPath, payload) {\n  return new Promise((resolve, reject) => {\n    const sock = net.createConnection(socketPath);\n    let buf = "";\n    let settled = false;\n    const finish = (fn, value) => {\n      if (settled) return;\n      settled = true;\n      sock.destroy();\n      fn(value);\n    };\n    sock.setTimeout(0);\n    sock.setEncoding("utf8");\n    sock.on("connect", () => sock.write(JSON.stringify(payload) + "\\n"));\n    sock.on("data", (chunk) => {\n      buf += chunk;\n      const end = buf.indexOf("\\n");\n      if (end < 0) return;\n      try {\n        finish(resolve, JSON.parse(buf.slice(0, end)));\n      } catch (e) {\n        finish(reject, new Error("invalid reply from broker"));\n      }\n    });\n    sock.on("error", () => finish(reject, new Error("cannot reach the broker")));\n    sock.on("close", () => finish(reject, new Error("broker closed the connection")));\n  });\n}\n\n// Text blocks (never thinking) before the matching toolCall of its assistant message.\nfunction reasoningFor(ctx, toolCallId) {\n  try {\n    const branch = ctx.sessionManager.getBranch();\n    for (let i = branch.length - 1; i >= 0; i--) {\n      const msg = branch[i] && branch[i].message;\n      if (!msg || msg.role !== "assistant" || !Array.isArray(msg.content)) continue;\n      const at = msg.content.findIndex((b) => b && b.type === "toolCall" && b.id === toolCallId);\n      if (at < 0) continue;\n      return msg.content\n        .slice(0, at)\n        .filter((b) => b && b.type === "text" && typeof b.text === "string")\n        .map((b) => b.text.trim())\n        .filter(Boolean)\n        .join("\\n\\n");\n    }\n  } catch (e) {\n    // reasoning is display-only; never fail a step because of it\n  }\n  return "";\n}\n\nfunction lastAssistantText(messages) {\n  for (let i = (messages || []).length - 1; i >= 0; i--) {\n    const msg = messages[i];\n    if (!msg || msg.role !== "assistant") continue;\n    if (msg.stopReason === "error" || msg.stopReason === "aborted") return null;\n    if (!Array.isArray(msg.content) || msg.content.some((b) => b && b.type === "toolCall")) return null;\n    return msg.content\n      .filter((b) => b && b.type === "text" && typeof b.text === "string")\n      .map((b) => b.text)\n      .join("\\n")\n      .trim();\n  }\n  return null;\n}\n\nfunction parseDone(text, session) {\n  const lines = (text || "").split("\\n").map((l) => l.trim()).filter(Boolean);\n  const m = lines.length ? DONE_RE.exec(lines[lines.length - 1]) : null;\n  if (!m || m[1] !== session) return null;\n  return { note: (m[2] || "").trim() || "Completed", report: text };\n}\n\nfunction register(pi, env, dir) {\n  env = env || process.env;\n  dir = dir || __dirname;\n  let bridge = null;\n  const getBridge = () => bridge || (bridge = loadBridge(env, dir));\n\n  pi.registerTool({\n    name: "run",\n    label: "run",\n    description: "Run a shell script through the human-reviewed run-block bridge. " +\n      "Pass fix_target (a step of this session) to repair a failed step.",\n    parameters: {\n      type: "object",\n      properties: {\n        script: { type: "string", description: "Script to run" },\n        fix_target: { type: "string", description: "Failed step to repair (optional)" },\n      },\n      required: ["script"],\n      additionalProperties: false,\n    },\n    async execute(toolCallId, params, signal, onUpdate, ctx) {\n      try {\n        const b = getBridge();\n        const req = { action: "run", token: b.token, script: params.script, reasoning: reasoningFor(ctx, toolCallId) };\n        if (params.fix_target) req.fix_target = params.fix_target;\n        const reply = await request(b.socket, req);\n        if (!reply || !reply.ok) return errorResult(reply && reply.error);\n        if (typeof reply.prompt === "string" && reply.prompt) {\n          pi.sendUserMessage(reply.prompt, { deliverAs: "steer" });\n        }\n        return {\n          content: [{ type: "text", text: String(reply.output || "") || "(no output)" }],\n          details: { step: reply.step, outcome: reply.outcome },\n        };\n      } catch (e) {\n        return errorResult(e && e.message);\n      }\n    },\n  });\n\n  pi.on("agent_end", async (event, ctx) => {\n    try {\n      const b = getBridge();\n      const text = lastAssistantText(event.messages);\n      const done = text && parseDone(text, b.session);\n      if (done) {\n        const reply = await request(b.socket, { action: "done", token: b.token, note: done.note, report: done.report });\n        if (!reply || !reply.ok) throw new Error(reply && reply.error);\n      }\n    } catch (e) {\n      if (ctx && ctx.hasUI && ctx.ui) ctx.ui.notify("run-pi: " + shortMessage(e && e.message), "error");\n    }\n    await notifyState("reply");\n  });\n\n  // Display-only state for the tab label; the model waits for the operator after its turn.\n  async function notifyState(state) {\n    try {\n      const b = getBridge();\n      await request(b.socket, { action: "state", token: b.token, state });\n    } catch (e) {\n      // best effort: a missing broker must never disturb the agent\n    }\n  }\n  pi.on("session_start", () => notifyState("idle"));\n  pi.on("turn_start", () => notifyState("idle"));\n}\n\nmodule.exports = (pi) => register(pi);\nmodule.exports.default = module.exports;\nmodule.exports.register = register;\n'
 EXT_NAME = "run_tool.js"
 SESSION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
 MAX_SOCKET_PATH = 100
@@ -1537,18 +1658,18 @@ def _launch_bound(settings, session, cmd, env, dry_run, run_bin, pi_bin, tmux_bi
     try:
         with session_lock(layout):
             return _run_locked(layout, settings, runcli, env, contract, commands,
-                               tmux, run_bin, tmux_bin, tty)
+                               tmux, run_bin, tmux_bin, tty, wrapped=bool(cmd))
     except OSError as exc:
         raise LauncherError("cannot prepare %s: %s" % (layout.base, exc.strerror or exc))
 
 
 def _run_locked(layout, settings, runcli, env, contract, commands, tmux, run_bin,
-                tmux_bin, tty):
+                tmux_bin, tty, wrapped=False):
     token = secrets.token_hex(32)
     prepare(layout, settings, runcli, token)
     _clear_marker(layout)
     handoff = {"settings": settings, "session": layout.session, "token": token,
-               "tmux": tmux_bin, "run": run_bin}
+               "tmux": tmux_bin, "run": run_bin, "wrapped": wrapped}
     if os.path.exists(layout.handoff):
         os.unlink(layout.handoff)
     _write_private(layout.handoff, json.dumps(handoff), 0o600)
@@ -1581,7 +1702,8 @@ def serve_pane(handoff_path, base_env):
     runcli = RunCli(settings, base_env, hold_file=hold_path(layout.hold),
                     run_bin=doc.get("run", "run"))
     broker = Broker(session, token, layout.socket, runcli, settings, layout.work,
-                    select_window=tmux.select)
+                    select_window=tmux.select, set_state=tmux.set_state, ring=tmux.ring,
+                    startup_attention=bool(doc.get("wrapped")))
     print(hint_line(settings), flush=True)
     try:
         broker.bind()
@@ -1603,11 +1725,11 @@ import shlex
 import sys
 
 
-COMMANDS = ("hold", "sticky", "set", "menu", "help", "status")
+COMMANDS = ("hold", "goto", "sticky", "set", "menu", "help", "status")
 SWITCHES = ("auto_start", "auto_end", "auto_reopen")
 AUTO_KEYS = ("auto_start", "auto_end_bytes", "auto_reopen")
 MENU_KEYS = KEY_NAMES + ("menu_items",) + AUTO_KEYS
-USAGE = ("usage: run-pi ctl -s SESSION hold | sticky [on|off|toggle] | "
+USAGE = ("usage: run-pi ctl -s SESSION hold | goto | sticky [on|off|toggle] | "
          "set NAME [on|off|toggle] | menu | help [--prefix K ...] | status\n")
 
 
@@ -1696,6 +1818,7 @@ def ctl_help_text(settings):
     lines = ["run-pi key bindings (tmux, host only)",
              "Press the prefix (%s), release, then the key:" % prefix]
     descr = {"hold": "pause: hold the next step and switch to the run window",
+             "goto": "goto: select the window that needs attention (confirm, then reply)",
              "help": "help: this screen",
              "quit": "quit: ask to confirm, then stop the agent and close the session",
              "menu": "menu: settings with check marks (this session only), help, quit"}
@@ -1719,6 +1842,10 @@ def ctl_help_text(settings):
               "  auto-reopen: off | on   on reopens a completed session without asking.",
               "  auto-max: N steps   after N auto-confirmed steps in a row every step "
               "is held.",
+              "Tab labels and the status line show [running], [confirm] (the run window "
+              "waits for you) or [reply] (the model waits for you in the chat); "
+              "config keys bell_confirm and bell_reply ring the tab, and focus = auto "
+              "switches windows by itself.",
               "While the prefix is held the status bar turns orange and shows PREFIX."]
     return "\n".join(lines) + "\n"
 
@@ -1772,6 +1899,9 @@ def ctl_main(argv, env, out=None):
             return 0
         if cmd == "menu":
             _menu_command(session, rest, env)
+            return 0
+        if cmd == "goto":
+            Tmux(session, _flags(rest, (), ("tmux",)).get("tmux", "tmux")).goto()
             return 0
         if cmd == "sticky" and len(rest) > 1 or cmd != "sticky" and rest:
             raise CtlError("unexpected argument: %s" % (rest[-1] if rest else ""))
@@ -1951,12 +2081,14 @@ WIDTH = 100
 _USAGE = [
     "{prog} [-s SESSION] [options] [-- CMD...]",
     "<bundle> | {prog} [options] [-- CMD...]",
-    "{prog} ctl -s SESSION <hold|sticky|set|menu|help>",
+    "{prog} ctl -s SESSION <hold|goto|sticky|set|menu|help>",
     "{prog} --update [--check|--force] | --uninstall [--purge]",
 ]
 
 _COMMANDS = [
     ("ctl -s S hold", "Hold the next step (host only; also the hold key)."),
+    ("ctl -s S goto", "Select the window that needs attention: confirm first, then reply; "
+     "nothing happens when none waits (goto key)."),
     ("ctl -s S sticky [on|off]", "Hold every step on/off; no argument toggles."),
     ("ctl -s S set NAME [on|off]", "Switch auto_start, auto_end or auto_reopen for this session only; "
      "no argument toggles (auto_end uses auto_end_bytes, or 20000 when it is 0)."),
@@ -1987,7 +2119,9 @@ _OPTIONS = [
      "(config: auto_reopen; default off)."),
     ("--auto-max-steps N", "After N auto-confirmed steps in a row, hold every step until "
      "'ctl sticky off' (config: auto_max_steps; default 0 = no limit)."),
-    ("--menu-items LIST", "Comma list of menu entries to show: hold, hold_all, auto_start, "
+    ("--focus manual|auto", "manual never switches the visible window; auto shows the run window "
+     "while a card needs input and the agent window afterwards (config: focus; default manual)."),
+    ("--menu-items LIST", "Comma list of menu entries to show: hold, goto, hold_all, auto_start, "
      "auto_end, auto_reopen, help, quit (config: menu_items; default all)."),
     ("-n, --dry-run", "Print the env contract, runner, and tmux commands; change nothing."),
     ("--check", "With --update: report only; exit 10 when a newer version exists."),
@@ -2008,11 +2142,14 @@ _NOTES = [
     "Precedence: flag > [default] section of the config file > built-in default.",
     "Config keys: model, thinking, extensions, auto_start, auto_allow, "
     "auto_end_bytes, auto_reopen, auto_max_steps, large_output_bytes, "
-    "tool_result_max_bytes, menu_items, mouse, prefix, hold_key, help_key, menu_key, quit_key, hold_chord, help_chord, menu_chord, quit_chord.",
+    "tool_result_max_bytes, menu_items, mouse, focus, bell_confirm, bell_reply, prefix, "
+    "hold_key, goto_key, help_key, menu_key, quit_key, hold_chord, goto_chord, help_chord, "
+    "menu_chord, quit_chord.",
     "Keys inside the tmux session are pressed after the prefix (default C-b): "
-    "hold_key (default p) holds the next step and shows the run window; help_key "
+    "hold_key (default p) holds the next step and shows the run window; goto_key (default "
+    "Tab) selects the window that needs attention (confirm first, then reply); help_key "
     "(default h) opens the help popup; menu_key (default m) opens a menu that shows "
-    "each setting with a check mark while it is on and changes it for this session only (hold, "
+    "each setting with a check mark while it is on and changes it for this session only (hold, goto, "
     "hold_all, auto_start, auto_end, auto_reopen, help, quit; menu_items hides entries); quit_key (default q) asks to confirm, "
     "then stops the agent and closes the session. 'none' disables a key. The optional "
     "hold_chord, help_chord, menu_chord and quit_chord bind the same actions without the prefix "
@@ -2021,6 +2158,13 @@ _NOTES = [
     "(off or up to N bytes) settings; while the prefix is held the bar turns orange "
     "with a PREFIX label; HOLD appears while a hold is set, and with auto_max_steps "
     "the remaining auto-confirmed steps (or HOLD all when the limit caused it).",
+    "Tabs and the status line mark a window [running] (a step executes), [confirm] "
+    "(the run window waits for you: START STEP, END STEP, reopen) or [reply] (the model "
+    "finished its turn). bell_confirm and bell_reply (on|off, default off) ring the "
+    "tmux bell on the matching window. The broker cannot tell an interactive card from "
+    "an auto-confirmed one, so confirm may flash briefly with auto-confirm settings. "
+    "With focus = auto the broker also switches windows itself (run window while a "
+    "card needs input, agent window afterwards).",
     "mouse (on|off, default on) sets the tmux mouse option: tabs are clickable and the "
     "wheel scrolls tmux history. With the mouse on, terminal text selection needs "
     "Shift+drag; when xclip is installed, a drag in copy mode copies to the clipboard.",
@@ -2077,6 +2221,7 @@ def _build_parser():
     p.add_argument("--auto-reopen")
     p.add_argument("--auto-max-steps")
     p.add_argument("--menu-items")
+    p.add_argument("--focus")
     p.add_argument("-n", "--dry-run", action="store_true")
     p.add_argument("--update", action="store_true")
     p.add_argument("--uninstall", action="store_true")
@@ -2133,6 +2278,7 @@ def flag_values(ns):
         "auto_reopen": ns.auto_reopen,
         "auto_max_steps": ns.auto_max_steps,
         "menu_items": ns.menu_items,
+        "focus": ns.focus,
     }
 
 

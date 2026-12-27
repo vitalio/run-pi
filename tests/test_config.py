@@ -67,7 +67,18 @@ class LoadSettingsTest(TmpDirCase):
     def test_default_keys(self):
         s = self.settings("")
         self.assertEqual([s[k] for k in config.KEY_NAMES],
-                         ["C-b", "p", "h", "m", "q", None, None, None, None])
+                         ["C-b", "p", "Tab", "h", "m", "q", None, None, None, None, None])
+
+    def test_attention_settings(self):
+        s = self.settings("")
+        self.assertEqual((s["focus"], s["bell_confirm"], s["bell_reply"]),
+                         ("manual", "off", "off"))
+        s = self.settings("[default]\nfocus = auto\nbell_reply = on\ngoto_key = none\n")
+        self.assertEqual((s["focus"], s["bell_reply"], s["goto_key"]), ("auto", "on", None))
+        for bad in ("focus = sometimes", "bell_confirm = loud"):
+            with self.subTest(bad=bad):
+                with self.assertRaises(config.ConfigError):
+                    self.settings("[default]\n%s\n" % bad)
 
     def test_env_paths(self):
         s = self.settings("", env={"RUN_PI_STATE_DIR": "/st"})

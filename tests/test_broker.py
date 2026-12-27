@@ -13,7 +13,7 @@ TOKEN = "tok-123"
 
 
 class BrokerCase(helpers.TmpDirCase):
-    def start(self, mode="accept", allowed_uid=None, env=None, **settings):
+    def start(self, mode="accept", allowed_uid=None, env=None, startup=False, **settings):
         for name in ("rw", "hold", "work"):
             os.mkdir(os.path.join(self.tmp, name), 0o700)
         self.log = os.path.join(self.tmp, "log")
@@ -25,9 +25,13 @@ class BrokerCase(helpers.TmpDirCase):
                             runcli.hold_path(self.hold_dir),
                             run_bin=helpers.make_fake_run(self.tmp))
         self.windows = []
+        self.states = []
+        self.bells = []
         self.broker = broker.Broker("S", TOKEN, self.sock, cli, s,
                                     os.path.join(self.tmp, "work"),
-                                    self.windows.append, allowed_uid)
+                                    self.windows.append, allowed_uid,
+                                    set_state=lambda w, s: self.states.append((w, s)),
+                                    ring=self.bells.append, startup_attention=startup)
         self.broker.bind()
         thread = threading.Thread(target=self.broker.serve_forever)
         thread.start()
@@ -64,7 +68,7 @@ class BrokerCase(helpers.TmpDirCase):
 
 class BrokerTest(BrokerCase):
     def test_accept_flow(self):
-        self.start()
+        self.start(focus="auto")
         res = self.call()
         self.assertEqual((res["ok"], res["outcome"], res["output"], res["prompt"]),
                          (True, "ok", "hello", None))
@@ -121,7 +125,7 @@ class BrokerTest(BrokerCase):
         self.check_not_run("abort", "aborted")
 
     def test_missing_result_file_rejects(self):
-        self.start("missing")
+        self.start("missing", focus="auto")
         res = self.call()
         self.assertEqual((res["ok"], res["outcome"]), (True, "not-run"))
         self.assertIn("NOT RUN", res["output"])
@@ -247,12 +251,88 @@ class HoldLifecycleTest(BrokerCase):
         self.assertFalse(os.path.exists(self.hold_file()))
 
 
+class BrokerAttentionTest(BrokerCase):
+    def test_manual_focus_never_selects_a_window(self):
+        self.start(env={"FAKE_RUN_COMPLETED": "completed"})
+        self.assertTrue(self.call()["ok"])
+        self.assertEqual(self.windows, [])
+        self.assertIn(("run", "confirm"), self.states)
+
+    def test_step_states_in_order_and_cleared(self):
+        self.start()
+        self.call()
+        self.assertEqual(self.states, [("run", "running"), ("run", "confirm"),
+                                       ("run", "running"), ("run", "")])
+
+    def test_reopen_shows_confirm(self):
+        self.start(env={"FAKE_RUN_COMPLETED": "completed"})
+        self.call()
+        self.assertEqual(self.states.count(("run", "confirm")), 2)
+
+    def test_bells_follow_settings(self):
+        for confirm, reply, want in (("off", "off", []), ("on", "off", ["run"]),
+                                     ("off", "on", ["agent"]), ("on", "on", ["run", "agent"])):
+            with self.subTest(confirm=confirm, reply=reply):
+                self.setUp()
+                self.start(bell_confirm=confirm, bell_reply=reply)
+                self.call()
+                self.call(action="state", state="reply")
+                self.assertEqual(self.bells, want)
+
+    def test_running_never_rings(self):
+        self.start(bell_confirm="off", bell_reply="on")
+        self.call()
+        self.assertEqual(self.bells, [])
+        self.assertIn(("run", "running"), self.states)
+
+    def test_reply_state_is_set_once_and_cleared(self):
+        self.start(bell_reply="on")
+        for _ in range(2):
+            self.assertEqual(self.call(action="state", state="reply"), {"ok": True})
+        self.assertEqual((self.states, self.bells), ([("agent", "reply")], ["agent"]))
+        self.call(action="state", state="idle")
+        self.assertEqual(self.states[-1], ("agent", ""))
+
+    def test_reply_state_cleared_by_next_request(self):
+        self.start()
+        self.call(action="state", state="reply")
+        self.call()
+        self.assertEqual(self.states[:2], [("agent", "reply"), ("agent", "")])
+        self.call(action="state", state="reply")
+        self.call(action="done", note="n")
+        self.assertEqual(self.states.count(("agent", "")), 2)
+
+    def test_state_action_validation(self):
+        self.start()
+        cases = (({"state": "auto_start"}, "invalid state"), ({"state": 1}, "invalid state"),
+                 ({}, "invalid state"), ({"state": "idle", "script": "x"}, "forbidden field"),
+                 ({"state": "reply", "token": "bad"}, "unauthorized"))
+        for extra, error in cases:
+            with self.subTest(extra=extra):
+                res = self.call(action="state", **extra)
+                self.assertFalse(res["ok"])
+                self.assertIn(error, res["error"])
+        self.assertEqual(self.states, [])
+
+    def test_startup_attention_until_agent_reports(self):
+        self.start(startup=True, bell_confirm="on")
+        self.assertEqual((self.states, self.bells), ([("agent", "confirm")], ["agent"]))
+        self.call(action="state", state="idle")
+        self.assertEqual(self.states[-1], ("agent", ""))
+
+    def test_startup_attention_cleared_by_first_request(self):
+        self.start(startup=True)
+        self.call()
+        self.assertEqual(self.states[:2], [("agent", "confirm"), ("agent", "")])
+
+
 class BrokerReopenTest(BrokerCase):
     def reopens(self):
         return [r for r in self.rows() if "--reopen" in r["args"]]
 
     def check_reopened(self, completed):
-        self.start(env={"FAKE_RUN_COMPLETED": completed, "FAKE_RUN_DOC_STEP": "S/4"})
+        self.start(env={"FAKE_RUN_COMPLETED": completed, "FAKE_RUN_DOC_STEP": "S/4"},
+                   focus="auto")
         res = self.call()
         self.assertEqual((res["ok"], res["step"], res["output"]),
                          (True, "S/4", "result of S/4"))

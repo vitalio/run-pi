@@ -155,13 +155,27 @@ function register(pi, env, dir) {
       const b = getBridge();
       const text = lastAssistantText(event.messages);
       const done = text && parseDone(text, b.session);
-      if (!done) return;
-      const reply = await request(b.socket, { action: "done", token: b.token, note: done.note, report: done.report });
-      if (!reply || !reply.ok) throw new Error(reply && reply.error);
+      if (done) {
+        const reply = await request(b.socket, { action: "done", token: b.token, note: done.note, report: done.report });
+        if (!reply || !reply.ok) throw new Error(reply && reply.error);
+      }
     } catch (e) {
       if (ctx && ctx.hasUI && ctx.ui) ctx.ui.notify("run-pi: " + shortMessage(e && e.message), "error");
     }
+    await notifyState("reply");
   });
+
+  // Display-only state for the tab label; the model waits for the operator after its turn.
+  async function notifyState(state) {
+    try {
+      const b = getBridge();
+      await request(b.socket, { action: "state", token: b.token, state });
+    } catch (e) {
+      // best effort: a missing broker must never disturb the agent
+    }
+  }
+  pi.on("session_start", () => notifyState("idle"));
+  pi.on("turn_start", () => notifyState("idle"));
 }
 
 module.exports = (pi) => register(pi);

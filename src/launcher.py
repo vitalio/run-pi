@@ -305,18 +305,18 @@ def _launch_bound(settings, session, cmd, env, dry_run, run_bin, pi_bin, tmux_bi
     try:
         with session_lock(layout):
             return _run_locked(layout, settings, runcli, env, contract, commands,
-                               tmux, run_bin, tmux_bin, tty)
+                               tmux, run_bin, tmux_bin, tty, wrapped=bool(cmd))
     except OSError as exc:
         raise LauncherError("cannot prepare %s: %s" % (layout.base, exc.strerror or exc))
 
 
 def _run_locked(layout, settings, runcli, env, contract, commands, tmux, run_bin,
-                tmux_bin, tty):
+                tmux_bin, tty, wrapped=False):
     token = secrets.token_hex(32)
     prepare(layout, settings, runcli, token)
     _clear_marker(layout)
     handoff = {"settings": settings, "session": layout.session, "token": token,
-               "tmux": tmux_bin, "run": run_bin}
+               "tmux": tmux_bin, "run": run_bin, "wrapped": wrapped}
     if os.path.exists(layout.handoff):
         os.unlink(layout.handoff)
     _write_private(layout.handoff, json.dumps(handoff), 0o600)
@@ -349,7 +349,8 @@ def serve_pane(handoff_path, base_env):
     runcli = RunCli(settings, base_env, hold_file=hold_path(layout.hold),
                     run_bin=doc.get("run", "run"))
     broker = Broker(session, token, layout.socket, runcli, settings, layout.work,
-                    select_window=tmux.select)
+                    select_window=tmux.select, set_state=tmux.set_state, ring=tmux.ring,
+                    startup_attention=bool(doc.get("wrapped")))
     print(hint_line(settings), flush=True)
     try:
         broker.bind()

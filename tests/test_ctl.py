@@ -128,15 +128,19 @@ class TmuxUiTest(unittest.TestCase):
         self.assertEqual(menu[5:7], ["run-shell", "-b"])
         self.assertIn("ctl -s S1 menu ", menu[7])
         self.assertIn("--ctl-cmd", menu[7])
-        self.assertEqual(len(self.find(cmds, "bind-key")), 4)
+        (goto,) = self.find(cmds, "bind-key", "Tab")
+        self.assertIn("ctl -s S1 goto --tmux tmux", goto[7])
+        self.assertEqual(len(self.find(cmds, "bind-key")), 5)
         for key in ("F9", "F10"):
             self.assertEqual(self.find(cmds, "bind-key", key), [])
         (status,) = self.find(cmds, "set-option", "status-right")
         mark = "#[reverse]%s#[noreverse]"
         hint = " ".join(mark % k + "(%s)" % rest for k, rest in
-                        (("p", "ause"), ("h", "elp"), ("m", "enu"), ("q", "uit")))
+                        (("p", "ause"),))
+        hint += " #[reverse]Tab#[noreverse]:goto " + " ".join(
+            mark % k + "(%s)" % rest for k, rest in (("h", "elp"), ("m", "enu"), ("q", "uit")))
         self.assertEqual(status[-1].split(" #(")[0],
-                         "Ctrl+b, then %s | auto-start: off | auto-end: off | auto-reopen: off"
+                         tmuxctl.STATE_LINE + "Ctrl+b, then %s | auto-start: off | auto-end: off | auto-reopen: off"
                          % hint)
         self.assertIn("ctl -s S1 status", status[-1])
 
@@ -155,8 +159,8 @@ class TmuxUiTest(unittest.TestCase):
                 ["set-option", "-wg", "automatic-rename", "off"],
                 ["set-option", "-wg", "allow-rename", "off"],
                 ["set-option", "status-left", " #S | #{?client_prefix,PREFIX | ,}"],
-                ["set-option", "-wg", "window-status-format", " #I #W "],
-                ["set-option", "-wg", "window-status-current-format", " #I #W "]):
+                ["set-option", "-wg", "window-status-format", tmuxctl.TAB_FORMAT],
+                ["set-option", "-wg", "window-status-current-format", tmuxctl.TAB_FORMAT]):
             self.assertIn(expected, cmds)
         tabs = [c for c in cmds if c[1:] and c[-2].startswith("window-status-")
                 and c[1] != "-g"]
@@ -209,20 +213,20 @@ class TmuxUiTest(unittest.TestCase):
 
     def test_menu_entries_have_marks_and_explanations(self):
         entries = self.menu_entries({"hold_all": True, "auto_end": True})
-        self.assertEqual([e[1] for e in entries], ["p", "o", "s", "e", "r", "h", "q"])
+        self.assertEqual([e[1] for e in entries], ["p", "g", "o", "s", "e", "r", "h", "q"])
         for label, _, _ in entries:
             self.assertIn(" - ", label)
         marked = [e[0].startswith("\u2713 ") for e in entries]
-        self.assertEqual(marked, [False, True, False, True, False, False, False])
+        self.assertEqual(marked, [False, False, True, False, True, False, False, False])
         self.assertTrue(all(e[0].startswith("  ") for e, m in zip(entries, marked) if not m))
-        self.assertIn("up to 20000 bytes", entries[3][0])
+        self.assertIn("up to 20000 bytes", entries[4][0])
         entries = self.menu_entries(auto_end_bytes=500)
-        self.assertIn("up to 500 bytes", entries[3][0])
+        self.assertIn("up to 500 bytes", entries[4][0])
         self.assertNotIn("\u2713", "".join(e[0] for e in entries))
 
     def test_menu_commands_never_write_to_a_pane(self):
         entries = self.menu_entries()
-        for label, _, command in entries[:5]:
+        for label, _, command in entries[:6]:
             with self.subTest(entry=label):
                 words = shlex.split(command)
                 self.assertEqual(command.count("run-shell"), 1)
@@ -234,13 +238,14 @@ class TmuxUiTest(unittest.TestCase):
                 self.assertTrue(inner.endswith("exit 0"))
                 self.assertNotIn("send-keys", command)
         self.assertIn(" hold 2>&1", entries[0][2])
-        self.assertIn("sticky toggle", entries[1][2])
-        self.assertTrue(entries[5][2].startswith("display-popup -E "))
-        self.assertIn("ctl -s S1 help", entries[5][2])
-        self.assertTrue(entries[6][2].startswith("confirm-before"))
+        self.assertIn(" goto --tmux tmux 2>&1", entries[1][2])
+        self.assertIn("sticky toggle", entries[2][2])
+        self.assertTrue(entries[6][2].startswith("display-popup -E "))
+        self.assertIn("ctl -s S1 help", entries[6][2])
+        self.assertTrue(entries[7][2].startswith("confirm-before"))
 
     def test_switches_reopen_the_menu(self):
-        for label, _, command in self.menu_entries()[1:5]:
+        for label, _, command in self.menu_entries()[2:6]:
             with self.subTest(entry=label):
                 inner = shlex.split(command)[2]
                 first, second = inner.split(" && ")
@@ -252,7 +257,7 @@ class TmuxUiTest(unittest.TestCase):
         entries = self.menu_entries(menu_items=["auto_end", "quit"])
         self.assertEqual([e[1] for e in entries], ["e", "q"])
         cmds = self.cmds(menu_items=["quit"])
-        self.assertEqual(len(self.find(cmds, "bind-key")), 4)
+        self.assertEqual(len(self.find(cmds, "bind-key")), 5)
 
     def test_hold_binding_output_is_captured(self):
         for key in ("p", "M-p"):
@@ -272,26 +277,26 @@ class TmuxUiTest(unittest.TestCase):
     def test_help_popup_carries_effective_keys(self):
         cmds = self.cmds(hold_key="x", menu_key="y", prefix="C-a")
         (menu,) = self.find(cmds, "bind-key", "y")
-        self.assertIn("--prefix C-a --hold-key x --help-key h --menu-key y", menu[7])
+        self.assertIn("--prefix C-a --hold-key x --goto-key Tab --help-key h --menu-key y", menu[7])
         cmds = self.cmds(hold_key=None)
         (menu,) = self.find(cmds, "bind-key", "m")
         self.assertIn("--hold-key none", " ".join(menu))
         (popup,) = [e[2] for e in self.menu_entries(hold_key="x", menu_key="y", prefix="C-a")
                     if e[2].startswith("display-popup")]
-        self.assertIn("--prefix C-a --hold-key x --help-key h --menu-key y", popup)
+        self.assertIn("--prefix C-a --hold-key x --goto-key Tab --help-key h --menu-key y", popup)
 
     def test_disabled_keys(self):
-        cmds = self.cmds(hold_key=None, help_key=None, menu_key=None,
+        cmds = self.cmds(hold_key=None, goto_key=None, help_key=None, menu_key=None,
                          quit_key=None, auto_start="clean", auto_end_bytes=500, auto_reopen="on")
         self.assertEqual(self.find(cmds, "bind-key"), [])
         (status,) = self.find(cmds, "set-option", "status-right")
         self.assertTrue(status[-1].startswith(
-            "auto-start: clean | auto-end: up to 500 bytes | auto-reopen: on "))
+            tmuxctl.STATE_LINE + "auto-start: clean | auto-end: up to 500 bytes | auto-reopen: on "))
 
     def test_custom_keys(self):
         cmds = self.cmds(hold_key="C-h", menu_key=None, help_key=None)
         self.assertEqual(len(self.find(cmds, "bind-key", "C-h")), 1)
-        self.assertEqual(len(self.find(cmds, "bind-key")), 2)
+        self.assertEqual(len(self.find(cmds, "bind-key")), 3)
 
     def test_quit_binding_confirms_before_killing_session(self):
         (quit_,) = self.find(self.cmds(), "bind-key", "q")
@@ -346,15 +351,15 @@ class SessionMenuTest(CtlCase):
         self.assertEqual(self.ctl("-s", "S1", "menu", *self.flags)[0], 0)
         self.assertEqual(self.opened()[:3], ["-L", "run-pi-S1", "display-menu"])
         marks = [label.startswith("\u2713") for label in self.labels()]
-        self.assertEqual(marks, [False, False, False, True, False, False, False])
+        self.assertEqual(marks, [False, False, False, False, True, False, False, False])
         self.ctl("-s", "S1", "hold")
         self.ctl("-s", "S1", "sticky", "on")
         self.ctl("-s", "S1", "set", "auto_end", "on")
         self.ctl("-s", "S1", "set", "auto_reopen", "on")
         self.ctl("-s", "S1", "menu", *self.flags)
         marks = [label.startswith("\u2713") for label in self.labels()]
-        self.assertEqual(marks, [True, True, False, True, True, False, False])
-        self.assertIn("up to 700 bytes", self.labels()[3])
+        self.assertEqual(marks, [True, False, True, False, True, True, False, False])
+        self.assertIn("up to 700 bytes", self.labels()[4])
 
     def test_set_is_per_session_and_never_touches_the_config(self):
         before = self.read(self.cfg)
@@ -398,7 +403,8 @@ class SessionMenuTest(CtlCase):
 
 class NoSettingsActionTest(unittest.TestCase):
     def test_socket_protocol_has_no_settings_action(self):
-        self.assertEqual(set(protocol.ALLOWED_KEYS), {"run", "done"})
+        self.assertEqual(set(protocol.ALLOWED_KEYS), {"run", "done", "state"})
+        self.assertEqual(protocol.STATES, ("reply", "idle"))
         for action in ("hold", "sticky", "settings", "config", "set"):
             with self.subTest(action=action):
                 with self.assertRaises(protocol.ProtocolError):

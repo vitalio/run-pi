@@ -9,6 +9,14 @@ WINDOW_PI = "agent"
 WINDOW_RUN = "run"
 CSI_U_VERSION = (3, 5)
 HISTORY_LIMIT = "50000"
+STATE_OPTION = "@runpi_state"
+# Attention order for the goto key; `running` never asks for the operator.
+ATTENTION_ORDER = ("confirm", "reply")
+# Tab label: window index and name, then the state in brackets when one is set.
+TAB_FORMAT = " #I #W#{?#{%s}, [#{%s}],} " % (STATE_OPTION, STATE_OPTION)
+# Status line prefix listing every window that has a state.
+_STATE_ITEM = "#{?#{%s},#W: #{%s} | ,}" % (STATE_OPTION, STATE_OPTION)
+STATE_LINE = "#{W:%s,%s}" % (_STATE_ITEM, _STATE_ITEM)
 COPY_TABLES = ("copy-mode", "copy-mode-vi")
 CLIPBOARD_COPY = "xclip -selection clipboard -in"
 
@@ -51,6 +59,7 @@ NO_MARK = "  "
 # Menu entry -> (label, one-line explanation); the menu shows both in one row.
 MENU_TEXT = {
     "hold": ("Hold next step", "pause before the next step runs"),
+    "goto": ("Go to waiting window", "select the window that needs attention"),
     "hold_all": ("Hold every step", "pause before each step until turned off"),
     "auto_start": ("Auto-start", "skip Enter on a START STEP without findings"),
     "auto_end": ("Auto-end", "confirm END STEP when the output is up to %d bytes"),
@@ -76,7 +85,7 @@ class TmuxError(Exception):
     """A tmux call failed; the message is short and safe to print."""
 
 
-ACTION_LABELS = {"hold": "pause", "help": "help", "menu": "menu", "quit": "quit"}
+ACTION_LABELS = {"hold": "pause", "goto": "goto", "help": "help", "menu": "menu", "quit": "quit"}
 TMUX_KEY_MARK = "#[reverse]%s#[noreverse]"
 
 
@@ -148,6 +157,16 @@ def key_flags(settings):
 def auto_flags(settings):
     """Launch values of the approval settings the menu can switch for the session."""
     return [x for flag, key in AUTO_FLAGS for x in (flag, str(settings[key]))]
+
+
+def pick_attention(rows):
+    """Window name for the goto key from (name, state) rows: confirm, then reply."""
+    states = list(rows)
+    for want in ATTENTION_ORDER:
+        for name, state in states:
+            if state == want:
+                return name
+    return None
 
 
 def quit_command(tmux):
@@ -225,8 +244,8 @@ class Tmux:
             self.argv("set-option", "status-left",
                       " #S | #{?client_prefix,%s | ,}" % PREFIX_LABEL),
             self.argv("set-option", "-g", "window-status-separator", ""),
-            self.argv("set-option", "-wg", "window-status-format", " #I #W "),
-            self.argv("set-option", "-wg", "window-status-current-format", " #I #W "),
+            self.argv("set-option", "-wg", "window-status-format", TAB_FORMAT),
+            self.argv("set-option", "-wg", "window-status-current-format", TAB_FORMAT),
             self.argv("set-option", "-g", "status-style",
                       prefix_conditional(STATUS_STYLE, PREFIX_STATUS_STYLE)),
             self.argv("set-option", "-wg", "window-status-style",
@@ -277,8 +296,10 @@ class Tmux:
         hold = [("run-shell", "-b", self._quiet([sh("hold")])),
                 ("select-window", "-t", run_win), ("display-message", "HOLD")]
         popup = sh("help", *key_flags(settings)) + "; printf 'Press Enter to close'; read -r _"
+        goto = sh("goto", "--tmux", self.binary)
         commands = {
             "hold": _chain(hold, quoted=True),
+            "goto": shlex.join(["run-shell", "-b", self._quiet([goto])]),
             "hold_all": switch("sticky", "toggle"),
             "auto_start": switch("set", "auto_start", "toggle", *auto),
             "auto_end": switch("set", "auto_end", "toggle", *auto),
@@ -287,7 +308,8 @@ class Tmux:
             "quit": shlex.join(quit_command(self)),
         }
         shortcuts = dict(MENU_SHORTCUTS, hold=_shortcut(settings["hold_key"], "p"),
-                         help=_shortcut(settings["help_key"], "?"))
+                         help=_shortcut(settings["help_key"], "?"),
+                         goto=_shortcut(settings["goto_key"], "g"))
         menu = ["display-menu", "-T", "run-pi"]
         for name in settings["menu_items"]:
             label, why = MENU_TEXT[name]
@@ -308,12 +330,13 @@ class Tmux:
             self.argv("set-option", "status-interval", "1"),
             self.argv("set-option", "status-right-length", "200"),
             self.argv("set-option", "status-right",
-                      status_format(settings, sh("status"))),
+                      STATE_LINE + status_format(settings, sh("status"))),
         ]
         if settings["prefix"]:
             cmds.append(self.argv("set-option", "prefix", settings["prefix"]))
         popup = sh("help", *key_flags(settings)) + "; printf 'Press Enter to close'; read -r _"
         actions = {"hold": _chain(hold, bound=True),
+                   "goto": ["run-shell", "-b", self._quiet([sh("goto", "--tmux", self.binary)])],
                    "help": ["display-popup", "-E", popup],
                    "menu": ["run-shell", "-b", self._quiet([sh("menu", *self.menu_flags(settings, ctl))])],
                    "quit": quit_command(self)}
@@ -336,6 +359,48 @@ class Tmux:
         if proc.returncode != 0:
             line = (proc.stderr.strip().splitlines() or ["failed"])[0][:200]
             raise TmuxError("tmux: %s" % line)
+
+    def _window(self, window):
+        return "%s:%s" % (self.name, window)
+
+    def set_state(self, window, state):
+        """Write the window state option the tab formats read; empty clears it."""
+        target = self._window(window)
+        args = ["-w", "-t", target, STATE_OPTION, state] if state else \
+            ["-w", "-u", "-t", target, STATE_OPTION]
+        try:
+            subprocess.run(self.argv("set-option", *args), capture_output=True)
+        except OSError:
+            pass
+
+    def ring(self, window):
+        """Ring the tmux bell on a window by writing BEL to its pane tty."""
+        try:
+            proc = subprocess.run(
+                self.argv("display-message", "-p", "-t", self._window(window), "#{pane_tty}"),
+                capture_output=True, text=True)
+            tty = proc.stdout.strip()
+            if proc.returncode == 0 and tty.startswith("/dev/"):
+                with open(tty, "wb", buffering=0) as handle:
+                    handle.write(b"\a")
+        except OSError:
+            pass
+
+    def goto(self):
+        """Select the window that needs attention; return its name or None."""
+        try:
+            proc = subprocess.run(
+                self.argv("list-windows", "-t", self.name, "-F",
+                          "#{window_name}\t#{%s}" % STATE_OPTION),
+                capture_output=True, text=True)
+        except OSError:
+            raise TmuxError("cannot execute %s" % self.binary)
+        if proc.returncode != 0:
+            raise TmuxError("tmux: %s" % ((proc.stderr.strip().splitlines() or ["failed"])[0][:200]))
+        window = pick_attention(l.partition("\t")[::2] for l in proc.stdout.splitlines())
+        if window:
+            self.execute(self.argv("select-window", "-t", self._window(window)), None)
+        return window
 
     def select(self, window):
         """Select a window by name; failures are ignored (display only)."""

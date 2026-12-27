@@ -47,8 +47,7 @@ class ExtensionTest(unittest.TestCase):
              "outcome": "ok"},
             {"ok": True, "output": "plain", "prompt": None, "step": "S1/2", "outcome": "ok"},
             {"ok": False, "error": "unauthorized"},
-            {"ok": True},
-        ]
+        ] + [{"ok": True}] * 7
         server = socket.socket(socket.AF_UNIX)
         server.bind(sock_path)
         server.listen(4)
@@ -81,6 +80,8 @@ class ExtensionTest(unittest.TestCase):
             {"kind": "run", "id": "c2", "params": {"script": "echo 2", "fix_target": "S1/1"},
              "branch": branch},
             {"kind": "run", "id": "c9", "params": {"script": "echo 3"}, "branch": []},
+            {"kind": "event", "name": "session_start"},
+            {"kind": "event", "name": "turn_start"},
             {"kind": "end", "messages": [assistant(text("working"), call("x"))["message"]]},
             {"kind": "end", "messages": [assistant(text("[S2] DONE"))["message"]]},
             {"kind": "end", "messages": [assistant(text("All good.\n[S1] DONE: shipped"))["message"]]},
@@ -126,7 +127,16 @@ class ExtensionTest(unittest.TestCase):
         self.assertEqual(len(done), 1)
         self.assertEqual(done[0]["note"], "shipped")
         self.assertEqual(done[0]["report"], "All good.\n[S1] DONE: shipped")
-        self.assertEqual(len(self.requests), 4)
+        self.assertEqual(len(self.requests), 9)
+
+    def test_state_notifications(self):
+        states = [r for r in self.requests if r["action"] == "state"]
+        self.assertEqual([r["state"] for r in states],
+                         ["idle", "idle", "reply", "reply", "reply"])
+        for req in states:
+            self.assertEqual(sorted(req), ["action", "state", "token"])
+            self.assertEqual(req["token"], self.TOKEN)
+        self.assertEqual(self.requests[-1]["action"], "state")
 
     def test_socket_has_no_timeout(self):
         with open(SOURCE, encoding="utf-8") as handle:

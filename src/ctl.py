@@ -11,11 +11,11 @@ from runcli import hold_path, limit_path, sticky_path  # build: local
 from runcli import read_auto, touch, write_auto  # build: local
 from runcli import effective_settings, write_option  # build: local
 
-COMMANDS = ("hold", "sticky", "set", "menu", "help", "status")
+COMMANDS = ("hold", "goto", "sticky", "set", "menu", "help", "status")
 SWITCHES = ("auto_start", "auto_end", "auto_reopen")
 AUTO_KEYS = ("auto_start", "auto_end_bytes", "auto_reopen")
 MENU_KEYS = KEY_NAMES + ("menu_items",) + AUTO_KEYS
-USAGE = ("usage: run-pi ctl -s SESSION hold | sticky [on|off|toggle] | "
+USAGE = ("usage: run-pi ctl -s SESSION hold | goto | sticky [on|off|toggle] | "
          "set NAME [on|off|toggle] | menu | help [--prefix K ...] | status\n")
 
 
@@ -104,6 +104,7 @@ def ctl_help_text(settings):
     lines = ["run-pi key bindings (tmux, host only)",
              "Press the prefix (%s), release, then the key:" % prefix]
     descr = {"hold": "pause: hold the next step and switch to the run window",
+             "goto": "goto: select the window that needs attention (confirm, then reply)",
              "help": "help: this screen",
              "quit": "quit: ask to confirm, then stop the agent and close the session",
              "menu": "menu: settings with check marks (this session only), help, quit"}
@@ -127,6 +128,10 @@ def ctl_help_text(settings):
               "  auto-reopen: off | on   on reopens a completed session without asking.",
               "  auto-max: N steps   after N auto-confirmed steps in a row every step "
               "is held.",
+              "Tab labels and the status line show [running], [confirm] (the run window "
+              "waits for you) or [reply] (the model waits for you in the chat); "
+              "config keys bell_confirm and bell_reply ring the tab, and focus = auto "
+              "switches windows by itself.",
               "While the prefix is held the status bar turns orange and shows PREFIX."]
     return "\n".join(lines) + "\n"
 
@@ -180,6 +185,9 @@ def ctl_main(argv, env, out=None):
             return 0
         if cmd == "menu":
             _menu_command(session, rest, env)
+            return 0
+        if cmd == "goto":
+            Tmux(session, _flags(rest, (), ("tmux",)).get("tmux", "tmux")).goto()
             return 0
         if cmd == "sticky" and len(rest) > 1 or cmd != "sticky" and rest:
             raise CtlError("unexpected argument: %s" % (rest[-1] if rest else ""))

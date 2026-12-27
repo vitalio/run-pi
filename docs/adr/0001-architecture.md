@@ -204,6 +204,15 @@ Starting a session with a card and a machine-readable result needs
 - The container can never change approval settings: the socket protocol has
   no settings action (neither loosening nor tightening).
 
+- Attention without focus switching: the broker writes a display state
+  (`running`, `confirm`, `reply`) to the window option `@runpi_state`; tab and
+  status formats read it, `goto` selects the waiting window (confirm first),
+  and `focus = auto` keeps the old automatic switching. The extension reports
+  only the fixed display states `reply` and `idle` through the `state` socket
+  action (token-authenticated, strict key list); it carries no settings. The
+  broker cannot tell an interactive card from an auto-confirmed one, so
+  `confirm` may flash briefly with auto-confirm settings.
+
 ### Security invariants
 
 Socket `0600` in a `0700` dir; `SO_PEERCRED` UID check plus per-launch token

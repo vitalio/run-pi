@@ -8,9 +8,13 @@ MAX_REASONING_BYTES = 8192
 MAX_NOTE_BYTES = 4096
 MAX_REPORT_BYTES = 256 * 1024
 
+# Display states the agent side may report (never settings).
+STATES = ("reply", "idle")
+
 ALLOWED_KEYS = {
     "run": frozenset({"action", "token", "script", "fix_target", "reasoning"}),
     "done": frozenset({"action", "token", "note", "report"}),
+    "state": frozenset({"action", "token", "state"}),
 }
 
 _ANSI_RE = re.compile(
@@ -97,6 +101,11 @@ def parse_request(raw, session):
         out["fix_target"] = normalize_fix_target(fix, session) if fix else None
         reasoning = _string(request, "reasoning", MAX_REQUEST_BYTES, nul_ok=True)
         out["reasoning"] = sanitize_text(reasoning, MAX_REASONING_BYTES) if reasoning else ""
+    elif action == "state":
+        value = request.get("state")
+        if not isinstance(value, str) or value not in STATES:
+            raise ProtocolError("invalid state")
+        out["state"] = value
     else:
         note = _string(request, "note", MAX_NOTE_BYTES) or ""
         report = _string(request, "report", MAX_REPORT_BYTES) or ""

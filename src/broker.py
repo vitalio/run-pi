@@ -16,6 +16,7 @@ from runcli import clear_auto, limit_path, read_auto, touch, write_auto  # build
 from tmuxctl import WINDOW_PI, WINDOW_RUN  # build: local
 
 READ_TIMEOUT = 10.0
+BELL_KEYS = {"confirm": "bell_confirm", "reply": "bell_reply"}
 NOT_RUN_NOTE = "run exited without a result"
 
 
@@ -52,7 +53,8 @@ def _read_line(conn):
 
 class Broker:
     def __init__(self, session, token, sock_path, runcli, settings, work_dir,
-                 select_window=None, allowed_uid=None):
+                 select_window=None, allowed_uid=None, set_state=None, ring=None,
+                 startup_attention=False):
         self.session = session
         self.token = token
         self.sock_path = sock_path
@@ -60,6 +62,10 @@ class Broker:
         self.settings = settings
         self.work_dir = work_dir
         self.select_window = select_window or (lambda name: None)
+        self.set_state = set_state or (lambda window, state: None)
+        self.ring = ring or (lambda window: None)
+        self.startup_attention = startup_attention
+        self._states = {}
         self.allowed_uid = os.getuid() if allowed_uid is None else allowed_uid
         self._sock = None
         self._stop = threading.Event()
@@ -82,6 +88,8 @@ class Broker:
         self._sock.listen(4)
         self._reset_auto()
         self._sock.settimeout(0.2)
+        if self.startup_attention:
+            self._mark(WINDOW_PI, "confirm")
 
     def serve_forever(self):
         while not self._stop.is_set():
@@ -135,8 +143,17 @@ class Broker:
             return self._fail(conn, "unauthorized")
         try:
             request = parse_request(raw, self.session)
-            if request["action"] == "run":
-                result = self.run_step(request)
+            action = request["action"]
+            if action != "state":
+                self._mark(WINDOW_PI, "")
+            if action == "run":
+                self._mark(WINDOW_RUN, "running")
+                try:
+                    result = self.run_step(request)
+                finally:
+                    self._mark(WINDOW_RUN, "")
+            elif action == "state":
+                result = self.notify_state(request)
             else:
                 result = self.finish(request)
         except (ProtocolError, RunError) as exc:
@@ -144,6 +161,26 @@ class Broker:
         except Exception:
             return self._fail(conn, "internal error")
         self._reply(conn, result)
+
+    # -- display state ----------------------------------------------------
+    def _mark(self, window, state):
+        """Show `state` on a window tab (empty clears) and ring its bell once."""
+        if self._states.get(window, "") == state:
+            return
+        self._states[window] = state
+        self.set_state(window, state)
+        key = BELL_KEYS.get(state)
+        if key and self.settings[key] == "on":
+            self.ring(window)
+
+    def _focus(self, window):
+        """Switch the visible window only in focus=auto."""
+        if self.settings["focus"] == "auto":
+            self.select_window(window)
+
+    def notify_state(self, request):
+        self._mark(WINDOW_PI, "reply" if request["state"] == "reply" else "")
+        return {"ok": True}
 
     # -- actions ----------------------------------------------------------
     def _cap(self, text):
@@ -252,22 +289,26 @@ class Broker:
 
     def _reopen(self):
         self._hold_prepare()
-        self.select_window(WINDOW_RUN)
+        self._focus(WINDOW_RUN)
+        self._mark(WINDOW_RUN, "confirm")
         try:
             self.cli.reopen(self.session)
         finally:
-            self.select_window(WINDOW_PI)
+            self._focus(WINDOW_PI)
+            self._mark(WINDOW_RUN, "running")
             self._hold_release()
         self._reopened = True
 
     def _interactive(self, ref, sha, path, fix):
         limit = self._count_step()
         self._hold_prepare()
-        self.select_window(WINDOW_RUN)
+        self._focus(WINDOW_RUN)
+        self._mark(WINDOW_RUN, "confirm")
         try:
             self.cli.execute(ref, sha, path, fix)
         finally:
-            self.select_window(WINDOW_PI)
+            self._focus(WINDOW_PI)
+            self._mark(WINDOW_RUN, "running")
             self._hold_release()
             self._limit_check(limit)
         try:

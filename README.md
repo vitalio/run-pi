@@ -64,6 +64,7 @@ run-pi --update --check
 | Command | Description |
 | --- | --- |
 | `ctl -s S hold` | Hold the next step (host only; also the hold key). |
+| `ctl -s S goto` | Select the window that needs attention: confirm first, then reply; nothing happens when none waits (goto key). |
 | `ctl -s S sticky [on\|off]` | Hold every step on/off; no argument toggles. |
 | `ctl -s S set NAME [on\|off]` | Switch auto_start, auto_end or auto_reopen for this session only; no argument toggles (auto_end uses auto_end_bytes, or 20000 when it is 0). |
 | `ctl -s S menu` | Open the session menu with live state (menu key); takes the key flags, --menu-items and the --auto-* flags. |
@@ -84,7 +85,8 @@ run-pi --update --check
 | `--auto-end-bytes N` | Auto-confirm END STEP up to N bytes (config: auto_end_bytes; default 0). |
 | `--auto-reopen on\|off` | Reopen a completed or archived bound session without asking (config: auto_reopen; default off). |
 | `--auto-max-steps N` | After N auto-confirmed steps in a row, hold every step until 'ctl sticky off' (config: auto_max_steps; default 0 = no limit). |
-| `--menu-items LIST` | Comma list of menu entries to show: hold, hold_all, auto_start, auto_end, auto_reopen, help, quit (config: menu_items; default all). |
+| `--focus manual\|auto` | manual never switches the visible window; auto shows the run window while a card needs input and the agent window afterwards (config: focus; default manual). |
+| `--menu-items LIST` | Comma list of menu entries to show: hold, goto, hold_all, auto_start, auto_end, auto_reopen, help, quit (config: menu_items; default all). |
 | `-n, --dry-run` | Print the env contract, runner, and tmux commands; change nothing. |
 | `--check` | With --update: report only; exit 10 when a newer version exists. |
 | `--force` | With --update: reinstall even when the version is current. |
@@ -131,21 +133,26 @@ auto_allow = docs, tests
 | `auto_max_steps` | `0` | After N auto-confirmed steps in a row, hold every step until `ctl sticky off` (0 = no limit). |
 | `large_output_bytes` | `100000` | Output size treated as large by the step runner. |
 | `tool_result_max_bytes` | `524288` | Cap on a tool result returned to pi. |
-| `menu_items` | all | Menu entries to show (comma list of hold, hold_all, auto_start, auto_end, auto_reopen, help, quit). |
+| `menu_items` | all | Menu entries to show (comma list of hold, goto, hold_all, auto_start, auto_end, auto_reopen, help, quit). |
 | `mouse` | `on` | tmux mouse support (`on`/`off`). |
+| `focus` | `manual` | `manual` never switches the visible window; `auto` shows the run window while a card needs input and the agent window afterwards. |
+| `bell_confirm` | `off` | `on` rings the tmux bell on the run window when it waits for you (`[confirm]`). |
+| `bell_reply` | `off` | `on` rings the tmux bell on the agent window when the model waits for you (`[reply]`). |
 | `prefix` | `C-b` | tmux prefix key. |
 | `hold_key` | `p` | Key after the prefix: hold the next step. |
+| `goto_key` | `Tab` | Key after the prefix: select the window that needs attention (confirm first, then reply). |
 | `help_key` | `h` | Key after the prefix: help popup. |
 | `menu_key` | `m` | Key after the prefix: menu. |
 | `quit_key` | `q` | Key after the prefix: confirm, then stop the agent and close the session. |
 | `hold_chord` | `none` | Prefix-less binding for hold. |
+| `goto_chord` | `none` | Prefix-less binding for goto. |
 | `help_chord` | `none` | Prefix-less binding for help. |
 | `menu_chord` | `none` | Prefix-less binding for the menu. |
 | `quit_chord` | `none` | Prefix-less binding for quit. |
 
 Keys inside the tmux session are pressed after the prefix. `none` disables a
 key. The status line shows the prefix as `Ctrl+b`, the keys as p(ause),
-h(elp), m(enu), q(uit), and the effective approval settings in words:
+Tab:goto, h(elp), m(enu), q(uit), and the effective approval settings in words:
 `auto-start: off|clean` (`auto_start` modes: `off` asks at every START STEP,
 `clean` skips Enter when there are no findings), `auto-end: off` or
 `auto-end: up to N bytes` (`auto_end_bytes`), `auto-reopen: off|on`, and
@@ -169,6 +176,33 @@ and shows a `PREFIX` label, like a mode indicator; it returns to the normal
 dark bar after the key. Each key letter in the hint is highlighted on its own. With
 the mouse on, terminal text selection needs Shift+drag. Shift+Enter inserts a
 new line; use Ctrl+J if the terminal cannot report modifiers.
+
+## Window states
+
+By default (`focus = manual`) the broker never switches the visible window.
+Instead tmux shows where attention is needed: the tab label and the status
+line carry the state of a window, kept in the window option `@runpi_state`.
+
+- `[running]` - a step request is being handled.
+- `[confirm]` - the run window waits for you (START STEP, END STEP, reopen).
+- `[reply]` - the model finished its turn and waits for you in the chat. The
+  pi extension reports it at the end of a turn and clears it at the next turn
+  start or tool call. The socket action carries only this fixed display state
+  and is token-authenticated like the others.
+
+`bell_confirm` and `bell_reply` ring the tmux bell on the matching window so
+its tab flashes; `[running]` never rings. The goto key (`goto_key`, default
+`Tab` after the prefix; `goto_chord` for a prefix-less binding; also the menu
+entry `goto` and `run-pi ctl -s SESSION goto`) selects the window that needs
+attention, confirm first, then reply, and does nothing when none waits. With
+`-- CMD...` the agent tab shows `[confirm]` from the start until the agent
+reports in, so a launcher waiting for Enter is not mistaken for a hang.
+`focus = auto` restores automatic switching (run window while a card needs
+input, agent window afterwards).
+
+Known limit: the broker cannot tell an interactive card from an
+auto-confirmed one, so with auto-confirm settings `[confirm]` may flash
+briefly while a step runs.
 
 A controlling terminal is required, even when the bundle is piped on stdin:
 the tmux attach reads the real device path of that terminal (never the

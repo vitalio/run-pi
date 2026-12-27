@@ -5,7 +5,7 @@ import re
 
 SECTION = "default"
 # Entries of the interactive tmux menu, in menu order.
-MENU_ITEMS = ("hold", "hold_all", "auto_start", "auto_end", "auto_reopen", "help", "quit")
+MENU_ITEMS = ("hold", "goto", "hold_all", "auto_start", "auto_end", "auto_reopen", "help", "quit")
 # Byte limit used when the menu switches auto-end on and auto_end_bytes is 0.
 DEFAULT_AUTO_END_BYTES = 20000
 THINKING_LEVELS = ("off", "minimal", "low", "medium", "high", "xhigh")
@@ -101,20 +101,26 @@ SCHEMA = {
     "tool_result_max_bytes": (524288, _int(1)),
     "menu_items": (list(MENU_ITEMS), _menu_items),
     "mouse": ("on", _choice(("on", "off"))),
+    "focus": ("manual", _choice(("manual", "auto"))),
+    "bell_confirm": ("off", _choice(("on", "off"))),
+    "bell_reply": ("off", _choice(("on", "off"))),
     "prefix": ("C-b", _tmux_key),
     "hold_key": ("p", _tmux_key),
+    "goto_key": ("Tab", _tmux_key),
     "help_key": ("h", _tmux_key),
     "menu_key": ("m", _tmux_key),
     "quit_key": ("q", _tmux_key),
     "hold_chord": (None, _tmux_key),
+    "goto_chord": (None, _tmux_key),
     "help_chord": (None, _tmux_key),
     "menu_chord": (None, _tmux_key),
     "quit_chord": (None, _tmux_key),
 }
-KEY_NAMES = ("prefix", "hold_key", "help_key", "menu_key", "quit_key", "hold_chord",
-             "help_chord", "menu_chord", "quit_chord")
+KEY_NAMES = ("prefix", "hold_key", "goto_key", "help_key", "menu_key", "quit_key",
+             "hold_chord", "goto_chord", "help_chord", "menu_chord", "quit_chord")
 # Keys bound in the prefix table and root-table chords, as (action, key, chord).
-BINDINGS = (("hold", "hold_key", "hold_chord"), ("help", "help_key", "help_chord"),
+BINDINGS = (("hold", "hold_key", "hold_chord"), ("goto", "goto_key", "goto_chord"),
+            ("help", "help_key", "help_chord"),
             ("menu", "menu_key", "menu_chord"),
             ("quit", "quit_key", "quit_chord"))
 

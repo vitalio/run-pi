@@ -22,6 +22,8 @@ ext.register(pi, process.env, __dirname);
     const rec = {};
     if (step.kind === "run") {
       rec.result = await tools.run.execute(step.id, step.params, undefined, undefined, ctx);
+    } else if (step.kind === "event") {
+      await handlers[step.name]({}, ctx);
     } else {
       await handlers.agent_end({ messages: step.messages }, ctx);
     }

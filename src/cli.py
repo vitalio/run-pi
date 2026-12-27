@@ -19,12 +19,14 @@ WIDTH = 100
 _USAGE = [
     "{prog} [-s SESSION] [options] [-- CMD...]",
     "<bundle> | {prog} [options] [-- CMD...]",
-    "{prog} ctl -s SESSION <hold|sticky|set|menu|help>",
+    "{prog} ctl -s SESSION <hold|goto|sticky|set|menu|help>",
     "{prog} --update [--check|--force] | --uninstall [--purge]",
 ]
 
 _COMMANDS = [
     ("ctl -s S hold", "Hold the next step (host only; also the hold key)."),
+    ("ctl -s S goto", "Select the window that needs attention: confirm first, then reply; "
+     "nothing happens when none waits (goto key)."),
     ("ctl -s S sticky [on|off]", "Hold every step on/off; no argument toggles."),
     ("ctl -s S set NAME [on|off]", "Switch auto_start, auto_end or auto_reopen for this session only; "
      "no argument toggles (auto_end uses auto_end_bytes, or 20000 when it is 0)."),
@@ -55,7 +57,9 @@ _OPTIONS = [
      "(config: auto_reopen; default off)."),
     ("--auto-max-steps N", "After N auto-confirmed steps in a row, hold every step until "
      "'ctl sticky off' (config: auto_max_steps; default 0 = no limit)."),
-    ("--menu-items LIST", "Comma list of menu entries to show: hold, hold_all, auto_start, "
+    ("--focus manual|auto", "manual never switches the visible window; auto shows the run window "
+     "while a card needs input and the agent window afterwards (config: focus; default manual)."),
+    ("--menu-items LIST", "Comma list of menu entries to show: hold, goto, hold_all, auto_start, "
      "auto_end, auto_reopen, help, quit (config: menu_items; default all)."),
     ("-n, --dry-run", "Print the env contract, runner, and tmux commands; change nothing."),
     ("--check", "With --update: report only; exit 10 when a newer version exists."),
@@ -76,11 +80,14 @@ _NOTES = [
     "Precedence: flag > [default] section of the config file > built-in default.",
     "Config keys: model, thinking, extensions, auto_start, auto_allow, "
     "auto_end_bytes, auto_reopen, auto_max_steps, large_output_bytes, "
-    "tool_result_max_bytes, menu_items, mouse, prefix, hold_key, help_key, menu_key, quit_key, hold_chord, help_chord, menu_chord, quit_chord.",
+    "tool_result_max_bytes, menu_items, mouse, focus, bell_confirm, bell_reply, prefix, "
+    "hold_key, goto_key, help_key, menu_key, quit_key, hold_chord, goto_chord, help_chord, "
+    "menu_chord, quit_chord.",
     "Keys inside the tmux session are pressed after the prefix (default C-b): "
-    "hold_key (default p) holds the next step and shows the run window; help_key "
+    "hold_key (default p) holds the next step and shows the run window; goto_key (default "
+    "Tab) selects the window that needs attention (confirm first, then reply); help_key "
     "(default h) opens the help popup; menu_key (default m) opens a menu that shows "
-    "each setting with a check mark while it is on and changes it for this session only (hold, "
+    "each setting with a check mark while it is on and changes it for this session only (hold, goto, "
     "hold_all, auto_start, auto_end, auto_reopen, help, quit; menu_items hides entries); quit_key (default q) asks to confirm, "
     "then stops the agent and closes the session. 'none' disables a key. The optional "
     "hold_chord, help_chord, menu_chord and quit_chord bind the same actions without the prefix "
@@ -89,6 +96,13 @@ _NOTES = [
     "(off or up to N bytes) settings; while the prefix is held the bar turns orange "
     "with a PREFIX label; HOLD appears while a hold is set, and with auto_max_steps "
     "the remaining auto-confirmed steps (or HOLD all when the limit caused it).",
+    "Tabs and the status line mark a window [running] (a step executes), [confirm] "
+    "(the run window waits for you: START STEP, END STEP, reopen) or [reply] (the model "
+    "finished its turn). bell_confirm and bell_reply (on|off, default off) ring the "
+    "tmux bell on the matching window. The broker cannot tell an interactive card from "
+    "an auto-confirmed one, so confirm may flash briefly with auto-confirm settings. "
+    "With focus = auto the broker also switches windows itself (run window while a "
+    "card needs input, agent window afterwards).",
     "mouse (on|off, default on) sets the tmux mouse option: tabs are clickable and the "
     "wheel scrolls tmux history. With the mouse on, terminal text selection needs "
     "Shift+drag; when xclip is installed, a drag in copy mode copies to the clipboard.",
@@ -145,6 +159,7 @@ def _build_parser():
     p.add_argument("--auto-reopen")
     p.add_argument("--auto-max-steps")
     p.add_argument("--menu-items")
+    p.add_argument("--focus")
     p.add_argument("-n", "--dry-run", action="store_true")
     p.add_argument("--update", action="store_true")
     p.add_argument("--uninstall", action="store_true")
@@ -201,6 +216,7 @@ def flag_values(ns):
         "auto_reopen": ns.auto_reopen,
         "auto_max_steps": ns.auto_max_steps,
         "menu_items": ns.menu_items,
+        "focus": ns.focus,
     }
 
 
