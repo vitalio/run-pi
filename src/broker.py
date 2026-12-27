@@ -13,6 +13,7 @@ from protocol import cap_text, parse_request  # build: local
 from runcli import ReopenDeclined, RunError, done_path, sticky_path  # build: local
 from runcli import effective_settings  # build: local
 from runcli import clear_auto, limit_path, read_auto, touch, write_auto  # build: local
+from scriptview import print_script  # build: local
 from tmuxctl import WINDOW_PI, WINDOW_RUN  # build: local
 
 READ_TIMEOUT = 10.0
@@ -259,7 +260,8 @@ class Broker:
                 raise RunError("run returned an incomplete proposal")
             ref = step if "/" in step else "%s/%s" % (self.session, step)
             result_path = os.path.join(tmp, "result.json")
-            doc = self._interactive(ref, sha, result_path, bool(request["fix_target"]))
+            doc = self._interactive(ref, sha, result_path, request["fix_target"],
+                                    request["script"])
             if doc is None:
                 rejected = self._reject(ref)
                 return {"ok": True, "outcome": "not-run", "step": ref,
@@ -299,13 +301,15 @@ class Broker:
             self._hold_release()
         self._reopened = True
 
-    def _interactive(self, ref, sha, path, fix):
+    def _interactive(self, ref, sha, path, fix_target, script):
         limit = self._count_step()
         self._hold_prepare()
         self._focus(WINDOW_RUN)
         self._mark(WINDOW_RUN, "confirm")
         try:
-            self.cli.execute(ref, sha, path, fix)
+            label = "--fix %s" % fix_target if fix_target else ref
+            print_script(script, label, python=bool(fix_target))
+            self.cli.execute(ref, sha, path, bool(fix_target))
         finally:
             self._focus(WINDOW_PI)
             self._mark(WINDOW_RUN, "running")

@@ -1,7 +1,7 @@
-### 🎯 [NEXT] F31: Print the full script with syntax highlighting before the step card
+### 🔎 [REVIEW] F31: Print the full script with syntax highlighting before the step card
 
 > - **Depends on:** `B7`
-> - **Note:** Bump: MINOR
+> - **Note:** Run window prints the full script between SCRIPT borders before each step; optional pygmentize highlighting on a TTY without NO_COLOR
 
 Problem: the run window shows the `START STEP` card without the full script that is about to run, so the operator cannot review the whole script before confirming.
 

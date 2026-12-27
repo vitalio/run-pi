@@ -3,6 +3,7 @@ import os
 import socket
 import threading
 import unittest
+from unittest import mock
 
 import helpers
 import config
@@ -32,12 +33,21 @@ class BrokerCase(helpers.TmpDirCase):
                                     self.windows.append, allowed_uid,
                                     set_state=lambda w, s: self.states.append((w, s)),
                                     ring=self.bells.append, startup_attention=startup)
+        self.shown = []
+        patcher = mock.patch.object(broker, "print_script", new=self.record_script)
+        patcher.start()
+        self.addCleanup(patcher.stop)
         self.broker.bind()
         thread = threading.Thread(target=self.broker.serve_forever)
         thread.start()
         self.addCleanup(self.broker.close)
         self.addCleanup(thread.join)
         self.addCleanup(self.broker.shutdown)
+
+    def record_script(self, script, label, python=False):
+        """Record the shown block with the windows and run calls seen so far."""
+        self.shown.append((label, script, python, list(self.windows),
+                           [row["args"][0] for row in self.rows()]))
 
     def call(self, **req):
         req.setdefault("token", TOKEN)
@@ -79,6 +89,21 @@ class BrokerTest(BrokerCase):
                                            execute["args"][3], "S/3"])
         self.assertEqual(self.windows, ["run", "agent"])
         self.assertEqual(execute["env"]["RUN_BLOCK_HANDOFF"], "tool")
+
+    def test_script_shown_after_window_selection_before_execute(self):
+        cases = ({}, "S/3", False), ({"fix_target": "3"}, "--fix S/3", True)
+        self.start(focus="auto")
+        for req, label, python in cases:
+            with self.subTest(label=label):
+                del self.windows[:]
+                self.shown.clear()
+                before = len(self.rows())
+                self.call(script="echo shown\n", **req)
+                self.assertEqual(self.shown, [(label, "echo shown\n", python, ["run"],
+                                               [r["args"][0] for r in self.rows()[:before + 1]])])
+                self.assertIn("--propose", self.rows()[before]["args"])
+                self.assertEqual(len(self.rows()), before + 2)
+                self.assertEqual(self.rows()[-1]["args"][0] == "--fix", python)
 
     def check_step(self, proposed, doc_step, expected):
         self.start(env={"FAKE_RUN_PROPOSE_STEP": proposed, "FAKE_RUN_DOC_STEP": doc_step})

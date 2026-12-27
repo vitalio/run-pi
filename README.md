@@ -37,6 +37,7 @@ otherwise downloads it (`RUN_PI_UPDATE_URL` overrides the URL). It checks the
 `# run-pi-repo:` marker and Python syntax, and warns when the name already
 exists elsewhere in `PATH`. Requires `python3` (standard library only), `curl`
 for downloads, and `tmux`.
+Optionally, `pygmentize` (Pygments) in `PATH` highlights the script preview.
 
 ## Quick Start
 
@@ -178,6 +179,20 @@ its colors, and the highlight ends after the key. Tabs read `[0] agent` and
 `[1] run`. Each key letter in the hint is highlighted on its own. With
 the mouse on, terminal text selection needs Shift+drag. Shift+Enter inserts a
 new line; use Ctrl+J if the terminal cannot report modifiers.
+
+## Script preview
+
+Before each interactive step the run window prints the full proposed script
+between a top line `--- SCRIPT <ref> ---` and a bottom line of `-` of the same
+length. `<ref>` is `session/N`, or `--fix <target>` for a fix step; the width
+follows the terminal, at least 40 columns. The script is never truncated or
+modified.
+
+When stdout is a terminal, `NO_COLOR` is unset, and `pygmentize` is in `PATH`,
+the script is highlighted (`bash`, or `python` for a fix step) and the border
+lines are dim. Otherwise, or when `pygmentize` fails, the script is printed as
+plain text without an error. `pygmentize` is an optional external program;
+`run-pi` itself uses only the Python standard library.
 
 ## Window states
 
