@@ -1,3 +1,23 @@
+### ✅ [DONE] F31: Print the full script with syntax highlighting before the step card
+
+> - **Depends on:** `B7`
+> - **Note:** 2026-12-27, Review passed: full script printed between SCRIPT borders after window selection and before execute; optional pygmentize highlighting with plain fallbacks; tests and build pass. Release MINOR
+
+Problem: the run window shows the `START STEP` card without the full script that is about to run, so the operator cannot review the whole script before confirming.
+
+Required:
+- Before the interactive step starts, print the full proposed script in the run window, between a top line `--- SCRIPT <ref> ---` and a bottom line of `-` of the same length. `<ref>` is `session/N`, or `--fix <target>` for a fix step. Width follows the terminal, at least 40 columns.
+- Print in `Broker._interactive` in `src/broker.py`, after the run window is selected and before `cli.execute`; keep the printing in a separate helper in `src/`. The script is never truncated or modified.
+- Highlighting: when stdout is a TTY, `NO_COLOR` is unset, and `pygmentize` is in `PATH`, pipe the script through `pygmentize -l bash -f terminal256` (`-l python` for a fix step) and draw the border lines dim. Otherwise, or when `pygmentize` fails, print plain text without an error. `pygmentize` stays an optional dependency; no new flag or config key.
+- Document the optional highlighting and `NO_COLOR` in `README.md`; keep the standard-library-only statement true.
+
+Acceptance criteria:
+- Tests with a stub `pygmentize` in `PATH` cover: highlighted output on a TTY, plain output without a TTY, with `NO_COLOR`, without `pygmentize`, and when it exits non-zero.
+- A broker test checks that the script block is printed after window selection and before `cli.execute`, for a normal step and for a fix step.
+- `python3 build.py`, `python3 build.py --check`, and `sh install.sh --yes >/dev/null` pass.
+
+---
+
 ### ✅ [DONE] F33: Clearer tab labels, key hint wording and prefix highlight
 
 > - **Note:** 2026-12-27, Review passed: tab labels, hint words and key-segment prefix highlight verified; tests, build check ok
@@ -355,31 +375,7 @@ Acceptance criteria:
 
 ---
 
-### ✅ [DONE] F18: Clearer tmux tabs and status line, mouse support and scrollback
-
-> - **Depends on:** `F17`
-> - **Note:** 2026-12-24, Reviewed: tab formats and styles use -wg and apply to all windows; 138 tests pass, build current. Note: one transient BrokenPipe in a broker test seen once
-
-The agent and run windows are hard to tell apart, tabs cannot be clicked, and wheel scrolling is jerky because tmux mouse mode is off.
-
-Affected: `src/config.py`, `src/tmuxctl.py`, `src/cli.py` (`--help`), `tests/test_config.py`, `tests/test_launcher.py`.
-Acceptance criteria:
-- Window tabs are explicit: the active tab is highlighted, inactive tabs are muted, and names show the index and role (for example ` 0 agent ` and ` 1 run `); window renaming is disabled so the names stay stable.
-- The status line shows the session name on the left; on the right the key hint from the prefix task, the effective start/end settings, and `HOLD` while a hold is set.
-- New config key `mouse` (`on|off`, default `on`) sets the tmux `mouse` option, so tabs are clickable and the wheel scrolls tmux history.
-- `history-limit` is raised to 50000 and `set-clipboard on` is set.
-- When `xclip` is available on the host, a mouse drag in copy mode copies the selection to the clipboard through it; when it is missing nothing is bound and no error is shown.
-- `--help` documents `mouse` and notes that with the mouse on, terminal text selection needs Shift+drag.
-- Tests assert the tmux argv lists for both `mouse` values and with and without `xclip`.
-
-- Review (ed14f25 — changes requested):
-  - Delivered & verified: 138 tests pass, build is up to date, mouse config key, history-limit, set-clipboard, xclip binding, help text, window rename to agent.
-  - To fix:
-    1. `src/tmuxctl.py` `look_commands`: `window-status-format`, `window-status-current-format`, `window-status-style` and `window-status-current-style` use `-w` without `-g` or `-t`, so they apply only to the currently selected window (0:agent). Verified on a real tmux server: window 1 keeps the default `#I:#W#{flags}` format and no style. Make them apply to every window (use `-g`, or set per window with `-t`), so both tabs show ` N role ` and the muted/active styles.
-    2. `tests/test_ctl.py` `test_look_mouse_values_and_tabs`: assert the corrected argv. Add a check, for example via a real tmux when available or a scope assertion, that the formats cover both windows.
-
----
-
+- ✅ [DONE] F18: Clearer tmux tabs and status line, mouse support and scrollback — *2026-12-24, Reviewed: tab formats and styles use -wg and apply to all windows; 138 tests pass, build current. Note: one transient BrokenPipe in a broker test seen once* · depends: `F17`
 - ✅ [DONE] F17: Prefix-based key bindings for pause, help and menu with a visible hint — *2026-12-24, Review passed: 134 tests OK, build up to date; bindings, status hint, validation, dry-run covered* · depends: `B3`
 - ✅ [DONE] F16: Abort the launch when the session start is cancelled at the START SESSION card — *2026-12-24, Reviewed: cancel at START SESSION aborts with exit 130 before any state, tmux or agent; --confirm only on bundle start; tests, build parity, ADR verified*
 - ✅ [DONE] B3: Enable extended keys on the tmux server so Shift+Enter works in the agent window — *2026-12-24, Review passed: tests green, argv and version branch covered, dry-run and help updated; live Shift+Enter check left to operator* · depends: `B2`

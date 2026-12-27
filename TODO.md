@@ -1,23 +1,3 @@
-### 🔎 [REVIEW] F31: Print the full script with syntax highlighting before the step card
-
-> - **Depends on:** `B7`
-> - **Note:** Run window prints the full script between SCRIPT borders before each step; optional pygmentize highlighting on a TTY without NO_COLOR
-
-Problem: the run window shows the `START STEP` card without the full script that is about to run, so the operator cannot review the whole script before confirming.
-
-Required:
-- Before the interactive step starts, print the full proposed script in the run window, between a top line `--- SCRIPT <ref> ---` and a bottom line of `-` of the same length. `<ref>` is `session/N`, or `--fix <target>` for a fix step. Width follows the terminal, at least 40 columns.
-- Print in `Broker._interactive` in `src/broker.py`, after the run window is selected and before `cli.execute`; keep the printing in a separate helper in `src/`. The script is never truncated or modified.
-- Highlighting: when stdout is a TTY, `NO_COLOR` is unset, and `pygmentize` is in `PATH`, pipe the script through `pygmentize -l bash -f terminal256` (`-l python` for a fix step) and draw the border lines dim. Otherwise, or when `pygmentize` fails, print plain text without an error. `pygmentize` stays an optional dependency; no new flag or config key.
-- Document the optional highlighting and `NO_COLOR` in `README.md`; keep the standard-library-only statement true.
-
-Acceptance criteria:
-- Tests with a stub `pygmentize` in `PATH` cover: highlighted output on a TTY, plain output without a TTY, with `NO_COLOR`, without `pygmentize`, and when it exits non-zero.
-- A broker test checks that the script block is printed after window selection and before `cli.execute`, for a normal step and for a fix step.
-- `python3 build.py`, `python3 build.py --check`, and `sh install.sh --yes >/dev/null` pass.
-
----
-
 ### 🎯 [NEXT] F25: Show effective settings and their sources
 
 > - **Depends on:** `F26`
