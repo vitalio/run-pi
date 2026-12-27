@@ -34,6 +34,12 @@ def _shortcut(key, fallback):
     return key if key and len(key) == 1 else fallback
 
 
+# Status bar look: bar, inactive tabs and the active tab differ pairwise.
+STATUS_STYLE = "fg=colour250,bg=colour234"
+TAB_STYLE = "fg=colour243,bg=colour238"
+CURRENT_TAB_STYLE = "fg=colour231,bg=colour27,bold"
+
+
 class TmuxError(Exception):
     """A tmux call failed; the message is short and safe to print."""
 
@@ -148,9 +154,9 @@ class Tmux:
             self.argv("set-option", "-g", "window-status-separator", ""),
             self.argv("set-option", "-wg", "window-status-format", " #I #W "),
             self.argv("set-option", "-wg", "window-status-current-format", " #I #W "),
-            self.argv("set-option", "-wg", "window-status-style", "fg=colour245,bg=colour236"),
-            self.argv("set-option", "-wg", "window-status-current-style",
-                      "fg=black,bg=green,bold"),
+            self.argv("set-option", "-g", "status-style", STATUS_STYLE),
+            self.argv("set-option", "-wg", "window-status-style", TAB_STYLE),
+            self.argv("set-option", "-wg", "window-status-current-style", CURRENT_TAB_STYLE),
         ]
         if xclip:
             for table in COPY_TABLES:

@@ -161,6 +161,18 @@ class TmuxUiTest(unittest.TestCase):
                 self.assertEqual(c[1], "-wg")
         self.assertEqual([c for c in cmds if c[0] == "bind-key"], [])
 
+    def test_look_bar_and_tab_styles_differ(self):
+        cmds = [c[3:] for c in self.look(False)]
+        styles = {c[-2]: dict(kv.split("=") for kv in c[-1].split(",") if "=" in kv)
+                  for c in cmds if c[-2].endswith("-style")}
+        names = ("status-style", "window-status-style", "window-status-current-style")
+        for name in names:
+            self.assertIn(name, styles)
+        bgs = [styles[n]["bg"] for n in names]
+        self.assertEqual(len(set(bgs)), 3)
+        self.assertNotEqual(styles[names[0]]["bg"], "green")
+        self.assertIn("bold", dict(c[-2:] for c in cmds)["window-status-current-style"])
+
     def test_look_xclip_binds_drag_copy(self):
         binds = [c[3:] for c in self.look(True) if c[3] == "bind-key"]
         self.assertEqual(binds, [

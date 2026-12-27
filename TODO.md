@@ -1,3 +1,21 @@
+### 🔎 [REVIEW] B5: Make the active tmux window tab clearly distinct from the status bar
+
+> - **Depends on:** `B7`
+> - **Note:** Explicit status-style plus distinct active/inactive tab styles
+
+Problem: the tab style of the current window is `fg=black,bg=green,bold`, which equals the default tmux status bar fill (green), so the active tab looks unfilled while inactive tabs (`fg=colour245,bg=colour236`) look like highlighted buttons. The active window is easy to misread.
+
+Required:
+- Set an explicit status bar fill (`status-style`) so the bar background is neutral and never equal to the active tab fill.
+- Give the active tab a fill and text color that differ from both the bar and the inactive tabs (for example bold light text on a saturated background), with inactive tabs dimmer than the bar text.
+- Keep the look in one place in the tmux look commands; update `--dry-run` output expectations and tests that assert the style options; document the colors in `README.md` if mentioned.
+
+Acceptance criteria:
+- `--dry-run` shows `status-style`, `window-status-style` and `window-status-current-style` with three pairwise different backgrounds or clearly different foregrounds.
+- Unit tests cover the emitted options; `python3 build.py --check` passes.
+
+---
+
 ### 🎯 [NEXT] L2: Remove the tool-agnostic content section from AGENTS.md
 
 Problem: AGENTS.md section "Tool-Agnostic Content" turned a one-off history cleanup into a permanent rule: a ban on naming internal tools, hosts and the owning company, plus a verification scan against a local denylist kept outside the repository. No such standing rule is intended.
@@ -29,24 +47,6 @@ Acceptance criteria:
 - Tests with a stub `pygmentize` in `PATH` cover: highlighted output on a TTY, plain output without a TTY, with `NO_COLOR`, without `pygmentize`, and when it exits non-zero.
 - A broker test checks that the script block is printed after window selection and before `cli.execute`, for a normal step and for a fix step.
 - `python3 build.py`, `python3 build.py --check`, and `sh install.sh --yes >/dev/null` pass.
-
----
-
-### 🎯 [NEXT] B5: Make the active tmux window tab clearly distinct from the status bar
-
-> - **Depends on:** `B7`
-> - **Note:** Bump: PATCH
-
-Problem: the tab style of the current window is `fg=black,bg=green,bold`, which equals the default tmux status bar fill (green), so the active tab looks unfilled while inactive tabs (`fg=colour245,bg=colour236`) look like highlighted buttons. The active window is easy to misread.
-
-Required:
-- Set an explicit status bar fill (`status-style`) so the bar background is neutral and never equal to the active tab fill.
-- Give the active tab a fill and text color that differ from both the bar and the inactive tabs (for example bold light text on a saturated background), with inactive tabs dimmer than the bar text.
-- Keep the look in one place in the tmux look commands; update `--dry-run` output expectations and tests that assert the style options; document the colors in `README.md` if mentioned.
-
-Acceptance criteria:
-- `--dry-run` shows `status-style`, `window-status-style` and `window-status-current-style` with three pairwise different backgrounds or clearly different foregrounds.
-- Unit tests cover the emitted options; `python3 build.py --check` passes.
 
 ---
 
