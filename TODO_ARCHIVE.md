@@ -1,3 +1,28 @@
+### ✅ [DONE] F24: Clear status line and key help: Ctrl+b, p(ause), q(uit), readable settings
+
+> - **Depends on:** `B5`
+> - **Note:** 2026-12-27, review pass: status line, quit key, prefix mode colors verified; tests, build check and tmux style validity ok
+
+Problem: the status line shows "C-b: p pause | h help | m menu | start=clean end=20000". "C-b" is unclear, and "start=clean end=20000" does not say what it means or which modes exist.
+
+Required:
+- Write the prefix as "Ctrl+b" (map tmux key names to readable form) in the status line and help.
+- Show keys as p(ause), h(elp), m(enu), q(uit).
+- Add a quit key (config quit_key, default q, plus quit_chord like the other keys) that asks for confirmation and then ends the session cleanly (stops the agent and closes the tmux session).
+- Replace "start=... end=..." with self-explanatory text, for example "auto-start: off|clean" and "auto-end: up to N bytes", and document the allowed modes in the help popup and README.
+- Menu content (labels, check marks, explanations) belongs to the interactive menu task, not here.
+
+Acceptance criteria:
+- --help rows, README tables, help popup and tests change together.
+- Quit works from the key, and an unconfirmed quit changes nothing.
+
+Additional required (mode indication, like vi):
+- While the prefix is held, the whole status bar changes color and shows a mode label (for example PREFIX), via a client_prefix conditional on status-style; it returns to normal after the key.
+- Highlight each key letter of the hint individually (the p in p(ause), and so on) instead of reversing the whole hint block.
+- Tests cover the emitted conditional format; README documents the colors.
+
+---
+
 ### ✅ [DONE] B5: Make the active tmux window tab clearly distinct from the status bar
 
 > - **Depends on:** `B7`
@@ -354,20 +379,7 @@ Acceptance criteria:
 
 ---
 
-### ✅ [DONE] B2: Pass --transport only with --system in the run --show call
-
-> - **Note:** 2026-12-24, Verified: argv per scope, stub rejects --transport without --system, build check and 121 tests pass
-
-Live launch fails with `run: --transport requires --system`: `Runcli.show` in `src/runcli.py` appends `--transport api_tool` for both the `system` and `user` scopes, but `run --show` accepts `--transport` only together with `--system`. `launch` in `src/launcher.py` calls `show(session, "user")` right after `show(session, "system")`, so every launch aborts.
-
-Affected: `src/runcli.py`, `tests/test_runcli.py`, rebuilt `run-pi` (via `build.py`).
-Acceptance criteria:
-- `show(session, "system")` runs `run --show <session> --system --transport api_tool`; `show(session, "user")` runs `run --show <session> --user` without `--transport`.
-- `tests/test_runcli.py` asserts the exact argv for both scopes; the stub `run` used there rejects `--transport` without `--system`, as the real `run` does.
-- `python3 build.py --check` passes and the full test suite is green.
-
----
-
+- ✅ [DONE] B2: Pass --transport only with --system in the run --show call — *2026-12-24, Verified: argv per scope, stub rejects --transport without --system, build check and 121 tests pass*
 - ✅ [DONE] F13: Tidy built/source parity test in test_build.py — *2026-12-24, Reviewed: one helper, single except, no isinstance switch, same cases; 120 tests pass*
 - ✅ [DONE] F12: Resolve the bridge socket relative to bridge.json so containers need no env — *2026-12-24, Review passed: relative socket resolved against bridge.json, tests and ADR in place, 120 tests pass, build parity clean* · depends: `F14`
 - ✅ [DONE] F14: Remove internal tool and company references from the tree; keep run-pi abstract — *2026-12-24, Review passed: denylist scan of tracked files and HEAD message is empty; 116 tests, build parity and todo --check pass; AGENTS.md rule lists no names*
