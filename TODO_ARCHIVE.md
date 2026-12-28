@@ -1,3 +1,27 @@
+### ✅ [DONE] F23: Optional side-by-side layout: agent pane left, run pane right
+
+> - **Depends on:** `F28`, `F38`
+> - **Note:** 2026-12-28, Review pass: split/auto layouts verified; 273 tests pass; Bump: MINOR released
+
+Today the session has two windows (`0:agent`, `1:run`) and only one is visible, so the run card is hidden unless the user switches tabs. Add a config key `layout` (`tabs` default, `split`, `auto`): with `split`, one window holds the agent pane on the left and the run pane on the right (vertical divider, `split-window -h`), the agent pane focused at start. With `auto`, `split` is used when the terminal is at least `split_min_cols` columns wide at launch, otherwise `tabs`; the width is checked once at start (no re-layout on resize; a dynamic switch via a `client-resized` hook is a separate later task).
+
+Decisions:
+- `split_ratio`: config key, percent of the width taken by the agent pane, default 50, range 10-90; applied once at launch (`split-window -h -l <N>%` for the run pane).
+- `split_min_cols`: config key, terminal columns at launch, default 160.
+- Focus: at launch the tmux pane ids (`%N`, from `split-window -P -F "#{pane_id}"`) of the agent and run panes are recorded; in `tabs` the focus calls (HOLD, broker) keep `select-window`, in `split` they use `select-pane -t <id>`. Ids follow the pane content, which the later shell-window task relies on.
+- Look in `split`: `pane-border-status top` with pane titles `agent` and `run`, carrying the same state labels (`[running]`, `[confirm]`) as the tab labels do in `tabs`; border colors come from the shared palette constants.
+- Not verified yet: where the pane ids are stored for the broker and how the tab labels are updated today; settle both during implementation.
+
+Acceptance criteria:
+- `layout=tabs` behaves exactly as now.
+- `layout=split` starts both panes in one window, agent left and focused at `split_ratio`; HOLD and the broker focus calls work with pane ids; pane titles show the state labels.
+- `layout=auto` picks `split` or `tabs` by the launch width against `split_min_cols`; tests cover both sides of the threshold.
+- `--dry-run`, README config table, `--help` rows and tests updated together.
+
+- Settled: the handoff is written after `new-session` and carries the agent pane id; the broker reads its own pane id from `TMUX_PANE`; bindings and the menu pass both ids to ctl as `--panes AGENT,RUN`. State labels use the pane option `@runpi_state`, border titles the pane option `@runpi_name` (not overwritable by programs, unlike the pane title).
+
+---
+
 ### ✅ [DONE] F42: Show a single accented auto marker in the status line instead of the full approval settings
 
 > - **Note:** 2026-12-28, review passed: auto indicator label in status line, launch hint keeps details; tests, build check and todo check pass
@@ -353,20 +377,7 @@ Acceptance criteria:
 
 ---
 
-### ✅ [DONE] B7: Keep focus on the agent window and return to it after a card
-
-> - **Depends on:** `B6`
-> - **Note:** 2026-12-27, Review passed: run window created detached, agent window selected explicitly, stub-tmux test covers order; 185 tests pass.
-
-Problem: after start the run window is the active one and focus stays there, so the agent output (including the launcher status lines) is not visible and the operator does not know where input goes.
-
-Required: the agent window is active right after start. Keeping or returning focus after a card is governed by the focus setting of the activity indication task (auto mode only).
-
-Acceptance criteria:
-- Start state: agent window selected; a test with a stub tmux covers it.
-
----
-
+- ✅ [DONE] B7: Keep focus on the agent window and return to it after a card — *2026-12-27, Review passed: run window created detached, agent window selected explicitly, stub-tmux test covers order; 185 tests pass.* · depends: `B6`
 - ✅ [DONE] B6: Menu 'Hold all steps' blanks the agent window — *2026-12-27, Review passed: menu and hold bindings capture ctl output and report via display-message; per-entry tests; 184 tests OK*
 - ✅ [DONE] F30: Limit consecutive auto-confirmed steps, then hold every step until the operator releases it — *2026-12-26, Review passed: remediation verified, 182 tests pass, build check ok* · depends: `F29`
 - ✅ [DONE] F29: Add --auto-reopen flag matching the auto_reopen config key — *2026-12-26, review passed: flag, precedence, validation, help/README/status line, tests; 170 tests OK*

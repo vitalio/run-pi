@@ -1,27 +1,3 @@
-### 🔎 [REVIEW] F23: Optional side-by-side layout: agent pane left, run pane right
-
-> - **Depends on:** `F28`, `F38`
-> - **Note:** Split and auto layouts with pane-id focus, pane border labels, docs and tests
-
-Today the session has two windows (`0:agent`, `1:run`) and only one is visible, so the run card is hidden unless the user switches tabs. Add a config key `layout` (`tabs` default, `split`, `auto`): with `split`, one window holds the agent pane on the left and the run pane on the right (vertical divider, `split-window -h`), the agent pane focused at start. With `auto`, `split` is used when the terminal is at least `split_min_cols` columns wide at launch, otherwise `tabs`; the width is checked once at start (no re-layout on resize; a dynamic switch via a `client-resized` hook is a separate later task).
-
-Decisions:
-- `split_ratio`: config key, percent of the width taken by the agent pane, default 50, range 10-90; applied once at launch (`split-window -h -l <N>%` for the run pane).
-- `split_min_cols`: config key, terminal columns at launch, default 160.
-- Focus: at launch the tmux pane ids (`%N`, from `split-window -P -F "#{pane_id}"`) of the agent and run panes are recorded; in `tabs` the focus calls (HOLD, broker) keep `select-window`, in `split` they use `select-pane -t <id>`. Ids follow the pane content, which the later shell-window task relies on.
-- Look in `split`: `pane-border-status top` with pane titles `agent` and `run`, carrying the same state labels (`[running]`, `[confirm]`) as the tab labels do in `tabs`; border colors come from the shared palette constants.
-- Not verified yet: where the pane ids are stored for the broker and how the tab labels are updated today; settle both during implementation.
-
-Acceptance criteria:
-- `layout=tabs` behaves exactly as now.
-- `layout=split` starts both panes in one window, agent left and focused at `split_ratio`; HOLD and the broker focus calls work with pane ids; pane titles show the state labels.
-- `layout=auto` picks `split` or `tabs` by the launch width against `split_min_cols`; tests cover both sides of the threshold.
-- `--dry-run`, README config table, `--help` rows and tests updated together.
-
-- Settled: the handoff is written after `new-session` and carries the agent pane id; the broker reads its own pane id from `TMUX_PANE`; bindings and the menu pass both ids to ctl as `--panes AGENT,RUN`. State labels use the pane option `@runpi_state`, border titles the pane option `@runpi_name` (not overwritable by programs, unlike the pane title).
-
----
-
 ### 🎯 [NEXT] F40: Replay the run window log when a session is bound again
 
 > - **Note:** Bump: MINOR
