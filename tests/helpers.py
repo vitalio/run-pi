@@ -55,7 +55,7 @@ if step_pid and os.environ.get("FAKE_RUN_STEP_PID") and "--expect-sha256" in a:
 if "--reasoning-file" in a:
     with open(a[a.index("--reasoning-file") + 1]) as f:
         entry["reasoning"] = f.read()
-if "--propose" in a or "--start" in a:
+if "--propose" in a or ("--start" in a and not os.environ.get("FAKE_RUN_TTY")):
     entry["stdin"] = sys.stdin.read()
 with open(os.environ["FAKE_RUN_LOG"], "a") as f:
     f.write(json.dumps(entry) + "\\n")

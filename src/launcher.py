@@ -294,11 +294,10 @@ def launch(settings, session, cmd, env, dry_run=False, run_bin="run", pi_bin="pi
            tmux_bin="tmux", serve_argv=None, out=None, bundle=None):
     """Start both tmux windows and attach; return the exit code of the attach.
 
-    Without a session name, `bundle` starts a new run-block session first.
+    Without a session name, a new run-block session is started first: from
+    `bundle`, or a rule-only one when `bundle` is None (stdin is the terminal).
     """
     out = out or sys.stdout
-    if session is None and bundle is None:
-        raise LauncherError("no session: use -s SESSION or pipe a bundle on stdin")
     if session is None and dry_run:
         raise LauncherError("--dry-run needs -s SESSION")
     if not dry_run:

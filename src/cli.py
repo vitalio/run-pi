@@ -49,7 +49,8 @@ _COMMANDS = [
 
 _OPTIONS = [
     ("-s, --session SESSION", "Bind an existing run-block session (active, completed, or "
-     "archived). Without it, a bundle on stdin starts a new session."),
+     "archived). Without it, a bundle on stdin starts a new session, and a terminal "
+     "on stdin starts a rule-only session."),
     ("-m, --model MODEL", "Model name (config: model)."),
     ("-t, --thinking LEVEL", "Thinking level: off, minimal, low, medium, high, xhigh "
      "(config: thinking)."),
@@ -162,7 +163,8 @@ _NOTES = [
     "Shift+drag; when xclip is installed, a drag in copy mode copies to the clipboard.",
     "run-pi enables tmux extended keys on its private server, so Shift+Enter inserts "
     "a new line and Enter submits; if the terminal cannot report modifiers, use Ctrl+J.",
-    "A bundle on stdin starts the session through 'run --start'; [S] DONE closes "
+    "Without -s, run-pi starts the session through 'run --start': from a bundle on "
+    "stdin, or rule-only when stdin is a terminal; [S] DONE closes "
     "it and a completed session is packed with 'run --clean' on exit. One run-pi "
     "per session at a time.",
     "With '-- CMD...' run-pi exports the RUN_PI_* env contract and runs CMD "
@@ -327,11 +329,7 @@ def main(argv=None, env=None, stdin=None):
         print("%s: error: %s" % (PROG, exc), file=sys.stderr)
         return 2
     bundle = None
-    if ns.session is None:
-        if stdin.isatty():
-            print("%s: error: bind a session with -s SESSION or pipe a bundle "
-                  "on stdin" % PROG, file=sys.stderr)
-            return 1
+    if ns.session is None and not stdin.isatty():
         bundle = stdin.read()
         if not bundle.strip():
             print("%s: error: empty bundle on stdin" % PROG, file=sys.stderr)

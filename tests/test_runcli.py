@@ -154,6 +154,20 @@ class RunCliTest(helpers.TmpDirCase):
         self.assertEqual(row["stdin"], "bundle text")
         self.assertEqual(row["args"][:3], ["--start", "--confirm", "--json-out"])
 
+    def test_start_without_bundle_inherits_terminal_stdin(self):
+        run = helpers.make_fake_run(self.tmp)
+        log = os.path.join(self.tmp, "log")
+        base = {"FAKE_RUN_LOG": log, "FAKE_RUN_START_SESSION": "R1", "FAKE_RUN_TTY": "1"}
+        cli = runcli.RunCli(self.settings(), base, run_bin=run)
+        real = runcli.subprocess.run
+        with mock.patch.object(runcli.subprocess, "run", wraps=real) as spy:
+            self.assertEqual(cli.start(None), "R1")
+        self.assertIsNone(spy.call_args.kwargs["input"])
+        self.assertNotIn("stdin", spy.call_args.kwargs)
+        with open(log) as handle:
+            (row,) = [json.loads(line) for line in handle]
+        self.assertEqual(row["args"][:3], ["--start", "--confirm", "--json-out"])
+
     def test_start_failures(self):
         run = helpers.make_fake_run(self.tmp)
         log = os.path.join(self.tmp, "log")

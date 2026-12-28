@@ -1,6 +1,6 @@
-### 🎯 [NEXT] F53: Start a rule-only session when run-pi runs on a TTY without a bundle
+### 🔎 [REVIEW] F53: Start a rule-only session when run-pi runs on a TTY without a bundle
 
-> - **Note:** Bump: MINOR
+> - **Note:** Without -s and with a terminal on stdin, run-pi starts a rule-only session via run --start; help, README and ADR describe the three start modes
 
 Wish: run-pi can be started on its own like `run`: without `-s` and without a bundle on stdin it starts a rule-only session, so the agent gets the rules for working with the tool. Today `main` in `src/cli.py` fails with "bind a session with -s SESSION or pipe a bundle on stdin".
 

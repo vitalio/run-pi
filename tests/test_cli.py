@@ -14,6 +14,11 @@ def width(line):
     return sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in line)
 
 
+class Tty(io.StringIO):
+    def isatty(self):
+        return True
+
+
 class ParseArgsTest(unittest.TestCase):
     def test_flags_and_command(self):
         ns, cmd = cli.parse_args(["-s", "s1", "-m", "m", "-e", "a", "-e", "b",
@@ -122,14 +127,20 @@ class MainTest(TmpDirCase):
         self.assertEqual(code, 2)
         self.assertIn("cannot read", err)
 
-    def test_session_or_bundle_is_required(self):
-        class Tty(io.StringIO):
-            def isatty(self):
-                return True
+    def test_terminal_stdin_starts_rule_only_session(self):
+        with mock.patch.object(cli, "launch", return_value=0) as launch:
+            code, out, err = run_cli([], self.env("[default]\nmodel = m\n"), Tty())
+        self.assertEqual((code, out, err), (0, "", ""))
+        self.assertIsNone(launch.call_args.args[1])
+        self.assertIsNone(launch.call_args.kwargs["bundle"])
 
-        code, out, err = run_cli([], self.env("[default]\nmodel = m\n"), Tty())
-        self.assertEqual((code, out), (1, ""))
-        self.assertIn("-s SESSION", err)
+    def test_piped_bundle_starts_session(self):
+        with mock.patch.object(cli, "launch", return_value=0) as launch:
+            code, _, err = run_cli([], self.env(), io.StringIO("the bundle"))
+        self.assertEqual(code, 0, msg=err)
+        self.assertEqual(launch.call_args.kwargs["bundle"], "the bundle")
+
+    def test_empty_piped_bundle_fails(self):
         code, out, err = run_cli([], self.env(), io.StringIO(" \n"))
         self.assertEqual((code, out), (1, ""))
         self.assertIn("empty bundle", err)
@@ -150,12 +161,13 @@ class MainTest(TmpDirCase):
         self.assertFalse(os.path.exists(state))
 
     def test_cancelled_start_exit_130(self):
-        from unittest import mock
-        from runcli import RunCancelled
-        with mock.patch.object(cli, "launch", side_effect=RunCancelled("x")):
-            code, out, err = run_cli([], self.env(), io.StringIO("bundle"))
-        self.assertEqual((code, out), (130, ""))
-        self.assertEqual(err, "run-pi: session start cancelled\n")
+        for stdin in (io.StringIO("bundle"), Tty()):
+            with self.subTest(tty=stdin.isatty()):
+                with mock.patch.object(cli, "launch",
+                                       side_effect=runcli.RunCancelled("x")):
+                    code, out, err = run_cli([], self.env(), stdin)
+                self.assertEqual((code, out), (130, ""))
+                self.assertEqual(err, "run-pi: session start cancelled\n")
 
     def test_launcher_error_exit_1(self):
         env = dict(self.env(), PATH=self.stub_path())

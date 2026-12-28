@@ -249,7 +249,10 @@ class RunCli:
         return proc.stdout
 
     def start(self, bundle):
-        """Start a session from a bundle: card on the TTY, document via --json-out.
+        """Start a session: card on the TTY, document via --json-out.
+
+        A `bundle` of None leaves stdin inherited (the terminal), so `run`
+        starts a rule-only session.
 
         `--confirm` makes the card ask to continue or cancel (cancel: RunCancelled).
         """

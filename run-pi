@@ -529,7 +529,10 @@ class RunCli:
         return proc.stdout
 
     def start(self, bundle):
-        """Start a session from a bundle: card on the TTY, document via --json-out.
+        """Start a session: card on the TTY, document via --json-out.
+
+        A `bundle` of None leaves stdin inherited (the terminal), so `run`
+        starts a rule-only session.
 
         `--confirm` makes the card ask to continue or cancel (cancel: RunCancelled).
         """
@@ -2369,11 +2372,10 @@ def launch(settings, session, cmd, env, dry_run=False, run_bin="run", pi_bin="pi
            tmux_bin="tmux", serve_argv=None, out=None, bundle=None):
     """Start both tmux windows and attach; return the exit code of the attach.
 
-    Without a session name, `bundle` starts a new run-block session first.
+    Without a session name, a new run-block session is started first: from
+    `bundle`, or a rule-only one when `bundle` is None (stdin is the terminal).
     """
     out = out or sys.stdout
-    if session is None and bundle is None:
-        raise LauncherError("no session: use -s SESSION or pipe a bundle on stdin")
     if session is None and dry_run:
         raise LauncherError("--dry-run needs -s SESSION")
     if not dry_run:
@@ -3013,7 +3015,8 @@ _COMMANDS = [
 
 _OPTIONS = [
     ("-s, --session SESSION", "Bind an existing run-block session (active, completed, or "
-     "archived). Without it, a bundle on stdin starts a new session."),
+     "archived). Without it, a bundle on stdin starts a new session, and a terminal "
+     "on stdin starts a rule-only session."),
     ("-m, --model MODEL", "Model name (config: model)."),
     ("-t, --thinking LEVEL", "Thinking level: off, minimal, low, medium, high, xhigh "
      "(config: thinking)."),
@@ -3126,7 +3129,8 @@ _NOTES = [
     "Shift+drag; when xclip is installed, a drag in copy mode copies to the clipboard.",
     "run-pi enables tmux extended keys on its private server, so Shift+Enter inserts "
     "a new line and Enter submits; if the terminal cannot report modifiers, use Ctrl+J.",
-    "A bundle on stdin starts the session through 'run --start'; [S] DONE closes "
+    "Without -s, run-pi starts the session through 'run --start': from a bundle on "
+    "stdin, or rule-only when stdin is a terminal; [S] DONE closes "
     "it and a completed session is packed with 'run --clean' on exit. One run-pi "
     "per session at a time.",
     "With '-- CMD...' run-pi exports the RUN_PI_* env contract and runs CMD "
@@ -3291,11 +3295,7 @@ def main(argv=None, env=None, stdin=None):
         print("%s: error: %s" % (PROG, exc), file=sys.stderr)
         return 2
     bundle = None
-    if ns.session is None:
-        if stdin.isatty():
-            print("%s: error: bind a session with -s SESSION or pipe a bundle "
-                  "on stdin" % PROG, file=sys.stderr)
-            return 1
+    if ns.session is None and not stdin.isatty():
         bundle = stdin.read()
         if not bundle.strip():
             print("%s: error: empty bundle on stdin" % PROG, file=sys.stderr)

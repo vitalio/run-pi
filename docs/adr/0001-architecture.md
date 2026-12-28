@@ -33,8 +33,10 @@ and the settings `auto_confirm_start`, `auto_confirm_allow`,
            [--auto-start off|clean] [--auto-allow CATS]
            [--auto-end-bytes N] [--auto-reopen on|off] [-- CMD...]
 
-- Without `-s`, a bundle must arrive on stdin (`todo ID -B | context | run-pi`);
-  run-pi starts the session itself. With `-s`, it binds an existing session.
+- Without `-s`, run-pi starts the session itself through `run --start`: from
+  a bundle piped on stdin (`todo ID -B | context | run-pi`), or a rule-only
+  session when stdin is a terminal; an empty piped bundle fails. With `-s`, it
+  binds an existing session.
   No "latest session" discovery. No clipboard mode.
 - Default runner is local `pi`. With `-- CMD...` run-pi only exports the env
   contract and executes CMD; it never appends `pi` flags, because paths seen
@@ -64,7 +66,7 @@ validates the absolute path.
 
 ### Session start and cancel contract
 
-When a session is started from a piped bundle, the wrapper calls
+When run-pi starts a session (from a piped bundle or rule-only), it calls
 `run --start --confirm --json-out PATH`, so the operator can continue or
 cancel at the START SESSION card. On cancel `run` exits 130 and PATH holds
 `{"ok": false, "error": {"code": "cancelled", ...}, "session": "<name>"}`;

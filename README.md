@@ -49,6 +49,12 @@ Start a new session from a bundle:
 context ... | run-pi
 ```
 
+Start a rule-only session (no bundle, stdin is the terminal):
+
+```sh
+run-pi
+```
+
 Bind an existing session and choose a model:
 
 ```sh
@@ -88,7 +94,7 @@ run-pi --update --check
 
 | Option | Description |
 | --- | --- |
-| `-s, --session SESSION` | Bind an existing run-block session (active, completed, or archived; the first tool call reopens a completed one, asking first only when auto_reopen is off). Without it, a bundle on stdin starts a new session. |
+| `-s, --session SESSION` | Bind an existing run-block session (active, completed, or archived; the first tool call reopens a completed one, asking first only when auto_reopen is off). Without it, a bundle on stdin starts a new session, and a terminal on stdin starts a rule-only session. |
 | `-m, --model MODEL` | Model name (config: model). |
 | `-t, --thinking LEVEL` | Thinking level: off, minimal, low, medium, high, xhigh (config: thinking). |
 | `-e, --extension PATH` | Extra pi extension; repeatable. Replaces config 'extensions'. |

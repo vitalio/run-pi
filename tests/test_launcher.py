@@ -731,9 +731,17 @@ class SessionFlowTest(LauncherCase):
         for row in self.run_log():
             self.assertNotIn("--confirm", row["args"])
 
-    def test_no_session_and_no_bundle(self):
-        with self.assertRaisesRegex(LauncherError, "no session"):
-            launcher.launch(self.settings, None, None, self.env, run_bin=self.run_bin)
+    def test_rule_only_start_without_bundle(self):
+        self.env.update(FAKE_RUN_START_SESSION="R1", FAKE_RUN_TTY="1")
+        with contextlib.redirect_stdout(io.StringIO()):
+            code = launcher.launch(self.settings, None, None, self.env, run_bin=self.run_bin,
+                                   pi_bin=self.pi, tmux_bin=self.tmux, serve_argv=["serve"])
+        self.assertEqual(code, 0)
+        rows = self.run_log()
+        self.assertEqual(rows[0]["args"][:3], ["--start", "--confirm", "--json-out"])
+        self.assertNotIn("stdin", rows[0])
+        self.assertEqual(rows[1]["args"][:2], ["--show", "R1"])
+        self.assertTrue(os.path.isdir(os.path.join(self.state, "R1", "ro")))
 
     def test_missing_session(self):
         self.env["FAKE_RUN_MISSING"] = "S1"
