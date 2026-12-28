@@ -184,9 +184,10 @@ def ctl_help_text(settings):
               "waits for you) or [reply] (the model waits for you in the chat); "
               "config keys bell_confirm and bell_reply ring the tab.",
               "In split the status line draws a tab per pane ([0] agent, [1] run, [2] shell "
-              "with shell = on): an "
-              "expanded tab (shown in a pane) is styled like the active tab, a collapsed "
-              "one (hidden while the window is zoomed on the other pane) is dimmed; a "
+              "with shell = on): "
+              "every tab is marked expanded (shown in a pane) or collapsed (hidden while the "
+              "window is zoomed on the other pane) by a glyph; the tab of the active pane "
+              "is styled like the active tab, the others like an inactive tab; a "
               "click on a tab shows its pane in its place, as focus, hold and goto do.",
               "With config key shell = on a third tab [2] shell runs the operator login "
               "shell on the host in the session workdir; it is not part of the session "

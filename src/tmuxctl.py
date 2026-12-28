@@ -16,9 +16,15 @@ HISTORY_LIMIT = "50000"
 STATE_OPTION = "@runpi_state"
 # Attention order for the goto key; `running` never asks for the operator.
 ATTENTION_ORDER = ("confirm", "reply")
-# Tab label: `[index] name`, then the state in brackets when one is set.
-_TAB_LABEL = " [%s] %s#{?#{" + STATE_OPTION + "}, [#{" + STATE_OPTION + "}],} "
-TAB_FORMAT = _TAB_LABEL % ("#I", "#W")
+# Tab label: a state glyph, `[index] name`, then the state in brackets when one
+# is set. Expanded tabs (the current window, a shown pane) carry the expanded
+# glyph, collapsed ones the collapsed glyph; both are one cell wide in a live
+# tmux, so the bar stays aligned.
+EXPANDED_GLYPH = "\u25be"
+COLLAPSED_GLYPH = "\u25b8"
+_TAB_LABEL = " %s [%s] %s#{?#{" + STATE_OPTION + "}, [#{" + STATE_OPTION + "}],} "
+TAB_FORMAT = _TAB_LABEL % (COLLAPSED_GLYPH, "#I", "#W")
+CURRENT_TAB_FORMAT = _TAB_LABEL % (EXPANDED_GLYPH, "#I", "#W")
 # Status line prefix listing every window that has a state.
 _STATE_ITEM = "#{?#{%s},#W: #{%s} | ,}" % (STATE_OPTION, STATE_OPTION)
 STATE_LINE = "#{W:%s,%s}" % (_STATE_ITEM, _STATE_ITEM)
@@ -63,45 +69,54 @@ def _shortcut(key, fallback):
 
 # Status bar look from the Dracula palette; every style below is built from
 # these constants only. Bar, inactive tabs and the active tab differ pairwise;
-# collapsed split tabs dim the inactive tab text.
-# While the tmux prefix is held the bar turns slightly lighter, the prefix
+# collapsed tabs share the inactive tab style and differ only by their glyph.
+# While the tmux prefix is held the bar turns to the comment color, the prefix
 # name is padded and highlighted like a tab, and each key that can be pressed
-# next is highlighted; the tab styles never change.
+# next is highlighted in yellow; the tab styles never change.
 DRACULA_BACKGROUND = "#282a36"
-DRACULA_PREFIX_BACKGROUND = "#343746"
 DRACULA_CURRENT_LINE = "#44475a"
 DRACULA_COMMENT = "#6272a4"
 DRACULA_FOREGROUND = "#f8f8f2"
 DRACULA_PURPLE = "#bd93f9"
 DRACULA_GREEN = "#50fa7b"
-DRACULA_CYAN = "#8be9fd"
 DRACULA_ORANGE = "#ffb86c"
+DRACULA_YELLOW = "#f1fa8c"
 BAR_BG = DRACULA_BACKGROUND
-PREFIX_BAR_BG = DRACULA_PREFIX_BACKGROUND
+PREFIX_BAR_BG = DRACULA_COMMENT
 STATUS_STYLE = "fg=%s,bg=#{?client_prefix,%s,%s}" % (DRACULA_FOREGROUND, PREFIX_BAR_BG, BAR_BG)
 TAB_STYLE = "fg=%s,bg=%s" % (DRACULA_FOREGROUND, DRACULA_CURRENT_LINE)
 CURRENT_TAB_STYLE = "fg=%s,bg=%s,bold" % (DRACULA_BACKGROUND, DRACULA_PURPLE)
-COLLAPSED_TAB_STYLE = "fg=%s,bg=%s" % (DRACULA_COMMENT, DRACULA_CURRENT_LINE)
 # Styles used inside `#{?client_prefix,...}` separate attributes with spaces:
 # a comma would end the conditional branch. Keys keep the bar background.
 PREFIX_NAME_STYLE = "fg=%s bg=%s bold" % (DRACULA_BACKGROUND, DRACULA_GREEN)
-PREFIX_KEY_STYLE = "fg=%s bold underscore" % DRACULA_CYAN
+PREFIX_KEY_STYLE = "fg=%s bold underscore" % DRACULA_YELLOW
 # Status line indicator label while auto-start or auto-end confirms steps by itself.
 AUTO_STYLE = "fg=%s,bg=%s,bold" % (DRACULA_BACKGROUND, DRACULA_ORANGE)
 AUTO_MARK = "#[%s] auto #[default]" % AUTO_STYLE
+
+
+def _active_style(condition):
+    """Active tab style while `condition` holds, else the inactive tab style.
+
+    The styles sit inside `#{?...}`, so their attributes are separated by spaces.
+    """
+    return "#{?%s,%s,%s}" % (condition, CURRENT_TAB_STYLE.replace(",", " "),
+                             TAB_STYLE.replace(",", " "))
+
+
 # Split layout: the pane title marks the active pane like the active tab and
-# the other one like an inactive tab; the styles sit inside `#{?pane_active,...}`,
-# so their attributes are separated by spaces. Border lines keep one color.
-PANE_TITLE_STYLE = "#{?pane_active,%s,%s}" % (CURRENT_TAB_STYLE.replace(",", " "),
-                                              TAB_STYLE.replace(",", " "))
+# the other one like an inactive tab. Border lines keep one color.
+PANE_TITLE_STYLE = _active_style("pane_active")
 PANE_BORDER_FORMAT = "#[%s] #{%s}#{?#{%s}, [#{%s}],} #[default]" % (
     PANE_TITLE_STYLE, PANE_NAME_OPTION, STATE_OPTION, STATE_OPTION)
 PANE_BORDER_STYLE = "fg=%s" % DRACULA_CURRENT_LINE
 # Split layout tab bar: one tab per named pane in the fixed order agent, run,
 # shell, drawn in the window list entry of the agent window with the same label
 # as a window tab and a fixed index. A tab is expanded while its pane is shown
-# (in the agent window and, while that window is zoomed, the active pane) and
-# styled like the active tab; a collapsed tab is dimmed. Each tab is a user
+# (in the agent window and, while that window is zoomed, the active pane),
+# else collapsed, and carries the glyph of its state. Its style follows the
+# pane title: the active pane of the agent window gets the active tab style,
+# every other pane (expanded or collapsed) the inactive one. Each tab is a user
 # range named after the pane, so a click reaches `MouseDown1Status` with that
 # name in `mouse_status_range`. `default` comes first: it would also reset the
 # range. Other windows (the holding window) draw no entry.
@@ -110,14 +125,15 @@ HELD_CONDITION = "#{==:#{window_name},%s}" % WINDOW_HOLD
 SHOWN_CONDITION = "#{!=:#{window_name},%s}" % WINDOW_HOLD
 PANE_ZOOM_SHOWN = "#{?window_zoomed_flag,#{pane_active},1}"
 PANE_EXPANDED = "#{?%s,0,%s}" % (HELD_CONDITION, PANE_ZOOM_SHOWN)
-PANE_TAB_STYLE = "#{?%s,%s,%s}" % (PANE_EXPANDED, CURRENT_TAB_STYLE.replace(",", " "),
-                                   COLLAPSED_TAB_STYLE.replace(",", " "))
+PANE_CURRENT = "#{?%s,0,#{pane_active}}" % HELD_CONDITION
+PANE_TAB_STYLE = _active_style(PANE_CURRENT)
+PANE_TAB_GLYPH = "#{?%s,%s,%s}" % (PANE_EXPANDED, EXPANDED_GLYPH, COLLAPSED_GLYPH)
 
 
 def _pane_tab(index, name):
     """Tab of the pane named `name`; empty for every other pane."""
     return "#{?#{==:#{%s},%s},#[default]#[range=user|%s]#[%s]%s#[norange default],}" % (
-        PANE_NAME_OPTION, name, name, PANE_TAB_STYLE, _TAB_LABEL % (index, name))
+        PANE_NAME_OPTION, name, name, PANE_TAB_STYLE, _TAB_LABEL % (PANE_TAB_GLYPH, index, name))
 
 
 SPLIT_TAB_FORMAT = "#{?#{==:#{window_name},%s},%s,}" % (
@@ -415,9 +431,9 @@ class Tmux:
         `xclip` enables drag-to-copy. Split draws its own tab per pane over the
         bar background, so the window entry itself keeps the default style.
         """
-        tab_format, tab_style, current_style = (
-            (SPLIT_TAB_FORMAT, "default", "default") if self.panes
-            else (TAB_FORMAT, TAB_STYLE, CURRENT_TAB_STYLE))
+        tab_format, current_format, tab_style, current_style = (
+            (SPLIT_TAB_FORMAT, SPLIT_TAB_FORMAT, "default", "default") if self.panes
+            else (TAB_FORMAT, CURRENT_TAB_FORMAT, TAB_STYLE, CURRENT_TAB_STYLE))
         cmds = [
             self.argv("set-option", "mouse", settings["mouse"]),
             self.argv("set-option", "-g", "set-clipboard", "on"),
@@ -427,7 +443,7 @@ class Tmux:
             self.argv("set-option", "status-left", " #S | "),
             self.argv("set-option", "-g", "window-status-separator", ""),
             self.argv("set-option", "-wg", "window-status-format", tab_format),
-            self.argv("set-option", "-wg", "window-status-current-format", tab_format),
+            self.argv("set-option", "-wg", "window-status-current-format", current_format),
             self.argv("set-option", "-g", "status-style", STATUS_STYLE),
             self.argv("set-option", "-wg", "window-status-style", tab_style),
             self.argv("set-option", "-wg", "window-status-current-style", current_style),

@@ -5,6 +5,7 @@ import io
 import pty
 import re
 import shlex
+import unicodedata
 import unittest
 
 import ctl
@@ -102,7 +103,17 @@ class AttentionTest(helpers.TmpDirCase):
     def test_tab_format_reads_the_state_option(self):
         self.assertIn("#{@runpi_state}", tmuxctl.TAB_FORMAT)
         self.assertIn("#{@runpi_state}", tmuxctl.STATE_LINE)
-        self.assertTrue(tmuxctl.TAB_FORMAT.startswith(" [#I] #W"))
+        self.assertTrue(tmuxctl.TAB_FORMAT.startswith(" \u25b8 [#I] #W"))
+        self.assertTrue(tmuxctl.CURRENT_TAB_FORMAT.startswith(" \u25be [#I] #W"))
+
+    def test_state_glyphs_are_one_cell_wide(self):
+        glyphs = (tmuxctl.EXPANDED_GLYPH, tmuxctl.COLLAPSED_GLYPH)
+        self.assertEqual(glyphs, ("\u25be", "\u25b8"))
+        for glyph in glyphs:
+            with self.subTest(glyph=glyph):
+                self.assertEqual(len(glyph), 1)
+                self.assertEqual(unicodedata.east_asian_width(glyph), "N")
+                self.assertEqual(unicodedata.combining(glyph), 0)
 
     def test_key_hint_words(self):
         s = dict(defaults(), shell="off")
@@ -120,6 +131,20 @@ def render_condition(text, name, truth):
     """Resolve the `#{?name,...}` conditionals as tmux does for one truth value."""
     branch = re.compile(r"#\{\?%s,([^,{}]*),([^,{}]*)\}" % re.escape(name))
     return branch.sub(lambda m: m.group(1 if truth else 2), text)
+
+
+def resolve_pane(text, values):
+    """Resolve a split pane format for one pane: `held` in the holding window or not."""
+    text = text.replace(tmuxctl.HELD_CONDITION, "1" if values["held"] else "0")
+    for name in ("window_zoomed_flag", "pane_active"):
+        bit = "1" if values[name] else "0"
+        text = text.replace("#{%s}" % name, bit).replace("#{?%s," % name, "#{?%s," % bit)
+    branch = re.compile(r"#\{\?([01]),([^,{}]*),([^,{}]*)\}")
+    while True:
+        resolved = branch.sub(lambda m: m.group(2 if m.group(1) == "1" else 3), text)
+        if resolved == text:
+            return text
+        text = resolved
 
 
 def render(text, prefix):
@@ -169,11 +194,13 @@ class StatusFormatTest(unittest.TestCase):
     def test_styles_use_the_dracula_palette(self):
         style = tmuxctl.STATUS_STYLE
         self.assertEqual(render(style, False), "fg=#f8f8f2,bg=#282a36")
-        self.assertEqual(render(style, True), "fg=#f8f8f2,bg=#343746")
+        self.assertEqual(render(style, True), "fg=#f8f8f2,bg=#6272a4")
         self.assertEqual(tmuxctl.TAB_STYLE, "fg=#f8f8f2,bg=#44475a")
         self.assertEqual(tmuxctl.CURRENT_TAB_STYLE, "fg=#282a36,bg=#bd93f9,bold")
         self.assertEqual(tmuxctl.PREFIX_NAME_STYLE, "fg=#282a36 bg=#50fa7b bold")
-        self.assertEqual(tmuxctl.PREFIX_KEY_STYLE, "fg=#8be9fd bold underscore")
+        self.assertEqual(tmuxctl.PREFIX_KEY_STYLE, "fg=#f1fa8c bold underscore")
+        self.assertFalse(hasattr(tmuxctl, "COLLAPSED_TAB_STYLE"))
+        self.assertFalse(hasattr(tmuxctl, "DRACULA_PREFIX_BACKGROUND"))
         self.assertEqual(tmuxctl.AUTO_STYLE, "fg=#282a36,bg=#ffb86c,bold")
         self.assertEqual(tmuxctl.AUTO_MARK, "#[fg=#282a36,bg=#ffb86c,bold] auto #[default]")
 
@@ -183,7 +210,7 @@ class StatusFormatTest(unittest.TestCase):
         color = re.compile(r"#[0-9a-fA-F]{6}\b|colour\d+")
         palette = re.compile(r'DRACULA_[A-Z_]+ = "#[0-9a-f]{6}"')
         found = [l for l in lines if color.search(l)]
-        self.assertEqual(len(found), 9)
+        self.assertEqual(len(found), 8)
         for line in found:
             with self.subTest(line=line):
                 self.assertTrue(palette.fullmatch(line))
@@ -360,8 +387,11 @@ class SplitLayoutTest(helpers.TmpDirCase):
     def test_tabs_layout_keeps_window_tabs(self):
         look = tmuxctl.Tmux("S1").look_commands(defaults())
         opts = {c[-2]: c[-1] for c in look if c[3] == "set-option"}
-        self.assertEqual(tmuxctl.TAB_FORMAT, " [#I] #W#{?#{@runpi_state}, [#{@runpi_state}],} ")
+        label = " [#I] #W#{?#{@runpi_state}, [#{@runpi_state}],} "
+        self.assertEqual(tmuxctl.TAB_FORMAT, " \u25b8" + label)
+        self.assertEqual(tmuxctl.CURRENT_TAB_FORMAT, " \u25be" + label)
         self.assertEqual(opts["window-status-format"], tmuxctl.TAB_FORMAT)
+        self.assertEqual(opts["window-status-current-format"], tmuxctl.CURRENT_TAB_FORMAT)
         self.assertEqual(opts["window-status-style"], tmuxctl.TAB_STYLE)
         self.assertEqual(opts["window-status-current-style"], tmuxctl.CURRENT_TAB_STYLE)
         self.assertEqual([c for c in look if tmuxctl.TAB_CLICK_KEY in c], [])
@@ -370,7 +400,8 @@ class SplitLayoutTest(helpers.TmpDirCase):
         name = "#{@runpi_name}"
         loops = []
         for index, tab in enumerate(("agent", "run", "shell")):
-            label = tmuxctl.TAB_FORMAT.replace("#I", str(index)).replace("#W", tab)
+            label = tmuxctl.TAB_FORMAT.replace(tmuxctl.COLLAPSED_GLYPH, tmuxctl.PANE_TAB_GLYPH, 1)
+            label = label.replace("#I", str(index)).replace("#W", tab)
             item = "#{?#{==:%s,%s},#[default]#[range=user|%s]#[%s]%s#[norange default],}" % (
                 name, tab, tab, tmuxctl.PANE_TAB_STYLE, label)
             panes = "#{P:%s,%s}" % (item, item)
@@ -378,14 +409,38 @@ class SplitLayoutTest(helpers.TmpDirCase):
         self.assertEqual(tmuxctl.SPLIT_TAB_FORMAT,
                          "#{?#{==:#{window_name},agent},%s,}" % "".join(loops))
 
-    def test_expanded_and_collapsed_tab_styles_differ(self):
+    def test_split_tab_states_match_pane_titles(self):
         self.assertEqual(tmuxctl.PANE_EXPANDED, "#{?#{==:#{window_name},collapsed},0,"
                                                 "#{?window_zoomed_flag,#{pane_active},1}}")
-        self.assertEqual(tmuxctl.COLLAPSED_TAB_STYLE, "fg=#6272a4,bg=#44475a")
         self.assertEqual(tmuxctl.PANE_TAB_STYLE,
-                         "#{?%s,fg=#282a36 bg=#bd93f9 bold,fg=#6272a4 bg=#44475a}"
-                         % tmuxctl.PANE_EXPANDED)
-        self.assertNotEqual(tmuxctl.COLLAPSED_TAB_STYLE, tmuxctl.TAB_STYLE)
+                         "#{?#{?#{==:#{window_name},collapsed},0,#{pane_active}},"
+                         "fg=#282a36 bg=#bd93f9 bold,fg=#f8f8f2 bg=#44475a}")
+        active = tmuxctl.CURRENT_TAB_STYLE.replace(",", " ")
+        inactive = tmuxctl.TAB_STYLE.replace(",", " ")
+        expanded, collapsed = tmuxctl.EXPANDED_GLYPH, tmuxctl.COLLAPSED_GLYPH
+        for held, zoomed, pane_active, style, glyph in (
+                (False, False, True, active, expanded),
+                (False, False, False, inactive, expanded),
+                (False, True, True, active, expanded),
+                (False, True, False, inactive, collapsed),
+                (True, False, True, inactive, collapsed),
+                (True, False, False, inactive, collapsed)):
+            values = {"held": held, "window_zoomed_flag": zoomed, "pane_active": pane_active}
+            with self.subTest(**values):
+                self.assertEqual(resolve_pane(tmuxctl.PANE_TAB_STYLE, values), style)
+                self.assertEqual(resolve_pane(tmuxctl.PANE_TAB_GLYPH, values), glyph)
+                if not held:
+                    self.assertEqual(resolve_pane(tmuxctl.PANE_TITLE_STYLE, values), style)
+
+    def test_tab_states_keep_styles_while_prefix_held(self):
+        look = tmuxctl.Tmux("S1", panes=self.PANES).look_commands(defaults())
+        tabs = {c[-2]: c[-1] for c in look if c[3] == "set-option"}
+        for name in ("window-status-format", "window-status-style"):
+            with self.subTest(option=name):
+                self.assertNotIn("client_prefix", tabs[name])
+        for name in ("PANE_TAB_STYLE", "PANE_TAB_GLYPH", "TAB_FORMAT", "CURRENT_TAB_FORMAT"):
+            with self.subTest(constant=name):
+                self.assertNotIn("client_prefix", getattr(tmuxctl, name))
 
     def click(self, tmux, status_range):
         return click_command(tmux, status_range)

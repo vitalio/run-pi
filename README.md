@@ -225,22 +225,28 @@ a session. Only config keys are printed; tokens and environment values never
 appear.
 
 The status line uses the Dracula palette: a dark bar (`#282a36`) with light
-text (`#f8f8f2`), inactive tabs on `#44475a`, and the active tab in bold dark
-text on purple (`#bd93f9`). While the prefix is held the prefix name turns
-into a bold dark label on green (`#50fa7b`), the keys that can be pressed next
-(the first letters and `Tab`) turn bold underlined cyan (`#8be9fd`) without a
-background, and the whole bar turns slightly lighter (`#343746`); tabs keep
-their colors, and the highlight ends after the key. Tabs read `[0] agent` and
-`[1] run`. With the mouse on, terminal text selection needs Shift+drag.
+text (`#f8f8f2`) and tabs in three states, the same in both layouts: the
+active tab in bold dark text on purple (`#bd93f9`), an expanded inactive tab
+on `#44475a`, and a collapsed tab in the same style as the inactive one, told
+apart only by its glyph. Every tab starts with the glyph of its state: `▾`
+expanded, `▸` collapsed. In `tabs` the current window is the active tab and
+every other window is collapsed, so tabs read `▾ [0] agent` and `▸ [1] run`.
+While the prefix is held the prefix name turns into a bold dark label on green
+(`#50fa7b`), the keys that can be pressed next (the first letters and `Tab`)
+turn bold underlined yellow (`#f1fa8c`) without a background, and the whole
+bar turns to `#6272a4`; tabs keep their colors, and the highlight ends after
+the key. With the mouse on, terminal text selection needs Shift+drag.
 Shift+Enter inserts a new line; use Ctrl+J if the terminal cannot report
 modifiers.
 
 With `layout = split` both panes share one window, divided vertically. The
 status line still draws a tab per pane, `[0] agent` and `[1] run`, with the
 same labels and look as in `tabs`. Each tab has a fixed place (agent left, run
-right) and a state: expanded while its pane is shown, styled like the active
-tab, or collapsed while the window is zoomed on the other pane (prefix, then
-`z`), dimmed (`#6272a4` on `#44475a`). A click on a tab shows its pane in its
+right) and a state: expanded (`▾`) while its pane is shown, or collapsed
+(`▸`) while the window is zoomed on the other pane (prefix, then `z`). The tab
+of the active pane is the active tab (purple, like its pane title); the other
+tabs, expanded or collapsed, use the inactive style like the inactive pane
+title. A click on a tab shows its pane in its
 place: a collapsed tab takes the zoomed view and the other tab collapses, an
 expanded tab only gets the focus. Focus switching, the hold key and goto do
 the same. Tab clicks need tmux 3.2 or later and the mouse on. The
@@ -278,8 +284,8 @@ The zoom key (`zoom_key`, default `z` after the prefix, as in plain tmux;
 `zoom_chord` for a prefix-less binding) zooms the active pane of the `split`
 window (agent, run or the expanded shell) to the whole window and back
 (`resize-pane -Z`). While the window is zoomed the tab of the hidden pane is
-dimmed; a click on the agent or run tab, focus, hold and goto show their pane
-in the zoomed view. The key is bound and shown only in `split`.
+collapsed (`▸`); a click on the agent or run tab, focus, hold and goto show
+their pane in the zoomed view. The key is bound and shown only in `split`.
 
 ## Script preview
 

@@ -253,7 +253,7 @@ class TmuxUiTest(unittest.TestCase):
                 ["set-option", "-wg", "allow-rename", "off"],
                 ["set-option", "status-left", " #S | "],
                 ["set-option", "-wg", "window-status-format", tmuxctl.TAB_FORMAT],
-                ["set-option", "-wg", "window-status-current-format", tmuxctl.TAB_FORMAT]):
+                ["set-option", "-wg", "window-status-current-format", tmuxctl.CURRENT_TAB_FORMAT]):
             self.assertIn(expected, cmds)
         tabs = [c for c in cmds if c[1:] and c[-2].startswith("window-status-")
                 and c[1] != "-g"]
@@ -568,7 +568,8 @@ class HelpTabsTest(unittest.TestCase):
     def test_help_describes_split_tabs(self):
         text = ctl.ctl_help_text(defaults())
         self.assertEqual(text.count("a click on a tab shows its pane in its place"), 1)
-        self.assertEqual(text.count("is dimmed"), 1)
+        self.assertEqual(text.count("the tab of the active pane is styled like the active tab"), 1)
+        self.assertEqual(text.count("dimmed"), 0)
 
     def test_help_describes_shell_tab(self):
         text = ctl.ctl_help_text(defaults())

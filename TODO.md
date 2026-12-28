@@ -1,3 +1,32 @@
+### 🔎 [REVIEW] F54: Three tab states shared by both layouts and a more visible prefix bar
+
+> - **Depends on:** `F27`
+> - **Note:** Three shared tab states with state glyphs, prefix bar #6272a4 with yellow keys
+
+Problem: in `split` a collapsed tab (`COLLAPSED_TAB_STYLE`, `#6272a4` on `#44475a`) is hard to read, and both expanded tabs use the active style (`PANE_TAB_STYLE`), so the tab bar does not show which pane is active and does not match the pane titles (`PANE_TITLE_STYLE`). The prefix bar background (`PREFIX_BAR_BG`, `#343746` against `#282a36`) is barely visible.
+
+Agreed:
+- Three tab states, the same meaning in `split` and `tabs`, with two styles and a state glyph:
+  - expanded and active: `CURRENT_TAB_STYLE` (purple), the same as the active pane title;
+  - expanded and inactive: `TAB_STYLE`, the same as the inactive pane title;
+  - collapsed: the same `TAB_STYLE` as expanded and inactive, told apart only by a glyph before the label (like minimized windows of a desktop OS). Every tab carries the glyph of its state; main candidate pair `▾` expanded / `▸` collapsed, fallback an ASCII pair (for example `-` / `+`) when the glyphs render wider than one cell. `COLLAPSED_TAB_STYLE` goes away.
+- `split`: the style of an expanded tab follows whether its pane is the active pane. `tabs`: the current window is active, every other window is collapsed.
+- While the prefix is held the bar background becomes `#6272a4`, and the keys that can be pressed next become bold underlined yellow `#f1fa8c` (new `DRACULA_YELLOW` constant); fallback: the current cyan. The prefix name label stays unchanged.
+- The glyph pair and the key color are chosen by a live check in a real tmux; the task records the chosen ones.
+
+Affected: style constants, `_TAB_LABEL`, `TAB_FORMAT`, `PANE_TAB_STYLE`, `SPLIT_TAB_FORMAT`, `look_commands` in `src/tmuxctl.py`; the status-line look and the split tab section in `README.md`; the help popup in `src/ctl.py` and the help text in `src/cli.py` where they mention the look; `docs/adr/0001-architecture.md` where it describes the tab look; `tests/test_tmuxctl.py`.
+
+Acceptance criteria:
+- In both layouts the tab bar shows the three states as agreed: active purple, inactive and collapsed in one style, collapsed told apart by its glyph; in `split` an expanded tab matches its pane title style for the active and the inactive pane.
+- The glyphs keep the tab bar aligned (one cell each) in the live check.
+- The prefix bar and key styles are the agreed ones; tabs keep their styles while the prefix is held.
+- All styles come from the palette constants; tests with a stub tmux cover the emitted formats for every state in both layouts.
+- README, `--help` and the help popup agree; `python3 build.py --check` and the test suite pass.
+
+Live check (tmux 3.4, en_US.UTF-8): chosen glyphs `▾` (U+25BE) expanded and `▸` (U+25B8) collapsed, one cell each in tmux (`#{w:}`) and wcwidth, East Asian Width `N`; key color `#f1fa8c` (`DRACULA_YELLOW`), contrast 4.21 on `#6272a4` against 3.4 for the cyan fallback.
+
+---
+
 ### 🎯 [NEXT] F53: Start a rule-only session when run-pi runs on a TTY without a bundle
 
 > - **Note:** Bump: MINOR
@@ -56,33 +85,6 @@ Open questions to settle:
 Outcome: an ADR in `docs/adr/` with the agreed protocol, and follow-up tasks for run-pi and for the run-block backlog.
 
 Follow-up wiring (agreed): run-pi follow-up tasks depend on `F41`, since both change the confirm path in `src/broker.py`; the design itself has no prerequisite.
-
----
-
-### 🎯 [NEXT] F54: Three tab states shared by both layouts and a more visible prefix bar
-
-> - **Depends on:** `F27`
-> - **Note:** Bump: MINOR
-
-Problem: in `split` a collapsed tab (`COLLAPSED_TAB_STYLE`, `#6272a4` on `#44475a`) is hard to read, and both expanded tabs use the active style (`PANE_TAB_STYLE`), so the tab bar does not show which pane is active and does not match the pane titles (`PANE_TITLE_STYLE`). The prefix bar background (`PREFIX_BAR_BG`, `#343746` against `#282a36`) is barely visible.
-
-Agreed:
-- Three tab states, the same meaning in `split` and `tabs`, with two styles and a state glyph:
-  - expanded and active: `CURRENT_TAB_STYLE` (purple), the same as the active pane title;
-  - expanded and inactive: `TAB_STYLE`, the same as the inactive pane title;
-  - collapsed: the same `TAB_STYLE` as expanded and inactive, told apart only by a glyph before the label (like minimized windows of a desktop OS). Every tab carries the glyph of its state; main candidate pair `▾` expanded / `▸` collapsed, fallback an ASCII pair (for example `-` / `+`) when the glyphs render wider than one cell. `COLLAPSED_TAB_STYLE` goes away.
-- `split`: the style of an expanded tab follows whether its pane is the active pane. `tabs`: the current window is active, every other window is collapsed.
-- While the prefix is held the bar background becomes `#6272a4`, and the keys that can be pressed next become bold underlined yellow `#f1fa8c` (new `DRACULA_YELLOW` constant); fallback: the current cyan. The prefix name label stays unchanged.
-- The glyph pair and the key color are chosen by a live check in a real tmux; the task records the chosen ones.
-
-Affected: style constants, `_TAB_LABEL`, `TAB_FORMAT`, `PANE_TAB_STYLE`, `SPLIT_TAB_FORMAT`, `look_commands` in `src/tmuxctl.py`; the status-line look and the split tab section in `README.md`; the help popup in `src/ctl.py` and the help text in `src/cli.py` where they mention the look; `docs/adr/0001-architecture.md` where it describes the tab look; `tests/test_tmuxctl.py`.
-
-Acceptance criteria:
-- In both layouts the tab bar shows the three states as agreed: active purple, inactive and collapsed in one style, collapsed told apart by its glyph; in `split` an expanded tab matches its pane title style for the active and the inactive pane.
-- The glyphs keep the tab bar aligned (one cell each) in the live check.
-- The prefix bar and key styles are the agreed ones; tabs keep their styles while the prefix is held.
-- All styles come from the palette constants; tests with a stub tmux cover the emitted formats for every state in both layouts.
-- README, `--help` and the help popup agree; `python3 build.py --check` and the test suite pass.
 
 ---
 
