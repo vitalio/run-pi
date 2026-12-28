@@ -1,20 +1,3 @@
-### 🔎 [REVIEW] F61: Keep the hint letter text color when the prefix is held, change only its background
-
-> - **Note:** Hint letter keeps its text color while the prefix is held; only the background changes
-
-Wish: while the tmux prefix is held, the hint letter has the same text color as the other letters of the word (as when the prefix is not held) on a background that contrasts with the held-prefix bar. The prefix name label stays as it is.
-
-Affected: `PREFIX_KEY_STYLE` and the comments around it in `src/tmuxctl.py`, the README status line description, tests in `tests/test_tmuxctl.py`.
-
-Acceptance criteria:
-- `PREFIX_KEY_STYLE` sets no `fg`; the letter text is the same as with `HINT_KEY_STYLE`, bold stays.
-- Its `bg` is a palette color that differs from the held-prefix bar background (`PREFIX_BAR_BG`) and keeps the light text legible, so it is not the yellow used today.
-- `PREFIX_NAME_STYLE` is unchanged.
-- The README and the comments describe the new look.
-- The repository verification commands and the test suite pass.
-
----
-
 ### 🎯 [NEXT] F58: Auto-focus always switches and scrolls the target to the bottom
 
 > - **Note:** Bump: PATCH

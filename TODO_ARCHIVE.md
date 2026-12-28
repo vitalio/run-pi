@@ -1,3 +1,20 @@
+### ✅ [DONE] F61: Keep the hint letter text color when the prefix is held, change only its background
+
+> - **Note:** 2026-12-29, review passed: hint letter keeps text color, bg #282a36 differs from held-prefix bar; tests and build check pass
+
+Wish: while the tmux prefix is held, the hint letter has the same text color as the other letters of the word (as when the prefix is not held) on a background that contrasts with the held-prefix bar. The prefix name label stays as it is.
+
+Affected: `PREFIX_KEY_STYLE` and the comments around it in `src/tmuxctl.py`, the README status line description, tests in `tests/test_tmuxctl.py`.
+
+Acceptance criteria:
+- `PREFIX_KEY_STYLE` sets no `fg`; the letter text is the same as with `HINT_KEY_STYLE`, bold stays.
+- Its `bg` is a palette color that differs from the held-prefix bar background (`PREFIX_BAR_BG`) and keeps the light text legible, so it is not the yellow used today.
+- `PREFIX_NAME_STYLE` is unchanged.
+- The README and the comments describe the new look.
+- The repository verification commands and the test suite pass.
+
+---
+
 ### ✅ [DONE] B18: Launcher spawns one tmux process per command
 
 > - **Note:** 2026-12-29, review passed: one batched tmux call for post-pane commands, constant invocation count tested, failure aborts launch, suite green
@@ -429,30 +446,7 @@ Acceptance criteria:
 
 ---
 
-### ✅ [DONE] B14: Run the run binary and the runner resolved at launch inside the tmux windows
-
-> - **Note:** 2026-12-28, review passed: run and the runner resolved once and passed by absolute path; tests, build check pass
-
-Problem: a launcher starts `run-pi` with a pinned toolchain directory first on `PATH` so that `run-pi`, the `run` used by the broker and the runner are the pinned copies. Today only `run-pi` itself is started by absolute path; `run` and the runner are passed by name and resolved again inside the windows, where the shell started by tmux (`default-shell -c`) may change `PATH` in its startup files, so a different `run` or runner can be executed than the one checked with `shutil.which` at launch.
-
-Findings (investigated):
-- Every tmux command uses a private per-session server (`tmux -L run-pi-<session>`, `Tmux.argv` in `src/tmuxctl.py`) that run-pi starts itself (`start-server` + `new-session`), so an unrelated running tmux server and its global environment do not affect the windows.
-- Both windows get the caller environment plus the `RUN_PI_*` contract (`_child_env(env, contract)` in `src/launcher.py`), including the caller `PATH`.
-- The broker in the run window and `ctl` are started by absolute path (`sys.executable` + `os.path.abspath(sys.argv[0])` in `_launch_bound`).
-- `run` is passed by name: `cli.main` calls `launch(...)` without `run_bin`, so the handoff and `RunCli` get `"run"` and the broker resolves it from the window `PATH` on each call.
-- The runner (the command after `--`, or `pi`) is passed by name in the agent window command (`shlex.join(runner)` in `Tmux.pane_shell`).
-
-Required: resolve `run` and `runner[0]` once at launch with `shutil.which` on the caller `PATH` and pass the absolute paths on: `run` through the handoff to `RunCli` in `serve_pane`, the runner as the first word of the agent window command. A missing binary keeps the explicit error before launch. `--dry-run` prints the resolved `run` path, the resolved runner and the `PATH` given to the windows (one line; both windows share the environment). No new environment variable or config key.
-
-Acceptance criteria:
-- With two `run` stubs on `PATH`, the broker calls the earlier one by absolute path, even when the window `PATH` differs from the caller `PATH`.
-- The agent window command starts the runner by its absolute path, for the default `pi` runner and for a `--` command.
-- The tmux commands target only the private server (`-L run-pi-<session>`) and carry the absolute paths.
-- `--dry-run` output shows the resolved `run`, runner and `PATH`; the `--dry-run` row of `--help` (`src/cli.py`) and `README.md` change together; README tests pass.
-- Tests with stub `run` and stub tmux cover the cases above.
-
----
-
+- ✅ [DONE] B14: Run the run binary and the runner resolved at launch inside the tmux windows — *2026-12-28, review passed: run and the runner resolved once and passed by absolute path; tests, build check pass*
 - ✅ [DONE] F44: Drawn tabs with expanded/collapsed state in the split layout — *2026-12-28, review passed: split tabs, range click binding and shared expand operation verified by tests and a real tmux format check*
 - ✅ [DONE] F45: Live focus switch in the menu and a layout-dependent focus default — *2026-12-28, review passed: live focus switch and layout default verified; follow-up B13 recorded*
 - ✅ [DONE] F43: Default layout auto and highlighted active pane title instead of border color — *2026-12-28, Review passed: default auto layout; active pane marked by title style; border lines equal; tests, docs and build verified*
