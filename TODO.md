@@ -1,3 +1,52 @@
+### 🎯 [NEXT] F53: Start a rule-only session when run-pi runs on a TTY without a bundle
+
+> - **Note:** Bump: MINOR
+
+Wish: run-pi can be started on its own like `run`: without `-s` and without a bundle on stdin it starts a rule-only session, so the agent gets the rules for working with the tool. Today `main` in `src/cli.py` fails with "bind a session with -s SESSION or pipe a bundle on stdin".
+
+Affected: `main` in `src/cli.py`, `RunCli.start` in `src/runcli.py` (`run --start --confirm --json-out` without a bundle on the TTY), the `-s` help row in `src/cli.py` and README together, the launch statement in `docs/adr/0001-architecture.md`, tests in `tests/test_cli.py` and `tests/test_runcli.py`.
+
+Acceptance criteria:
+- Without `-s` and with stdin on a TTY, run-pi starts a rule-only session through `run --start` and launches the agent bound to it; cancelling the START SESSION card still exits with 130.
+- A piped bundle still starts a session from it; an empty piped bundle still fails with the existing error.
+- `--help`, README and the ADR describe the three start modes consistently; the README help parity tests pass.
+- `python3 build.py --check` and the test suite pass.
+
+---
+
+### 🎯 [NEXT] D6: Design: tmux key that interrupts a running step
+
+Wish: a tmux key after the prefix (like the hold key) interrupts a step that hangs in the run pane; the run pane, the broker and the session stay alive and the agent can continue. Observed: Ctrl+C in the run pane closes the whole run pane (likely the SIGINT also reaches the broker that runs the step as a child; not verified).
+
+Agreed: the trigger is a host-side tmux binding through `run-pi ctl` like hold (`src/tmuxctl.py`, `src/ctl.py`); the container socket protocol gets no new action.
+
+Open questions to settle:
+- Which process gets which signal so only the step stops (the `run` child started by `RunCli.execute` in `src/runcli.py`, or the step process group), and how ctl learns its pid (for example a file in the hold dir written by `src/broker.py`).
+- What `run` does on that signal during a step (recorded as failed or interrupted, END STEP shown or not); changes needed there go to the run-block backlog.
+- What the model gets back from the interrupted call.
+- Behavior when no step runs or a card waits for confirmation.
+- Key name, default letter, chord and menu entry without clashing with existing keys (`src/config.py`).
+
+Outcome: an ADR in `docs/adr/` with the agreed design and follow-up implementation tasks.
+
+---
+
+### 🎯 [NEXT] B16: Reopen of a completed session still asks with auto_reopen on
+
+> - **Note:** Bump: PATCH
+
+Problem: with `auto_reopen = on` (the default since F51, `run-pi config` shows `auto_reopen default on`) the operator still gets the reopen question when the agent continues a completed or archived session. Likely cause (not verified): `build_env` in `src/runcli.py` exports `RUN_BLOCK_AUTO_CONFIRM_REOPEN` as `1`/`0`, while `run -h` (run 0.78.2) documents `RUN_BLOCK_AUTO_CONFIRM_REOPEN=off|on`.
+
+Required first: confirm the cause against `run` (for example a reopen of a completed scratch session with each value); if the cause differs, record the finding in this task before fixing.
+
+Acceptance criteria:
+- With `auto_reopen = on` the broker reopen (`_reopen` in `src/broker.py`, `RunCli.reopen` in `src/runcli.py`) proceeds without the question; with `off` the question stays.
+- The exported value matches the documented `run` contract; `tests/test_runcli.py` asserts the exact values for both settings.
+- The ADR statement on the `auto_reopen` mapping in `docs/adr/0001-architecture.md` matches the code.
+- `python3 build.py --check` and the test suite pass.
+
+---
+
 ### 🎯 [NEXT] L1: Review AGENTS.md: remove implementation details
 
 > - **Depends on:** `L2`
