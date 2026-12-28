@@ -13,7 +13,7 @@ import sys
 
 from broker import Broker  # build: local
 from runcli import RunCli, RunError, done_path, hold_path  # build: local
-from tmuxctl import Tmux, TmuxError, hint_line  # build: local
+from tmuxctl import Tmux, TmuxError, hint_line, panes_from, resolve_layout  # build: local
 
 EXT_SOURCE = None  # build: ext-source
 EXT_NAME = "run_tool.js"
@@ -23,6 +23,8 @@ CONTRACT_KEYS = (
     "RUN_PI_SESSION", "RUN_PI_RO_DIR", "RUN_PI_RW_DIR", "RUN_PI_SOCKET",
     "RUN_PI_SYSTEM_FILE", "RUN_PI_USER_FILE", "RUN_PI_EXT_FILE", "RUN_PI_EXTENSIONS",
     "RUN_PI_MODEL", "RUN_PI_THINKING", "RUN_PI_SESSION_DIR", "RUN_PI_RESUME")
+# Placeholder pane ids shown by --dry-run for the split layout (real ids exist only at launch).
+DRY_PANES = {"agent": "<agent-pane>", "run": "<run-pane>"}
 
 
 class LauncherError(Exception):
@@ -210,6 +212,16 @@ def open_tty():
         raise LauncherError("cannot open terminal %s: %s" % (path, exc.strerror or exc))
 
 
+def terminal_columns(tty):
+    """Terminal width at launch (the attach terminal, else stdout), or None."""
+    for fd in ([tty.fileno()] if tty is not None else []) + [1]:
+        try:
+            return os.get_terminal_size(fd).columns
+        except OSError:
+            continue
+    return None
+
+
 def _child_env(base, contract):
     env = {k: v for k, v in base.items() if k != "TMUX" and k not in CONTRACT_KEYS}
     env.update(contract)
@@ -288,30 +300,42 @@ def _launch_bound(settings, session, cmd, env, dry_run, run_bin, pi_bin, tmux_bi
     serve = serve_argv or [sys.executable, os.path.abspath(sys.argv[0])]
     serve = list(serve) + ["--serve-pane", layout.handoff]
     tmux = Tmux(session, tmux_bin)
+    split = resolve_layout(settings, terminal_columns(tty)) == "split"
     cwd = os.getcwd()
     ctl = ["env", "RUN_PI_STATE_DIR=" + os.path.abspath(settings["state_dir"])]
     ctl += list(serve_argv or [sys.executable, os.path.abspath(sys.argv[0])])
     ctl += ["ctl", "-s", session]
-    commands = (tmux.start_commands(runner, serve, cwd)
-                + tmux.key_commands(tmux.version(env))
-                + tmux.look_commands(settings, bool(shutil.which("xclip")))
-                + tmux.ui_commands(settings, ctl) + [tmux.attach()])
+    start = tmux.start_commands(runner, serve, cwd, settings["split_ratio"] if split else None)
+    version, xclip = tmux.version(env), bool(shutil.which("xclip"))
+
+    def finish(panes):
+        """Commands after both panes exist; split bindings need the pane ids."""
+        bound = Tmux(session, tmux_bin, panes)
+        return (bound.key_commands(version) + bound.look_commands(settings, xclip)
+                + bound.ui_commands(settings, ctl) + [bound.attach()])
     if dry_run:
-        out.write(_format_plan(layout, contract, runner, commands))
+        out.write(_format_plan(layout, contract, runner,
+                               start + finish(DRY_PANES if split else None)))
         return 0
     for binary in (tmux_bin, runner[0]):
         if not shutil.which(binary):
             raise LauncherError("cannot find executable: %s" % binary)
     try:
         with session_lock(layout):
-            return _run_locked(layout, settings, runcli, env, contract, commands,
+            return _run_locked(layout, settings, runcli, env, contract, (start, finish, split),
                                tmux, run_bin, tmux_bin, tty, wrapped=bool(cmd))
     except OSError as exc:
         raise LauncherError("cannot prepare %s: %s" % (layout.base, exc.strerror or exc))
 
 
-def _run_locked(layout, settings, runcli, env, contract, commands, tmux, run_bin,
+def _run_locked(layout, settings, runcli, env, contract, plan, tmux, run_bin,
                 tmux_bin, tty, wrapped=False):
+    """Start tmux and attach; `plan` is (start commands, finish(panes), split).
+
+    The handoff is written after the agent pane exists, so it can carry the
+    agent pane id; the broker in the run pane reads its own id from TMUX_PANE.
+    """
+    start, finish, split = plan
     token = secrets.token_hex(32)
     prepare(layout, settings, runcli, token)
     _clear_marker(layout)
@@ -319,10 +343,16 @@ def _run_locked(layout, settings, runcli, env, contract, commands, tmux, run_bin
                "tmux": tmux_bin, "run": run_bin, "wrapped": wrapped}
     if os.path.exists(layout.handoff):
         os.unlink(layout.handoff)
-    _write_private(layout.handoff, json.dumps(handoff), 0o600)
     child = _child_env(env, contract)
     try:
         try:
+            agent = tmux.execute(start[0], child).strip()
+            handoff["agent_pane"] = agent if split else None
+            _write_private(layout.handoff, json.dumps(handoff), 0o600)
+            run = tmux.execute(start[1], child).strip()
+            for argv in start[2:]:
+                tmux.execute(argv, child)
+            commands = finish(panes_from(agent, run) if split else None)
             for argv in commands[:-1]:
                 tmux.execute(argv, child)
         except TmuxError as exc:
@@ -342,10 +372,12 @@ def serve_pane(handoff_path, base_env):
         os.unlink(handoff_path)
         settings, session, token = doc["settings"], doc["session"], doc["token"]
         layout = Layout(settings, session)
-    except (OSError, ValueError, KeyError, LauncherError):
+        agent = doc.get("agent_pane")
+        panes = panes_from(agent, base_env.get("TMUX_PANE", "")) if agent else None
+    except (OSError, ValueError, KeyError, LauncherError, TmuxError):
         print("run-pi: error: cannot read launch state", file=sys.stderr)
         return 1
-    tmux = Tmux(session, doc.get("tmux", "tmux"))
+    tmux = Tmux(session, doc.get("tmux", "tmux"), panes)
     runcli = RunCli(settings, base_env, hold_file=hold_path(layout.hold),
                     run_bin=doc.get("run", "run"))
     broker = Broker(session, token, layout.socket, runcli, settings, layout.work,

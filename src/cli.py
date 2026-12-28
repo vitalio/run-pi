@@ -59,6 +59,10 @@ _OPTIONS = [
      "'ctl sticky off' (config: auto_max_steps; default 0 = no limit)."),
     ("--focus manual|auto", "manual never switches the visible window; auto shows the run window "
      "while a card needs input and the agent window afterwards (config: focus; default auto)."),
+    ("--layout tabs|split|auto", "tabs: agent and run windows as tabs; split: one window "
+     "with the agent pane left (split_ratio percent, default 50) and the run pane right; "
+     "auto: split when the terminal has at least split_min_cols columns (default 160) at "
+     "launch (config: layout; default tabs)."),
     ("--menu-items LIST", "Comma list of menu entries to show: hold, goto, hold_all, auto_start, "
      "auto_end, auto_reopen, help, quit (config: menu_items; default all)."),
     ("-n, --dry-run", "Print the env contract, runner, and tmux commands; change nothing."),
@@ -80,7 +84,8 @@ _NOTES = [
     "Precedence: flag > [default] section of the config file > built-in default.",
     "Config keys: model, thinking, extensions, auto_start, auto_allow, "
     "auto_end_bytes, auto_reopen, auto_max_steps, large_output_bytes, "
-    "tool_result_max_bytes, menu_items, mouse, focus, bell_confirm, bell_reply, prefix, "
+    "tool_result_max_bytes, menu_items, mouse, focus, layout, split_ratio, split_min_cols, "
+    "bell_confirm, bell_reply, prefix, "
     "hold_key, goto_key, help_key, menu_key, quit_key, hold_chord, goto_chord, help_chord, "
     "menu_chord, quit_chord.",
     "Keys inside the tmux session are pressed after the prefix (default C-b): "
@@ -105,6 +110,9 @@ _NOTES = [
     "By default (focus = auto) the broker also switches windows itself (run window "
     "while a card needs input, agent window afterwards); focus = manual never "
     "switches the visible window.",
+    "In layout = split the pane borders show the titles agent and run with the same "
+    "state labels as the tabs; focus, hold and goto select panes instead of windows. "
+    "The width for layout = auto is checked once at launch.",
     "mouse (on|off, default on) sets the tmux mouse option: tabs are clickable and the "
     "wheel scrolls tmux history. With the mouse on, terminal text selection needs "
     "Shift+drag; when xclip is installed, a drag in copy mode copies to the clipboard.",
@@ -162,6 +170,7 @@ def _build_parser():
     p.add_argument("--auto-max-steps")
     p.add_argument("--menu-items")
     p.add_argument("--focus")
+    p.add_argument("--layout")
     p.add_argument("-n", "--dry-run", action="store_true")
     p.add_argument("--update", action="store_true")
     p.add_argument("--uninstall", action="store_true")
@@ -219,6 +228,7 @@ def flag_values(ns):
         "auto_max_steps": ns.auto_max_steps,
         "menu_items": ns.menu_items,
         "focus": ns.focus,
+        "layout": ns.layout,
     }
 
 

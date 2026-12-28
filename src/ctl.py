@@ -5,7 +5,7 @@ import sys
 
 from config import ConfigError, load_settings, state_dir  # build: local
 from config import BINDINGS, DEFAULT_AUTO_END_BYTES, KEY_NAMES  # build: local
-from tmuxctl import AUTO_MARK, Tmux, TmuxError, readable_key  # build: local
+from tmuxctl import AUTO_MARK, Tmux, TmuxError, parse_panes, readable_key  # build: local
 from launcher import Layout, LauncherError  # build: local
 from runcli import hold_path, limit_path, sticky_path  # build: local
 from runcli import read_auto, touch, write_auto  # build: local
@@ -82,9 +82,9 @@ def set_switch(hold_dir, settings, name, mode):
     return on
 
 
-def show_menu(session, settings, hold_dir, tmux_bin, ctl, env):
+def show_menu(session, settings, hold_dir, tmux_bin, ctl, env, panes=None):
     """Open the tmux menu built from the live state."""
-    tmux = Tmux(session, tmux_bin)
+    tmux = Tmux(session, tmux_bin, panes)
     tmux.execute(tmux.menu_command(settings, ctl, switch_state(hold_dir, settings)), env)
 
 
@@ -161,6 +161,11 @@ def _flags(rest, keys, extra=()):
     return {names[f]: v for f, v in zip(rest[::2], rest[1::2])}
 
 
+def _panes(flags):
+    """Pane ids from `--panes AGENT,RUN` (split layout), else None (tabs)."""
+    return parse_panes(flags["panes"]) if "panes" in flags else None
+
+
 def _set_command(session, rest, env, out):
     if not rest or rest[0] not in SWITCHES:
         raise CtlError("set expects one of: %s" % ", ".join(SWITCHES))
@@ -180,12 +185,14 @@ def _status_command(session, rest, env, out):
 
 
 def _menu_command(session, rest, env):
-    flags = _flags(rest, MENU_KEYS, ("tmux", "ctl_cmd"))
+    flags = _flags(rest, MENU_KEYS, ("tmux", "ctl_cmd", "panes"))
+    panes = _panes(flags)
+    flags.pop("panes", None)
     tmux_bin, ctl_cmd = flags.pop("tmux", "tmux"), flags.pop("ctl_cmd", None)
     if not ctl_cmd:
         raise CtlError("menu requires --ctl-cmd")
     show_menu(session, load_settings(env, flags), _hold_dir(env, session), tmux_bin,
-              shlex.split(ctl_cmd), env)
+              shlex.split(ctl_cmd), env, panes)
 
 
 def ctl_main(argv, env, out=None):
@@ -212,7 +219,8 @@ def ctl_main(argv, env, out=None):
             _status_command(session, rest, env, out)
             return 0
         if cmd == "goto":
-            Tmux(session, _flags(rest, (), ("tmux",)).get("tmux", "tmux")).goto()
+            flags = _flags(rest, (), ("tmux", "panes"))
+            Tmux(session, flags.get("tmux", "tmux"), _panes(flags)).goto()
             return 0
         if cmd == "sticky" and len(rest) > 1 or cmd != "sticky" and rest:
             raise CtlError("unexpected argument: %s" % (rest[-1] if rest else ""))

@@ -189,5 +189,34 @@ class MenuItemsTest(TmpDirCase):
         self.assertEqual(s["menu_items"], ["quit"])
 
 
+class LayoutKeysTest(unittest.TestCase):
+    def test_layout_defaults_and_choices(self):
+        from config import ConfigError, defaults, parse_value
+        d = defaults()
+        self.assertEqual((d["layout"], d["split_ratio"], d["split_min_cols"]), ("tabs", 50, 160))
+        for value in ("tabs", "split", "auto"):
+            with self.subTest(value=value):
+                self.assertEqual(parse_value("layout", value), value)
+        with self.assertRaises(ConfigError):
+            parse_value("layout", "grid")
+
+    def test_split_ratio_range(self):
+        from config import ConfigError, parse_value
+        for raw, want in (("10", 10), ("50", 50), ("90", 90)):
+            with self.subTest(raw=raw):
+                self.assertEqual(parse_value("split_ratio", raw), want)
+        for raw in ("9", "91", "0", "x", "-5", ""):
+            with self.subTest(raw=raw), self.assertRaises(ConfigError) as ctx:
+                parse_value("split_ratio", raw)
+            self.assertIn("expected integer 10-90", str(ctx.exception))
+
+    def test_split_min_cols_is_positive(self):
+        from config import ConfigError, parse_value
+        self.assertEqual(parse_value("split_min_cols", "1"), 1)
+        with self.assertRaises(ConfigError) as ctx:
+            parse_value("split_min_cols", "0")
+        self.assertIn("expected integer >= 1", str(ctx.exception))
+
+
 if __name__ == "__main__":
     unittest.main()

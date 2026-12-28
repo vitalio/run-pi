@@ -8,6 +8,8 @@ SECTION = "default"
 MENU_ITEMS = ("hold", "goto", "hold_all", "auto_start", "auto_end", "auto_reopen", "help", "quit")
 # Byte limit used when the menu switches auto-end on and auto_end_bytes is 0.
 DEFAULT_AUTO_END_BYTES = 20000
+# Window layouts: tabs (two windows), split (two panes), auto (split when wide).
+LAYOUTS = ("tabs", "split", "auto")
 THINKING_LEVELS = ("off", "minimal", "low", "medium", "high", "xhigh")
 _CATEGORY_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 _KEY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
@@ -34,13 +36,15 @@ def _choice(choices):
     return parse
 
 
-def _int(minimum):
+def _int(minimum, maximum=None):
     def parse(key, raw):
         value = raw.strip()
-        if not (value.isascii() and value.isdigit()) or int(value) < minimum:
-            raise ConfigError("invalid value for '%s': %r (expected integer >= %d)"
-                              % (key, value, minimum))
-        return int(value)
+        number = int(value) if value.isascii() and value.isdigit() else None
+        if number is None or number < minimum or maximum is not None and number > maximum:
+            expected = ("integer %d-%d" % (minimum, maximum) if maximum is not None
+                        else "integer >= %d" % minimum)
+            raise ConfigError("invalid value for '%s': %r (expected %s)" % (key, value, expected))
+        return number
     return parse
 
 
@@ -102,6 +106,9 @@ SCHEMA = {
     "menu_items": (list(MENU_ITEMS), _menu_items),
     "mouse": ("on", _choice(("on", "off"))),
     "focus": ("auto", _choice(("manual", "auto"))),
+    "layout": ("tabs", _choice(LAYOUTS)),
+    "split_ratio": (50, _int(10, 90)),
+    "split_min_cols": (160, _int(1)),
     "bell_confirm": ("off", _choice(("on", "off"))),
     "bell_reply": ("off", _choice(("on", "off"))),
     "prefix": ("C-b", _tmux_key),

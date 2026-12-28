@@ -154,5 +154,13 @@ class MainTest(TmpDirCase):
         self.assertIn("launch state", err)
 
 
+class LayoutFlagTest(unittest.TestCase):
+    def test_layout_flag_maps_to_config_key(self):
+        import cli
+        ns, _ = cli.parse_args(["--layout", "split"])
+        self.assertEqual(cli.flag_values(ns)["layout"], "split")
+        self.assertIsNone(cli.flag_values(cli.parse_args([])[0])["layout"])
+
+
 if __name__ == "__main__":
     unittest.main()

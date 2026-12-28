@@ -13,6 +13,8 @@ SECTION = "default"
 MENU_ITEMS = ("hold", "goto", "hold_all", "auto_start", "auto_end", "auto_reopen", "help", "quit")
 # Byte limit used when the menu switches auto-end on and auto_end_bytes is 0.
 DEFAULT_AUTO_END_BYTES = 20000
+# Window layouts: tabs (two windows), split (two panes), auto (split when wide).
+LAYOUTS = ("tabs", "split", "auto")
 THINKING_LEVELS = ("off", "minimal", "low", "medium", "high", "xhigh")
 _CATEGORY_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 _KEY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
@@ -39,13 +41,15 @@ def _choice(choices):
     return parse
 
 
-def _int(minimum):
+def _int(minimum, maximum=None):
     def parse(key, raw):
         value = raw.strip()
-        if not (value.isascii() and value.isdigit()) or int(value) < minimum:
-            raise ConfigError("invalid value for '%s': %r (expected integer >= %d)"
-                              % (key, value, minimum))
-        return int(value)
+        number = int(value) if value.isascii() and value.isdigit() else None
+        if number is None or number < minimum or maximum is not None and number > maximum:
+            expected = ("integer %d-%d" % (minimum, maximum) if maximum is not None
+                        else "integer >= %d" % minimum)
+            raise ConfigError("invalid value for '%s': %r (expected %s)" % (key, value, expected))
+        return number
     return parse
 
 
@@ -107,6 +111,9 @@ SCHEMA = {
     "menu_items": (list(MENU_ITEMS), _menu_items),
     "mouse": ("on", _choice(("on", "off"))),
     "focus": ("auto", _choice(("manual", "auto"))),
+    "layout": ("tabs", _choice(LAYOUTS)),
+    "split_ratio": (50, _int(10, 90)),
+    "split_min_cols": (160, _int(1)),
     "bell_confirm": ("off", _choice(("on", "off"))),
     "bell_reply": ("off", _choice(("on", "off"))),
     "prefix": ("C-b", _tmux_key),
@@ -1032,6 +1039,13 @@ TAB_FORMAT = " [#I] #W#{?#{%s}, [#{%s}],} " % (STATE_OPTION, STATE_OPTION)
 # Status line prefix listing every window that has a state.
 _STATE_ITEM = "#{?#{%s},#W: #{%s} | ,}" % (STATE_OPTION, STATE_OPTION)
 STATE_LINE = "#{W:%s,%s}" % (_STATE_ITEM, _STATE_ITEM)
+# Split layout: pane option naming the pane (agent, run); the pane border
+# title and the status prefix read it next to the pane state.
+PANE_NAME_OPTION = "@runpi_name"
+PANE_BORDER_FORMAT = " #{%s}#{?#{%s}, [#{%s}],} " % (PANE_NAME_OPTION, STATE_OPTION, STATE_OPTION)
+_PANE_STATE_ITEM = "#{?#{%s},#{%s}: #{%s} | ,}" % (STATE_OPTION, PANE_NAME_OPTION, STATE_OPTION)
+PANE_STATE_LINE = "#{P:%s,%s}" % (_PANE_STATE_ITEM, _PANE_STATE_ITEM)
+PANE_ID_RE = re.compile(r"^%\d+$")
 COPY_TABLES = ("copy-mode", "copy-mode-vi")
 CLIPBOARD_COPY = "xclip -selection clipboard -in"
 
@@ -1082,6 +1096,9 @@ PREFIX_KEY_STYLE = "fg=%s bold underscore" % DRACULA_CYAN
 # Status line indicator label while auto-start or auto-end confirms steps by itself.
 AUTO_STYLE = "fg=%s,bg=%s,bold" % (DRACULA_BACKGROUND, DRACULA_ORANGE)
 AUTO_MARK = "#[%s] auto #[default]" % AUTO_STYLE
+# Split layout pane borders: inactive like an inactive tab, active like the active tab.
+PANE_BORDER_STYLE = "fg=%s" % DRACULA_CURRENT_LINE
+PANE_ACTIVE_BORDER_STYLE = "fg=%s" % DRACULA_PURPLE
 
 
 def _prefix_mark(style, pad=""):
@@ -1222,15 +1239,46 @@ def pick_attention(rows):
     return None
 
 
+def resolve_layout(settings, columns):
+    """Layout for this launch: `auto` is `split` when `columns` (checked once) is wide enough."""
+    if settings["layout"] != "auto":
+        return settings["layout"]
+    wide = columns is not None and columns >= settings["split_min_cols"]
+    return "split" if wide else "tabs"
+
+
+def panes_from(agent, run):
+    """Pane id map of the split layout; ids must look like `%N`."""
+    for pane in (agent, run):
+        if not PANE_ID_RE.match(pane):
+            raise TmuxError("tmux: unexpected pane id %r" % pane[:20])
+    return {WINDOW_PI: agent, WINDOW_RUN: run}
+
+
+def parse_panes(text):
+    """`AGENT,RUN` pane ids (the `--panes` flag value) to a pane id map."""
+    parts = text.split(",")
+    if len(parts) != 2:
+        raise TmuxError("--panes expects AGENT,RUN pane ids")
+    return panes_from(*parts)
+
+
+def pane_flags(panes):
+    """`--panes AGENT,RUN` for ctl in the split layout; empty in tabs."""
+    return ["--panes", "%s,%s" % (panes[WINDOW_PI], panes[WINDOW_RUN])] if panes else []
+
+
 def quit_command(tmux):
     return ["confirm-before", "-p", "Quit run-pi and stop the agent? (y/n)",
             shlex.join(["kill-session", "-t", tmux.name])]
 
 
 class Tmux:
-    def __init__(self, session, binary="tmux"):
+    def __init__(self, session, binary="tmux", panes=None):
+        """`panes` maps agent/run to pane ids in the split layout; None means tabs."""
         self.binary = binary
         self.name = "run-pi-" + session
+        self.panes = panes
 
     def argv(self, *args):
         return [self.binary, "-L", self.name] + list(args)
@@ -1242,26 +1290,33 @@ class Tmux:
                 "status %%s; press Enter\\n' $rc; read -r _; fi; %s"
                 % (shlex.join(runner), kill))
 
-    def start_commands(self, runner, serve, cwd):
+    def start_commands(self, runner, serve, cwd, split_ratio=None):
         """Return the tmux argv lists that create both windows (agent window selected).
 
         The run window is created detached and the agent window is selected
-        explicitly, so focus starts on the agent output.
+        explicitly, so focus starts on the agent output. With `split_ratio`
+        (percent of the width for the agent) the run pane is split off the
+        agent window to the right instead, detached so the agent pane keeps
+        the focus; both creating commands then print their pane id.
         """
+        print_id = ["-P", "-F", "#{pane_id}"] if split_ratio else []
         # history-limit must be set before the first pane exists, so it shares
         # one tmux invocation with new-session (start-server keeps it alive).
         first = _chain([
             ["start-server"],
             ["set-option", "-g", "history-limit", HISTORY_LIMIT],
-            ["new-session", "-d", "-s", self.name, "-n", WINDOW_PI, "-c", cwd,
-             self.pane_shell(runner)],
+            ["new-session", "-d", "-s", self.name, "-n", WINDOW_PI, "-c", cwd]
+            + print_id + [self.pane_shell(runner)],
         ])
-        return [
-            self.argv(*first),
-            self.argv("new-window", "-d", "-t", "%s:1" % self.name, "-n", WINDOW_RUN, "-c", cwd,
-                      shlex.join(serve)),
-            self.argv("select-window", "-t", "%s:%s" % (self.name, WINDOW_PI)),
-        ]
+        if split_ratio:
+            second = self.argv("split-window", "-h", "-d", "-l", "%d%%" % (100 - split_ratio),
+                               "-t", self._window(WINDOW_PI), "-c", cwd, *print_id,
+                               shlex.join(serve))
+        else:
+            second = self.argv("new-window", "-d", "-t", "%s:1" % self.name, "-n", WINDOW_RUN,
+                               "-c", cwd, shlex.join(serve))
+        return [self.argv(*first), second,
+                self.argv("select-window", "-t", self._window(WINDOW_PI))]
 
     def version(self, env=None):
         """Return the (major, minor) tmux version, or None when unknown."""
@@ -1287,7 +1342,10 @@ class Tmux:
         return cmds
 
     def look_commands(self, settings, xclip=False):
-        """Tabs, status-line look, mouse, clipboard; `xclip` enables drag-to-copy."""
+        """Tabs, pane borders (split), status-line look, mouse, clipboard.
+
+        `xclip` enables drag-to-copy.
+        """
         cmds = [
             self.argv("set-option", "mouse", settings["mouse"]),
             self.argv("set-option", "-g", "set-clipboard", "on"),
@@ -1302,6 +1360,16 @@ class Tmux:
             self.argv("set-option", "-wg", "window-status-style", TAB_STYLE),
             self.argv("set-option", "-wg", "window-status-current-style", CURRENT_TAB_STYLE),
         ]
+        if self.panes:
+            cmds += [
+                self.argv("set-option", "-wg", "pane-border-status", "top"),
+                self.argv("set-option", "-wg", "pane-border-format", PANE_BORDER_FORMAT),
+                self.argv("set-option", "-wg", "pane-border-style", PANE_BORDER_STYLE),
+                self.argv("set-option", "-wg", "pane-active-border-style",
+                          PANE_ACTIVE_BORDER_STYLE),
+            ]
+            cmds += [self.argv("set-option", "-p", "-t", self.panes[w], PANE_NAME_OPTION, w)
+                     for w in (WINDOW_PI, WINDOW_RUN)]
         if xclip:
             for table in COPY_TABLES:
                 cmds.append(self.argv("bind-key", "-T", table, "MouseDragEnd1Pane",
@@ -1323,7 +1391,7 @@ class Tmux:
     def menu_flags(self, settings, ctl):
         """Flags that let `ctl menu` rebuild the same menu (host-only, internal)."""
         return (key_flags(settings) + ["--menu-items", ",".join(settings["menu_items"])]
-                + auto_flags(settings) + ["--tmux", self.binary, "--ctl-cmd", shlex.join(ctl)])
+                + auto_flags(settings) + self.tmux_flags() + ["--ctl-cmd", shlex.join(ctl)])
 
     def menu_command(self, settings, ctl, state=None):
         """The `display-menu` argv for the entries in `menu_items`.
@@ -1341,11 +1409,10 @@ class Tmux:
 
         def switch(*cmd):
             return "run-shell -b " + shlex.quote(self._quiet([sh(*cmd), reopen]))
-        run_win = "%s:%s" % (self.name, WINDOW_RUN)
         hold = [("run-shell", "-b", self._quiet([sh("hold")])),
-                ("select-window", "-t", run_win), ("display-message", "HOLD")]
+                self.focus_command(WINDOW_RUN), ("display-message", "HOLD")]
         popup = sh("help", *key_flags(settings)) + "; printf 'Press Enter to close'; read -r _"
-        goto = sh("goto", "--tmux", self.binary)
+        goto = sh("goto", *self.tmux_flags())
         commands = {
             "hold": _chain(hold, quoted=True),
             "goto": shlex.join(["run-shell", "-b", self._quiet([goto])]),
@@ -1372,20 +1439,20 @@ class Tmux:
         """Status line and global key bindings; `ctl` is the argv prefix of `run-pi ctl`."""
         def sh(*extra):
             return shlex.join(list(ctl) + list(extra))
-        run_win = "%s:%s" % (self.name, WINDOW_RUN)
-        hold = [("run-shell", "-b", self._quiet([sh("hold")])), ("select-window", "-t", run_win),
+        hold = [("run-shell", "-b", self._quiet([sh("hold")])), self.focus_command(WINDOW_RUN),
                 ("display-message", "HOLD")]
         cmds = [
             self.argv("set-option", "status-interval", "1"),
             self.argv("set-option", "status-right-length", "200"),
             self.argv("set-option", "status-right",
-                      STATE_LINE + status_format(settings, sh("status", *status_flags(settings)))),
+                      (PANE_STATE_LINE if self.panes else STATE_LINE)
+                      + status_format(settings, sh("status", *status_flags(settings)))),
         ]
         if settings["prefix"]:
             cmds.append(self.argv("set-option", "prefix", settings["prefix"]))
         popup = sh("help", *key_flags(settings)) + "; printf 'Press Enter to close'; read -r _"
         actions = {"hold": _chain(hold, bound=True),
-                   "goto": ["run-shell", "-b", self._quiet([sh("goto", "--tmux", self.binary)])],
+                   "goto": ["run-shell", "-b", self._quiet([sh("goto", *self.tmux_flags())])],
                    "help": ["display-popup", "-E", popup],
                    "menu": ["run-shell", "-b", self._quiet([sh("menu", *self.menu_flags(settings, ctl))])],
                    "quit": quit_command(self)}
@@ -1408,15 +1475,31 @@ class Tmux:
         if proc.returncode != 0:
             line = (proc.stderr.strip().splitlines() or ["failed"])[0][:200]
             raise TmuxError("tmux: %s" % line)
+        return proc.stdout
 
     def _window(self, window):
         return "%s:%s" % (self.name, window)
 
+    def _target(self, window):
+        """tmux target of `agent` or `run`: the pane id in split, else the window."""
+        return self.panes[window] if self.panes else self._window(window)
+
+    def tmux_flags(self):
+        """`--tmux BIN` plus the pane ids, so ctl targets the same panes."""
+        return ["--tmux", self.binary] + pane_flags(self.panes)
+
+    def focus_command(self, window):
+        """Show `agent` or `run`: select-pane by id in split, else select-window."""
+        if self.panes:
+            return ("select-pane", "-t", self.panes[window])
+        return ("select-window", "-t", self._window(window))
+
     def set_state(self, window, state):
-        """Write the window state option the tab formats read; empty clears it."""
-        target = self._window(window)
-        args = ["-w", "-t", target, STATE_OPTION, state] if state else \
-            ["-w", "-u", "-t", target, STATE_OPTION]
+        """Write the state option the tab (or pane border) formats read; empty clears it."""
+        target = self._target(window)
+        scope = "-p" if self.panes else "-w"
+        args = [scope, "-t", target, STATE_OPTION, state] if state else \
+            [scope, "-u", "-t", target, STATE_OPTION]
         try:
             subprocess.run(self.argv("set-option", *args), capture_output=True)
         except OSError:
@@ -1426,7 +1509,7 @@ class Tmux:
         """Ring the tmux bell on a window by writing BEL to its pane tty."""
         try:
             proc = subprocess.run(
-                self.argv("display-message", "-p", "-t", self._window(window), "#{pane_tty}"),
+                self.argv("display-message", "-p", "-t", self._target(window), "#{pane_tty}"),
                 capture_output=True, text=True)
             tty = proc.stdout.strip()
             if proc.returncode == 0 and tty.startswith("/dev/"):
@@ -1436,26 +1519,29 @@ class Tmux:
             pass
 
     def goto(self):
-        """Select the window that needs attention; return its name or None."""
+        """Select the window (pane in split) that needs attention; return its name or None."""
+        if self.panes:
+            listing = ("list-panes", "-s", "-t", self.name, "-F",
+                       "#{%s}\t#{%s}" % (PANE_NAME_OPTION, STATE_OPTION))
+        else:
+            listing = ("list-windows", "-t", self.name, "-F",
+                       "#{window_name}\t#{%s}" % STATE_OPTION)
         try:
-            proc = subprocess.run(
-                self.argv("list-windows", "-t", self.name, "-F",
-                          "#{window_name}\t#{%s}" % STATE_OPTION),
-                capture_output=True, text=True)
+            proc = subprocess.run(self.argv(*listing), capture_output=True, text=True)
         except OSError:
             raise TmuxError("cannot execute %s" % self.binary)
         if proc.returncode != 0:
             raise TmuxError("tmux: %s" % ((proc.stderr.strip().splitlines() or ["failed"])[0][:200]))
-        window = pick_attention(l.partition("\t")[::2] for l in proc.stdout.splitlines())
+        rows = [l.partition("\t")[::2] for l in proc.stdout.splitlines()]
+        window = pick_attention(r for r in rows if not self.panes or r[0] in self.panes)
         if window:
-            self.execute(self.argv("select-window", "-t", self._window(window)), None)
+            self.execute(self.argv(*self.focus_command(window)), None)
         return window
 
     def select(self, window):
-        """Select a window by name; failures are ignored (display only)."""
+        """Show `agent` or `run` (window or pane); failures are ignored (display only)."""
         try:
-            subprocess.run(self.argv("select-window", "-t", "%s:%s" % (self.name, window)),
-                           capture_output=True)
+            subprocess.run(self.argv(*self.focus_command(window)), capture_output=True)
         except OSError:
             pass
 
@@ -1482,6 +1568,8 @@ CONTRACT_KEYS = (
     "RUN_PI_SESSION", "RUN_PI_RO_DIR", "RUN_PI_RW_DIR", "RUN_PI_SOCKET",
     "RUN_PI_SYSTEM_FILE", "RUN_PI_USER_FILE", "RUN_PI_EXT_FILE", "RUN_PI_EXTENSIONS",
     "RUN_PI_MODEL", "RUN_PI_THINKING", "RUN_PI_SESSION_DIR", "RUN_PI_RESUME")
+# Placeholder pane ids shown by --dry-run for the split layout (real ids exist only at launch).
+DRY_PANES = {"agent": "<agent-pane>", "run": "<run-pane>"}
 
 
 class LauncherError(Exception):
@@ -1669,6 +1757,16 @@ def open_tty():
         raise LauncherError("cannot open terminal %s: %s" % (path, exc.strerror or exc))
 
 
+def terminal_columns(tty):
+    """Terminal width at launch (the attach terminal, else stdout), or None."""
+    for fd in ([tty.fileno()] if tty is not None else []) + [1]:
+        try:
+            return os.get_terminal_size(fd).columns
+        except OSError:
+            continue
+    return None
+
+
 def _child_env(base, contract):
     env = {k: v for k, v in base.items() if k != "TMUX" and k not in CONTRACT_KEYS}
     env.update(contract)
@@ -1747,30 +1845,42 @@ def _launch_bound(settings, session, cmd, env, dry_run, run_bin, pi_bin, tmux_bi
     serve = serve_argv or [sys.executable, os.path.abspath(sys.argv[0])]
     serve = list(serve) + ["--serve-pane", layout.handoff]
     tmux = Tmux(session, tmux_bin)
+    split = resolve_layout(settings, terminal_columns(tty)) == "split"
     cwd = os.getcwd()
     ctl = ["env", "RUN_PI_STATE_DIR=" + os.path.abspath(settings["state_dir"])]
     ctl += list(serve_argv or [sys.executable, os.path.abspath(sys.argv[0])])
     ctl += ["ctl", "-s", session]
-    commands = (tmux.start_commands(runner, serve, cwd)
-                + tmux.key_commands(tmux.version(env))
-                + tmux.look_commands(settings, bool(shutil.which("xclip")))
-                + tmux.ui_commands(settings, ctl) + [tmux.attach()])
+    start = tmux.start_commands(runner, serve, cwd, settings["split_ratio"] if split else None)
+    version, xclip = tmux.version(env), bool(shutil.which("xclip"))
+
+    def finish(panes):
+        """Commands after both panes exist; split bindings need the pane ids."""
+        bound = Tmux(session, tmux_bin, panes)
+        return (bound.key_commands(version) + bound.look_commands(settings, xclip)
+                + bound.ui_commands(settings, ctl) + [bound.attach()])
     if dry_run:
-        out.write(_format_plan(layout, contract, runner, commands))
+        out.write(_format_plan(layout, contract, runner,
+                               start + finish(DRY_PANES if split else None)))
         return 0
     for binary in (tmux_bin, runner[0]):
         if not shutil.which(binary):
             raise LauncherError("cannot find executable: %s" % binary)
     try:
         with session_lock(layout):
-            return _run_locked(layout, settings, runcli, env, contract, commands,
+            return _run_locked(layout, settings, runcli, env, contract, (start, finish, split),
                                tmux, run_bin, tmux_bin, tty, wrapped=bool(cmd))
     except OSError as exc:
         raise LauncherError("cannot prepare %s: %s" % (layout.base, exc.strerror or exc))
 
 
-def _run_locked(layout, settings, runcli, env, contract, commands, tmux, run_bin,
+def _run_locked(layout, settings, runcli, env, contract, plan, tmux, run_bin,
                 tmux_bin, tty, wrapped=False):
+    """Start tmux and attach; `plan` is (start commands, finish(panes), split).
+
+    The handoff is written after the agent pane exists, so it can carry the
+    agent pane id; the broker in the run pane reads its own id from TMUX_PANE.
+    """
+    start, finish, split = plan
     token = secrets.token_hex(32)
     prepare(layout, settings, runcli, token)
     _clear_marker(layout)
@@ -1778,10 +1888,16 @@ def _run_locked(layout, settings, runcli, env, contract, commands, tmux, run_bin
                "tmux": tmux_bin, "run": run_bin, "wrapped": wrapped}
     if os.path.exists(layout.handoff):
         os.unlink(layout.handoff)
-    _write_private(layout.handoff, json.dumps(handoff), 0o600)
     child = _child_env(env, contract)
     try:
         try:
+            agent = tmux.execute(start[0], child).strip()
+            handoff["agent_pane"] = agent if split else None
+            _write_private(layout.handoff, json.dumps(handoff), 0o600)
+            run = tmux.execute(start[1], child).strip()
+            for argv in start[2:]:
+                tmux.execute(argv, child)
+            commands = finish(panes_from(agent, run) if split else None)
             for argv in commands[:-1]:
                 tmux.execute(argv, child)
         except TmuxError as exc:
@@ -1801,10 +1917,12 @@ def serve_pane(handoff_path, base_env):
         os.unlink(handoff_path)
         settings, session, token = doc["settings"], doc["session"], doc["token"]
         layout = Layout(settings, session)
-    except (OSError, ValueError, KeyError, LauncherError):
+        agent = doc.get("agent_pane")
+        panes = panes_from(agent, base_env.get("TMUX_PANE", "")) if agent else None
+    except (OSError, ValueError, KeyError, LauncherError, TmuxError):
         print("run-pi: error: cannot read launch state", file=sys.stderr)
         return 1
-    tmux = Tmux(session, doc.get("tmux", "tmux"))
+    tmux = Tmux(session, doc.get("tmux", "tmux"), panes)
     runcli = RunCli(settings, base_env, hold_file=hold_path(layout.hold),
                     run_bin=doc.get("run", "run"))
     broker = Broker(session, token, layout.socket, runcli, settings, layout.work,
@@ -1902,9 +2020,9 @@ def set_switch(hold_dir, settings, name, mode):
     return on
 
 
-def show_menu(session, settings, hold_dir, tmux_bin, ctl, env):
+def show_menu(session, settings, hold_dir, tmux_bin, ctl, env, panes=None):
     """Open the tmux menu built from the live state."""
-    tmux = Tmux(session, tmux_bin)
+    tmux = Tmux(session, tmux_bin, panes)
     tmux.execute(tmux.menu_command(settings, ctl, switch_state(hold_dir, settings)), env)
 
 
@@ -1981,6 +2099,11 @@ def _flags(rest, keys, extra=()):
     return {names[f]: v for f, v in zip(rest[::2], rest[1::2])}
 
 
+def _panes(flags):
+    """Pane ids from `--panes AGENT,RUN` (split layout), else None (tabs)."""
+    return parse_panes(flags["panes"]) if "panes" in flags else None
+
+
 def _set_command(session, rest, env, out):
     if not rest or rest[0] not in SWITCHES:
         raise CtlError("set expects one of: %s" % ", ".join(SWITCHES))
@@ -2000,12 +2123,14 @@ def _status_command(session, rest, env, out):
 
 
 def _menu_command(session, rest, env):
-    flags = _flags(rest, MENU_KEYS, ("tmux", "ctl_cmd"))
+    flags = _flags(rest, MENU_KEYS, ("tmux", "ctl_cmd", "panes"))
+    panes = _panes(flags)
+    flags.pop("panes", None)
     tmux_bin, ctl_cmd = flags.pop("tmux", "tmux"), flags.pop("ctl_cmd", None)
     if not ctl_cmd:
         raise CtlError("menu requires --ctl-cmd")
     show_menu(session, load_settings(env, flags), _hold_dir(env, session), tmux_bin,
-              shlex.split(ctl_cmd), env)
+              shlex.split(ctl_cmd), env, panes)
 
 
 def ctl_main(argv, env, out=None):
@@ -2032,7 +2157,8 @@ def ctl_main(argv, env, out=None):
             _status_command(session, rest, env, out)
             return 0
         if cmd == "goto":
-            Tmux(session, _flags(rest, (), ("tmux",)).get("tmux", "tmux")).goto()
+            flags = _flags(rest, (), ("tmux", "panes"))
+            Tmux(session, flags.get("tmux", "tmux"), _panes(flags)).goto()
             return 0
         if cmd == "sticky" and len(rest) > 1 or cmd != "sticky" and rest:
             raise CtlError("unexpected argument: %s" % (rest[-1] if rest else ""))
@@ -2250,6 +2376,10 @@ _OPTIONS = [
      "'ctl sticky off' (config: auto_max_steps; default 0 = no limit)."),
     ("--focus manual|auto", "manual never switches the visible window; auto shows the run window "
      "while a card needs input and the agent window afterwards (config: focus; default auto)."),
+    ("--layout tabs|split|auto", "tabs: agent and run windows as tabs; split: one window "
+     "with the agent pane left (split_ratio percent, default 50) and the run pane right; "
+     "auto: split when the terminal has at least split_min_cols columns (default 160) at "
+     "launch (config: layout; default tabs)."),
     ("--menu-items LIST", "Comma list of menu entries to show: hold, goto, hold_all, auto_start, "
      "auto_end, auto_reopen, help, quit (config: menu_items; default all)."),
     ("-n, --dry-run", "Print the env contract, runner, and tmux commands; change nothing."),
@@ -2271,7 +2401,8 @@ _NOTES = [
     "Precedence: flag > [default] section of the config file > built-in default.",
     "Config keys: model, thinking, extensions, auto_start, auto_allow, "
     "auto_end_bytes, auto_reopen, auto_max_steps, large_output_bytes, "
-    "tool_result_max_bytes, menu_items, mouse, focus, bell_confirm, bell_reply, prefix, "
+    "tool_result_max_bytes, menu_items, mouse, focus, layout, split_ratio, split_min_cols, "
+    "bell_confirm, bell_reply, prefix, "
     "hold_key, goto_key, help_key, menu_key, quit_key, hold_chord, goto_chord, help_chord, "
     "menu_chord, quit_chord.",
     "Keys inside the tmux session are pressed after the prefix (default C-b): "
@@ -2296,6 +2427,9 @@ _NOTES = [
     "By default (focus = auto) the broker also switches windows itself (run window "
     "while a card needs input, agent window afterwards); focus = manual never "
     "switches the visible window.",
+    "In layout = split the pane borders show the titles agent and run with the same "
+    "state labels as the tabs; focus, hold and goto select panes instead of windows. "
+    "The width for layout = auto is checked once at launch.",
     "mouse (on|off, default on) sets the tmux mouse option: tabs are clickable and the "
     "wheel scrolls tmux history. With the mouse on, terminal text selection needs "
     "Shift+drag; when xclip is installed, a drag in copy mode copies to the clipboard.",
@@ -2353,6 +2487,7 @@ def _build_parser():
     p.add_argument("--auto-max-steps")
     p.add_argument("--menu-items")
     p.add_argument("--focus")
+    p.add_argument("--layout")
     p.add_argument("-n", "--dry-run", action="store_true")
     p.add_argument("--update", action="store_true")
     p.add_argument("--uninstall", action="store_true")
@@ -2410,6 +2545,7 @@ def flag_values(ns):
         "auto_max_steps": ns.auto_max_steps,
         "menu_items": ns.menu_items,
         "focus": ns.focus,
+        "layout": ns.layout,
     }
 
 

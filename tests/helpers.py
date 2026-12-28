@@ -132,13 +132,14 @@ def make_fake_run(directory):
 def make_stub_tmux(tmp, windows="", tty=""):
     """Executable that appends its argv as a JSON line to `<tmp>/tmux.log`.
 
-    `windows` is printed for list-windows and `tty` for display-message -p.
+    `windows` is printed for list-windows or list-panes and `tty` for display-message -p.
     """
     path = os.path.join(tmp, "tmux-stub")
     with open(path, "w") as handle:
         handle.write("#!%s\nimport json, os, sys\n"
                      "with open(%r, 'a') as f:\n    f.write(json.dumps(sys.argv[1:]) + '\\n')\n"
-                     "if 'list-windows' in sys.argv:\n    sys.stdout.write(%r)\n"
+                     "if 'list-windows' in sys.argv or 'list-panes' in sys.argv:\n"
+                     "    sys.stdout.write(%r)\n"
                      "if 'display-message' in sys.argv:\n    print(%r)\n"
                      % (sys.executable, os.path.join(tmp, "tmux.log"), windows, tty))
     os.chmod(path, 0o755)

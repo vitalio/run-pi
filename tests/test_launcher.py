@@ -26,7 +26,7 @@ if "new-session" in cmd:
     cmd = cmd[cmd.index("new-session"):]
 entry = {"argv": a, "has_tmux_env": "TMUX" in os.environ,
          "env": {k: v for k, v in os.environ.items() if k.startswith("RUN_PI_")}}
-if cmd[0] == "new-window":
+if cmd[0] in ("new-window", "split-window"):
     path = shlex.split(cmd[-1])[-1]
     with open(path) as f:
         entry["handoff"] = json.load(f)
@@ -40,6 +40,8 @@ if cmd[0] == "new-session":
         print("duplicate session: x", file=sys.stderr)
         sys.exit(1)
     subprocess.run(["sh", "-c", cmd[-1]], check=False)
+if "-P" in cmd:
+    print("%%1" if cmd[0] == "split-window" else "%%0")
 '''
 
 WRAPPER = '''#!%(py)s
@@ -295,6 +297,70 @@ class DryRunTest(LauncherCase):
         self.settings["extensions"] = [os.path.join(self.tmp, "nope.js")]
         with self.assertRaises(LauncherError):
             launcher.launch(self.settings, "S1", None, self.env, dry_run=True)
+
+
+class SplitLayoutTest(LauncherCase):
+    def cmds(self):
+        return [e["argv"][2:] for e in self.log()]
+
+    def test_tabs_layout_records_no_panes(self):
+        self.assertEqual(self.launch(), 0)
+        cmds = self.cmds()
+        self.assertEqual([c for c in cmds if "-P" in c or c[0] == "split-window"], [])
+        handoff = [e for e in self.log() if "handoff" in e][0]["handoff"]
+        self.assertIsNone(handoff["agent_pane"])
+
+    def test_split_starts_both_panes_in_one_window(self):
+        self.settings.update(layout="split", split_ratio=60)
+        self.assertEqual(self.launch(), 0)
+        cmds = self.cmds()
+        self.assertEqual([c for c in cmds if c[0] == "new-window"], [])
+        (split,) = [c for c in cmds if c[0] == "split-window"]
+        self.assertEqual(split[:5], ["split-window", "-h", "-d", "-l", "40%"])
+        handoff = [e for e in self.log() if "handoff" in e][0]
+        self.assertEqual(handoff["handoff"]["agent_pane"], "%0")
+        self.assertEqual(handoff["handoff_mode"], "0o600")
+        self.assertIn(["set-option", "-p", "-t", "%0", "@runpi_name", "agent"], cmds)
+        self.assertIn(["set-option", "-p", "-t", "%1", "@runpi_name", "run"], cmds)
+        (hold,) = [c for c in cmds if c[:2] == ["bind-key", "p"]]
+        self.assertEqual(hold[hold.index("select-pane") + 2], "%1")
+        (goto,) = [c for c in cmds if c[:2] == ["bind-key", "Tab"]]
+        self.assertIn(" goto --tmux %s --panes %%0,%%1 " % self.tmux, goto[-1])
+        self.assertFalse(os.path.exists(self.layout().handoff))
+
+    def dry(self):
+        out = io.StringIO()
+        self.settings.update(extensions=[], layout="auto")
+        launcher.launch(self.settings, "S1", None, self.env, dry_run=True,
+                        run_bin=self.run_bin, pi_bin="pi", tmux_bin="tmux",
+                        serve_argv=["serve"], out=out)
+        return out.getvalue()
+
+    def test_auto_layout_by_launch_width(self):
+        for columns, split in ((159, False), (160, True), (None, False)):
+            with self.subTest(columns=columns), mock.patch.object(
+                    launcher, "terminal_columns", return_value=columns):
+                text = self.dry()
+                self.assertEqual(text.count("split-window -h"), int(split))
+                self.assertEqual(text.count("new-window -d"), int(not split))
+                self.assertEqual("--panes" in text and "<agent-pane>,<run-pane>" in text, split)
+        self.assertFalse(os.path.exists(self.state))
+
+    def test_terminal_columns_without_terminal(self):
+        with mock.patch.object(launcher.os, "get_terminal_size", side_effect=OSError):
+            self.assertIsNone(launcher.terminal_columns(None))
+        with mock.patch.object(launcher.os, "get_terminal_size",
+                               return_value=os.terminal_size((200, 50))):
+            self.assertEqual(launcher.terminal_columns(None), 200)
+
+    def test_serve_pane_needs_its_own_pane_id_in_split(self):
+        path = os.path.join(self.tmp, "serve.json")
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump({"settings": self.settings, "session": "S1", "token": "t",
+                       "agent_pane": "%0"}, handle)
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(launcher.serve_pane(path, {}), 1)
+        self.assertIn("cannot read launch state", err.getvalue())
 
 
 class ServePaneTest(LauncherCase):

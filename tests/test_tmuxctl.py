@@ -1,3 +1,4 @@
+import contextlib
 import json
 import os
 import io
@@ -181,6 +182,106 @@ class StatusFormatTest(unittest.TestCase):
         self.assertEqual([a for c in cmds for a in c if "PREFIX" in a], [])
         self.assertFalse(hasattr(tmuxctl, "PREFIX_LABEL"))
         self.assertFalse(hasattr(tmuxctl, "PREFIX_KEYS_STYLE"))
+
+
+class SplitLayoutTest(helpers.TmpDirCase):
+    PANES = {"agent": "%3", "run": "%4"}
+
+    def calls(self):
+        with open(os.path.join(self.tmp, "tmux.log")) as handle:
+            return [json.loads(line)[2:] for line in handle]
+
+    def split(self, windows=""):
+        return tmuxctl.Tmux("S1", helpers.make_stub_tmux(self.tmp, windows), self.PANES)
+
+    def test_resolve_layout_by_launch_width(self):
+        s = dict(defaults(), layout="auto", split_min_cols=160)
+        for columns, want in ((159, "tabs"), (160, "split"), (400, "split"), (None, "tabs")):
+            with self.subTest(columns=columns):
+                self.assertEqual(tmuxctl.resolve_layout(s, columns), want)
+        self.assertEqual(tmuxctl.resolve_layout(dict(s, layout="tabs"), 999), "tabs")
+        self.assertEqual(tmuxctl.resolve_layout(dict(s, layout="split"), 10), "split")
+
+    def test_pane_ids_are_validated(self):
+        self.assertEqual(tmuxctl.parse_panes("%3,%4"), self.PANES)
+        self.assertEqual(tmuxctl.pane_flags(self.PANES), ["--panes", "%3,%4"])
+        self.assertEqual(tmuxctl.pane_flags(None), [])
+        for text in ("", "%3", "%3,4", "%3,%4,%5", "a,b", "%3,%4x"):
+            with self.subTest(text=text), self.assertRaises(tmuxctl.TmuxError):
+                tmuxctl.parse_panes(text)
+
+    def test_split_start_commands(self):
+        first, second, select = tmuxctl.Tmux("S1").start_commands(["pi"], ["serve"], "/w", 70)
+        self.assertEqual(first[-4:-1], ["-P", "-F", "#{pane_id}"])
+        self.assertEqual(second[3:], ["split-window", "-h", "-d", "-l", "30%", "-t",
+                                      "run-pi-S1:agent", "-c", "/w", "-P", "-F", "#{pane_id}",
+                                      "serve"])
+        self.assertEqual(select[3:], ["select-window", "-t", "run-pi-S1:agent"])
+        tabs = tmuxctl.Tmux("S1").start_commands(["pi"], ["serve"], "/w")
+        self.assertNotIn("-P", tabs[0])
+        self.assertEqual(tabs[1][3], "new-window")
+
+    def test_split_state_select_and_ring_target_panes(self):
+        tmux = self.split()
+        tmux.set_state("run", "confirm")
+        tmux.set_state("run", "")
+        tmux.select("agent")
+        tmux.ring("agent")
+        self.assertEqual(self.calls(), [
+            ["set-option", "-p", "-t", "%4", "@runpi_state", "confirm"],
+            ["set-option", "-p", "-u", "-t", "%4", "@runpi_state"],
+            ["select-pane", "-t", "%3"],
+            ["display-message", "-p", "-t", "%3", "#{pane_tty}"]])
+
+    def test_split_goto_selects_pane(self):
+        self.assertEqual(self.split("agent\treply\nrun\tconfirm\n\tconfirm\n").goto(), "run")
+        calls = self.calls()
+        self.assertEqual(calls[0][:4], ["list-panes", "-s", "-t", "run-pi-S1"])
+        self.assertEqual(calls[-1], ["select-pane", "-t", "%4"])
+
+    def test_split_goto_ignores_unnamed_panes(self):
+        self.assertIsNone(self.split("\tconfirm\n").goto())
+        self.assertEqual([c[0] for c in self.calls()], ["list-panes"])
+
+    def test_ctl_goto_with_panes(self):
+        stub = helpers.make_stub_tmux(self.tmp, "agent\treply\nrun\t\n")
+        out = io.StringIO()
+        argv = ["-s", "S1", "goto", "--tmux", stub, "--panes", "%3,%4"]
+        self.assertEqual(ctl.ctl_main(argv, {}, out), 0)
+        self.assertEqual(self.calls()[-1], ["select-pane", "-t", "%3"])
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(ctl.ctl_main(argv[:-1] + ["bad"], {}, out), 2)
+        self.assertIn("--panes expects", err.getvalue())
+
+    def test_split_look_and_status(self):
+        tmux = tmuxctl.Tmux("S1", panes=self.PANES)
+        look = [c[3:] for c in tmux.look_commands(defaults())]
+        for cmd in (["set-option", "-wg", "pane-border-status", "top"],
+                    ["set-option", "-wg", "pane-border-format", tmuxctl.PANE_BORDER_FORMAT],
+                    ["set-option", "-wg", "pane-border-style", "fg=#44475a"],
+                    ["set-option", "-wg", "pane-active-border-style", "fg=#bd93f9"],
+                    ["set-option", "-p", "-t", "%3", "@runpi_name", "agent"],
+                    ["set-option", "-p", "-t", "%4", "@runpi_name", "run"]):
+            with self.subTest(cmd=cmd[2]):
+                self.assertEqual(look.count(cmd), 1)
+        self.assertIn("#{@runpi_name}", tmuxctl.PANE_BORDER_FORMAT)
+        self.assertIn("#{@runpi_state}", tmuxctl.PANE_BORDER_FORMAT)
+        tabs = tmuxctl.Tmux("S1").look_commands(defaults())
+        self.assertEqual([c for c in tabs if any("pane-" in a for a in c)], [])
+        (status,) = [c for c in tmux.ui_commands(defaults(), ["ctl"]) if "status-right" in c]
+        self.assertTrue(status[-1].startswith(tmuxctl.PANE_STATE_LINE))
+
+    def test_split_hold_and_goto_pass_pane_ids(self):
+        tmux = tmuxctl.Tmux("S1", panes=self.PANES)
+        (hold,) = [c for c in tmux.ui_commands(defaults(), ["ctl"]) if c[3:5] == ["bind-key", "p"]]
+        self.assertEqual(hold.count("select-pane"), 1)
+        self.assertEqual(hold[hold.index("select-pane") + 1:hold.index("select-pane") + 3],
+                         ["-t", "%4"])
+        self.assertNotIn("select-window", hold)
+        menu = tmux.menu_command(defaults(), ["ctl"])
+        self.assertEqual(len([a for a in menu if "select-pane -t %4" in a]), 1)
+        self.assertEqual(len([a for a in menu if "goto --tmux tmux --panes %3,%4" in a]), 1)
+        self.assertEqual(tmux.menu_flags(defaults(), ["ctl"]).count("--panes"), 1)
 
 
 if __name__ == "__main__":
