@@ -307,9 +307,10 @@ than in an easy-to-miss line color. `--dry-run` prints placeholder ids.
 
 In `split` the window list draws one tab per named pane
 (`#{W:#{P:...}}`) instead of the single window tab, so both layouts show
-`[0] agent` and `[1] run`. Both layouts share three tab states built from two
-styles and a one-cell state mark (`_` collapsed, a blank expanded, so the bar
-stays aligned): active (the current window, or the active
+the same `agent` and `run` tabs, without window indexes. Both layouts share
+three tab states built from two styles and a one-cell state mark (`▣`
+expanded, `▁` collapsed like a minimized window; one cell each in a live
+tmux, so the bar stays aligned): active (the current window, or the active
 pane of the agent window, styled like the active pane title), expanded
 inactive, and collapsed. The last two share the inactive style, like minimized
 windows that differ only by their mark, so the tab bar always agrees with the
@@ -332,7 +333,10 @@ bar loops over the panes of every window in the fixed order agent, run, shell
 and is drawn only in the list entry of the agent window. Expanding the shell
 swaps it with run into the right place (`swap-pane -d`); agent and run then
 share the left place and swap with each other; collapsing swaps back to agent
-left and run right, so the shell process survives. Each operation is a
+left and run right, so the shell process survives. A shell tab click
+collapses only an active shell; a shown inactive one only gets the focus
+(`select-pane -Z`), like the other tabs, while the shell key keeps toggling.
+Each operation is a
 tmux-side `if-shell -F -t <pane>` test on the window of a pane, so clicks need
 no host process. Broker focus uses the same commands without `select-pane`
 while the shell is expanded: `swap-pane -d` keeps the active position, so an

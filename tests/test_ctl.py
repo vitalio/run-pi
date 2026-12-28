@@ -573,7 +573,7 @@ class HelpTabsTest(unittest.TestCase):
 
     def test_help_describes_shell_tab(self):
         text = ctl.ctl_help_text(defaults())
-        self.assertEqual(text.count("third tab [2] shell"), 1)
+        self.assertEqual(text.count("third tab shell runs"), 1)
 
 
 class SettingsViewTest(CtlCase):

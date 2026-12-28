@@ -183,20 +183,20 @@ def ctl_help_text(settings):
               "Tab labels and the status line show [running], [confirm] (the run window "
               "waits for you) or [reply] (the model waits for you in the chat); "
               "config keys bell_confirm and bell_reply ring the tab.",
-              "In split the status line draws a tab per pane ([0] agent, [1] run, [2] shell "
+              "In split the status line draws a tab per pane (agent, run, shell "
               "with shell = on): "
-              "a collapsed tab (hidden while the window is zoomed on the other pane) starts "
-              "with _, an expanded one (shown in a pane) with a blank; the tab of the active "
-              "pane "
-              "is styled like the active tab, the others like an inactive tab; a "
+              "an expanded tab (shown in a pane) starts with a window mark, a collapsed one "
+              "(hidden while the window is zoomed on the other pane) with a low bar; the tab "
+              "of the active pane is styled like the active tab, the others like an "
+              "inactive tab; a "
               "click on a tab shows its pane in its place, as focus, hold and goto do.",
-              "With config key shell = on a third tab [2] shell runs the operator login "
+              "With config key shell = on a third tab shell runs the operator login "
               "shell on the host in the session workdir; it is not part of the session "
               "steps and shows no state. In split a click on its tab (or shell_key) "
               "expands the shell pane in the right place and selects it; agent and run "
               "then share the left place, focus switches only that place while the "
-              "shell is active, and a second click collapses the shell (its process "
-              "keeps running).",
+              "shell is active, and a click on the active shell tab collapses the shell "
+              "(its process keeps running).",
               "Auto-focus (config key focus, menu entry, ctl set focus) shows the run "
               "window or pane while a card needs input and the agent afterwards; "
               "default on in both layouts.",

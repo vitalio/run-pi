@@ -16,15 +16,15 @@ HISTORY_LIMIT = "50000"
 STATE_OPTION = "@runpi_state"
 # Attention order for the goto key; `running` never asks for the operator.
 ATTENTION_ORDER = ("confirm", "reply")
-# Tab label: a state mark, `[index] name`, then the state in brackets when one
-# is set. Collapsed tabs start with `_`, like a minimized window; expanded tabs
-# (the current window, a shown pane) keep a blank of the same width, so the bar
-# stays aligned.
-EXPANDED_GLYPH = " "
-COLLAPSED_GLYPH = "_"
-_TAB_LABEL = " %s [%s] %s#{?#{" + STATE_OPTION + "}, [#{" + STATE_OPTION + "}],} "
-TAB_FORMAT = _TAB_LABEL % (COLLAPSED_GLYPH, "#I", "#W")
-CURRENT_TAB_FORMAT = _TAB_LABEL % (EXPANDED_GLYPH, "#I", "#W")
+# Tab label: a state mark, the name, then the state in brackets when one is set.
+# Expanded tabs (the current window, a shown pane) start with a window (U+25A3),
+# collapsed ones with a low bar like a minimized window (U+2581); both are one
+# cell wide in a live tmux, so the bar stays aligned.
+EXPANDED_GLYPH = "\u25a3"
+COLLAPSED_GLYPH = "\u2581"
+_TAB_LABEL = " %s %s#{?#{" + STATE_OPTION + "}, [#{" + STATE_OPTION + "}],} "
+TAB_FORMAT = _TAB_LABEL % (COLLAPSED_GLYPH, "#W")
+CURRENT_TAB_FORMAT = _TAB_LABEL % (EXPANDED_GLYPH, "#W")
 # Status line prefix listing every window that has a state.
 _STATE_ITEM = "#{?#{%s},#W: #{%s} | ,}" % (STATE_OPTION, STATE_OPTION)
 STATE_LINE = "#{W:%s,%s}" % (_STATE_ITEM, _STATE_ITEM)
@@ -112,7 +112,7 @@ PANE_BORDER_FORMAT = "#[%s] #{%s}#{?#{%s}, [#{%s}],} #[default]" % (
 PANE_BORDER_STYLE = "fg=%s" % DRACULA_CURRENT_LINE
 # Split layout tab bar: one tab per named pane in the fixed order agent, run,
 # shell, drawn in the window list entry of the agent window with the same label
-# as a window tab and a fixed index. A tab is expanded while its pane is shown
+# as a window tab. A tab is expanded while its pane is shown
 # (in the agent window and, while that window is zoomed, the active pane),
 # else collapsed, and carries the mark of its state. Its style follows the
 # pane title: the active pane of the agent window gets the active tab style,
@@ -123,6 +123,7 @@ PANE_BORDER_STYLE = "fg=%s" % DRACULA_CURRENT_LINE
 SPLIT_TABS = (WINDOW_PI, WINDOW_RUN, WINDOW_SHELL)
 HELD_CONDITION = "#{==:#{window_name},%s}" % WINDOW_HOLD
 SHOWN_CONDITION = "#{!=:#{window_name},%s}" % WINDOW_HOLD
+PANE_ACTIVE_CONDITION = "#{pane_active}"
 PANE_ZOOM_SHOWN = "#{?window_zoomed_flag,#{pane_active},1}"
 PANE_EXPANDED = "#{?%s,0,%s}" % (HELD_CONDITION, PANE_ZOOM_SHOWN)
 PANE_CURRENT = "#{?%s,0,#{pane_active}}" % HELD_CONDITION
@@ -130,14 +131,14 @@ PANE_TAB_STYLE = _active_style(PANE_CURRENT)
 PANE_TAB_GLYPH = "#{?%s,%s,%s}" % (PANE_EXPANDED, EXPANDED_GLYPH, COLLAPSED_GLYPH)
 
 
-def _pane_tab(index, name):
+def _pane_tab(name):
     """Tab of the pane named `name`; empty for every other pane."""
     return "#{?#{==:#{%s},%s},#[default]#[range=user|%s]#[%s]%s#[norange default],}" % (
-        PANE_NAME_OPTION, name, name, PANE_TAB_STYLE, _TAB_LABEL % (PANE_TAB_GLYPH, index, name))
+        PANE_NAME_OPTION, name, name, PANE_TAB_STYLE, _TAB_LABEL % (PANE_TAB_GLYPH, name))
 
 
 SPLIT_TAB_FORMAT = "#{?#{==:#{window_name},%s},%s,}" % (
-    WINDOW_PI, "".join(_each_pane(_pane_tab(i, n)) for i, n in enumerate(SPLIT_TABS)))
+    WINDOW_PI, "".join(_each_pane(_pane_tab(n)) for n in SPLIT_TABS))
 TAB_CLICK_KEY = "MouseDown1Status"
 TAB_RANGE_CONDITION = "#{==:#{mouse_status_range},%s}"
 
@@ -638,7 +639,7 @@ class Tmux:
         return ["swap-pane", "-d", "-s", self.panes[source], "-t", self.panes[target]]
 
     def shell_command(self):
-        """Shell tab: select-window in tabs; in split expand or collapse the shell pane.
+        """Shell key: select-window in tabs; in split expand or collapse the shell pane.
 
         Expanding swaps the shell into the right place (run goes to the holding
         window) and selects it. Collapsing swaps the held pane back so agent is
@@ -647,25 +648,45 @@ class Tmux:
         """
         if not self.panes:
             return ("select-window", "-t", self._window(WINDOW_SHELL))
+        return self._shell_place(self._shell_collapse())
+
+    def shell_click_command(self):
+        """Split shell tab click: expand if held, focus if shown, collapse if active.
+
+        A shown shell that is not the active pane only gets the focus, as for
+        the other tabs; `select-pane -Z` keeps a zoom and gives the shell the
+        zoomed view.
+        """
+        shell = self.panes[WINDOW_SHELL]
+        focus = shlex.join(["select-pane", "-Z", "-t", shell])
+        shown = shlex.join(["if-shell", "-F", "-t", shell, PANE_ACTIVE_CONDITION,
+                            self._shell_collapse(), focus])
+        return self._shell_place(shown)
+
+    def _shell_place(self, shown):
+        """Expand the held shell into the right place and select it, else run `shown`."""
         shell = self.panes[WINDOW_SHELL]
         expand = _chain([self._swap(WINDOW_SHELL, WINDOW_RUN), ["select-pane", "-t", shell]],
                         quoted=True)
-        collapse = shlex.join([
+        return ("if-shell", "-F", "-t", shell, HELD_CONDITION, expand, shown)
+
+    def _shell_collapse(self):
+        """Swap the held pane back so agent is left and run right again."""
+        return shlex.join([
             "if-shell", "-F", "-t", self.panes[WINDOW_RUN], HELD_CONDITION,
             shlex.join(self._swap(WINDOW_RUN, WINDOW_SHELL)),
             _chain([self._swap(WINDOW_PI, WINDOW_SHELL), self._swap(WINDOW_PI, WINDOW_RUN)],
                    quoted=True)])
-        return ("if-shell", "-F", "-t", shell, HELD_CONDITION, expand, collapse)
 
     def tab_click_command(self):
         """Status-line click in split: expand the tab of the clicked user range.
 
-        The shell tab toggles its pane. Clicks outside a tab range keep the
-        tmux default (select the window).
+        The shell tab follows `shell_click_command`. Clicks outside a tab range
+        keep the tmux default (select the window).
         """
         tabs = [(w, self.expand_command(w)) for w in (WINDOW_RUN, WINDOW_PI)]
         if WINDOW_SHELL in self.panes:
-            tabs.append((WINDOW_SHELL, self.shell_command()))
+            tabs.append((WINDOW_SHELL, self.shell_click_command()))
         command = ["select-window", "-t", "="]
         for window, action in tabs:
             command = ["if-shell", "-F", TAB_RANGE_CONDITION % window,

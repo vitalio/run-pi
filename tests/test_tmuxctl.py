@@ -103,16 +103,16 @@ class AttentionTest(helpers.TmpDirCase):
     def test_tab_format_reads_the_state_option(self):
         self.assertIn("#{@runpi_state}", tmuxctl.TAB_FORMAT)
         self.assertIn("#{@runpi_state}", tmuxctl.STATE_LINE)
-        self.assertTrue(tmuxctl.TAB_FORMAT.startswith(" _ [#I] #W"))
-        self.assertTrue(tmuxctl.CURRENT_TAB_FORMAT.startswith("   [#I] #W"))
+        self.assertTrue(tmuxctl.TAB_FORMAT.startswith(" \u2581 #W"))
+        self.assertTrue(tmuxctl.CURRENT_TAB_FORMAT.startswith(" \u25a3 #W"))
 
     def test_state_glyphs_are_one_cell_wide(self):
         glyphs = (tmuxctl.EXPANDED_GLYPH, tmuxctl.COLLAPSED_GLYPH)
-        self.assertEqual(glyphs, (" ", "_"))
+        self.assertEqual(glyphs, ("\u25a3", "\u2581"))
         for glyph in glyphs:
             with self.subTest(glyph=glyph):
                 self.assertEqual(len(glyph), 1)
-                self.assertEqual(unicodedata.east_asian_width(glyph), "Na")
+                self.assertNotIn(unicodedata.east_asian_width(glyph), ("W", "F"))
                 self.assertEqual(unicodedata.combining(glyph), 0)
 
     def test_key_hint_words(self):
@@ -387,9 +387,9 @@ class SplitLayoutTest(helpers.TmpDirCase):
     def test_tabs_layout_keeps_window_tabs(self):
         look = tmuxctl.Tmux("S1").look_commands(defaults())
         opts = {c[-2]: c[-1] for c in look if c[3] == "set-option"}
-        label = " [#I] #W#{?#{@runpi_state}, [#{@runpi_state}],} "
-        self.assertEqual(tmuxctl.TAB_FORMAT, " _" + label)
-        self.assertEqual(tmuxctl.CURRENT_TAB_FORMAT, "  " + label)
+        label = " #W#{?#{@runpi_state}, [#{@runpi_state}],} "
+        self.assertEqual(tmuxctl.TAB_FORMAT, " \u2581" + label)
+        self.assertEqual(tmuxctl.CURRENT_TAB_FORMAT, " \u25a3" + label)
         self.assertEqual(opts["window-status-format"], tmuxctl.TAB_FORMAT)
         self.assertEqual(opts["window-status-current-format"], tmuxctl.CURRENT_TAB_FORMAT)
         self.assertEqual(opts["window-status-style"], tmuxctl.TAB_STYLE)
@@ -399,9 +399,9 @@ class SplitLayoutTest(helpers.TmpDirCase):
     def test_split_tab_label_matches_window_tab(self):
         name = "#{@runpi_name}"
         loops = []
-        for index, tab in enumerate(("agent", "run", "shell")):
+        for tab in ("agent", "run", "shell"):
             label = tmuxctl.TAB_FORMAT.replace(tmuxctl.COLLAPSED_GLYPH, tmuxctl.PANE_TAB_GLYPH, 1)
-            label = label.replace("#I", str(index)).replace("#W", tab)
+            label = label.replace("#W", tab)
             item = "#{?#{==:%s,%s},#[default]#[range=user|%s]#[%s]%s#[norange default],}" % (
                 name, tab, tab, tmuxctl.PANE_TAB_STYLE, label)
             panes = "#{P:%s,%s}" % (item, item)
@@ -486,8 +486,11 @@ class PaneModel:
     def run(self, argv):
         name, args = argv[0], list(argv[1:])
         if name == "if-shell" and args[:2] == ["-F", "-t"]:
-            held = self.window_of(args[2]) == tmuxctl.WINDOW_HOLD
-            truth = {tmuxctl.HELD_CONDITION: held, tmuxctl.SHOWN_CONDITION: not held}[args[3]]
+            window = self.window_of(args[2])
+            held = window == tmuxctl.WINDOW_HOLD
+            active = self.windows[window][self.active[window]] == args[2]
+            truth = {tmuxctl.HELD_CONDITION: held, tmuxctl.SHOWN_CONDITION: not held,
+                     tmuxctl.PANE_ACTIVE_CONDITION: active}[args[3]]
             chosen = args[4] if truth else (args[5:] or [None])[0]
             if chosen:
                 self.run_text(chosen)
@@ -530,6 +533,22 @@ class ShellPaneTest(helpers.TmpDirCase):
         self.click("shell")
         self.assertEqual(self.model.place(), ("%3", "%4", "%5", "%4"))
 
+    def test_shell_tab_click_focuses_an_inactive_shell(self):
+        self.click("shell")
+        self.click("agent")
+        self.assertEqual(self.model.place(), ("%3", "%5", "%4", "%3"))
+        self.click("shell")
+        self.assertEqual(self.model.place(), ("%3", "%5", "%4", "%5"))
+        self.click("shell")
+        self.assertEqual(self.model.place(), ("%3", "%4", "%5", "%4"))
+        self.assertEqual(self.tmux.shell_click_command()[-1].count("select-pane -Z -t %5"), 1)
+
+    def test_shell_key_toggles_an_inactive_shell(self):
+        self.click("shell")
+        self.click("agent")
+        self.model.run(self.tmux.shell_command())
+        self.assertEqual(self.model.place(), ("%3", "%4", "%5", "%3"))
+
     def test_agent_and_run_tabs_switch_the_left_place(self):
         self.click("shell")
         self.click("run")
@@ -538,7 +557,9 @@ class ShellPaneTest(helpers.TmpDirCase):
         self.assertEqual(self.model.place(), ("%3", "%5", "%4", "%3"))
         self.click("run")
         self.click("shell")
-        self.assertEqual(self.model.place(), ("%3", "%4", "%5", "%3"))
+        self.assertEqual(self.model.place(), ("%4", "%5", "%3", "%5"))
+        self.click("shell")
+        self.assertEqual(self.model.place(), ("%3", "%4", "%5", "%4"))
 
     def test_focus_keeps_the_active_shell(self):
         self.click("shell")

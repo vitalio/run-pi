@@ -155,7 +155,7 @@ auto_allow = docs, tests
 | `layout` | `auto` | `tabs`: windows `0:agent` and `1:run`; `split`: one window, agent pane left (focused at start), run pane right; `auto`: `split` when the terminal is at least `split_min_cols` columns wide at launch, else `tabs`. |
 | `split_ratio` | `50` | Percent of the width taken by the agent pane in `split` (10-90), applied once at launch. |
 | `split_min_cols` | `160` | Terminal columns at launch from which `auto` picks `split`. |
-| `shell` | `on` | `on` adds the tab `[2] shell` (a third window in `tabs`, a pane expanded in the right place or collapsed in `split`): the operator login shell on the host, started in the session workdir. |
+| `shell` | `on` | `on` adds the tab `shell` (a third window in `tabs`, a pane expanded in the right place or collapsed in `split`): the operator login shell on the host, started in the session workdir. |
 | `bell_confirm` | `off` | `on` rings the tmux bell on the run window when it waits for you (`[confirm]`). |
 | `bell_reply` | `off` | `on` rings the tmux bell on the agent window when the model waits for you (`[reply]`). |
 | `prefix` | `C-b` | tmux prefix key. |
@@ -228,10 +228,11 @@ The status line uses the Dracula palette: a dark bar (`#282a36`) with light
 text (`#f8f8f2`) and tabs in three states, the same in both layouts: the
 active tab in bold dark text on purple (`#bd93f9`), an expanded inactive tab
 on `#44475a`, and a collapsed tab in the same style as the inactive one, told
-apart only by its mark: a collapsed tab starts with `_`, like a minimized
-window, and an expanded tab keeps a blank cell there, so labels stay aligned.
+apart only by its mark: an expanded tab starts with `▣` (a window), a
+collapsed one with `▁` (a minimized window); each takes one cell, so labels
+stay aligned.
 In `tabs` the current window is the active tab and every other window is
-collapsed, so tabs read `[0] agent` and `_ [1] run`.
+collapsed, so tabs read `▣ agent` and `▁ run`.
 While the prefix is held the prefix name turns into a bold dark label on green
 (`#50fa7b`), the keys that can be pressed next (the first letters and `Tab`)
 turn bold underlined yellow (`#f1fa8c`) without a background, and the whole
@@ -241,10 +242,10 @@ Shift+Enter inserts a new line; use Ctrl+J if the terminal cannot report
 modifiers.
 
 With `layout = split` both panes share one window, divided vertically. The
-status line still draws a tab per pane, `[0] agent` and `[1] run`, with the
+status line still draws a tab per pane, `agent` and `run`, with the
 same labels and look as in `tabs`. Each tab has a fixed place (agent left, run
-right) and a state: expanded while its pane is shown, or collapsed (`_`)
-while the window is zoomed on the other pane (prefix, then `z`). The tab
+right) and a state: expanded (`▣`) while its pane is shown, or collapsed
+(`▁`) while the window is zoomed on the other pane (prefix, then `z`). The tab
 of the active pane is the active tab (purple, like its pane title); the other
 tabs, expanded or collapsed, use the inactive style like the inactive pane
 title. A click on a tab shows its pane in its
@@ -259,7 +260,7 @@ whatever the focus. Focus switching, the hold key and goto select panes by
 their tmux pane ids instead of windows. The width for
 `layout = auto` is checked once at launch; a later resize keeps the layout.
 
-With `shell = on` (the default) a third tab `[2] shell` runs the operator
+With `shell = on` (the default) a third tab `shell` runs the operator
 login shell (`SHELL`, else the account shell, started with `-l`) on the
 host in the session workdir: a third window in `tabs`, a pane in `split`.
 It never goes through the broker: commands typed there never become steps,
@@ -276,16 +277,18 @@ collapses the one that held it, and hold and goto do the same. While the
 shell pane is the active pane, focus switching only changes which of agent
 and run is shown in the left place and the shell keeps the keyboard; once you
 select the left pane (a tab click or tmux keys), focus moves the keyboard
-again as usual. A second click on the shell tab collapses it: agent returns to
-the left place and run to the right one, and the shell process keeps running
-in the holding window. State labels, bells and goto follow the panes by their
-tmux pane ids wherever they are.
+again as usual. A click on the expanded shell tab only selects the shell pane
+while another pane is active; once the shell is active, a click collapses it
+(the shell key always toggles): agent returns to the left place and run to
+the right one, and the shell process keeps running in the holding window.
+State labels, bells and goto follow the panes by their tmux pane ids wherever
+they are.
 
 The zoom key (`zoom_key`, default `z` after the prefix, as in plain tmux;
 `zoom_chord` for a prefix-less binding) zooms the active pane of the `split`
 window (agent, run or the expanded shell) to the whole window and back
 (`resize-pane -Z`). While the window is zoomed the tab of the hidden pane is
-collapsed (`_`); a click on the agent or run tab, focus, hold and goto show
+collapsed (`▁`); a click on the agent or run tab, focus, hold and goto show
 their pane in the zoomed view. The key is bound and shown only in `split`.
 
 ## Script preview
