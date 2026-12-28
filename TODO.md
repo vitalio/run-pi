@@ -1,3 +1,22 @@
+### 🎯 [NEXT] F43: Default layout auto and highlighted active pane title instead of border color
+
+> - **Note:** Bump: MINOR
+
+Problem: the default layout is `tabs`, and in split layout the active pane is shown only by the border line color, which is easy to miss.
+
+Required:
+- The default of the `layout` setting is `auto` (`src/config.py`); explicit `tabs` and `split` keep working, and a narrow terminal under `auto` still gives tabs.
+- The active pane is marked by its title, not by the border line: the pane border format (`PANE_BORDER_FORMAT` in `src/tmuxctl.py`) styles the title of the active pane like the active tab (`CURRENT_TAB_STYLE`: purple background, dark bold text) and the title of an inactive pane like an inactive tab (`TAB_STYLE`), chosen by `pane_active`.
+- The border line color is the same for both panes (`#44475a`) and never changes with focus; the separate active-border style is removed or set equal.
+- `README.md` and the help text in `src/cli.py` describe the new default and the title-based marking (tables stay in sync with `--help`).
+
+Acceptance criteria:
+- A fresh launch without `layout` set resolves to `auto` in config and help/README tables.
+- Tests in `tests/test_tmuxctl.py` and `tests/test_config.py` cover the title styles per active state, the equal border styles and the new default.
+- The repository test suite, `python3 build.py --check` and `sh install.sh --yes` pass.
+
+---
+
 ### 🎯 [NEXT] F40: Replay the run window log when a session is bound again
 
 > - **Note:** Bump: MINOR
