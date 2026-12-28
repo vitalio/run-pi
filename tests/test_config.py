@@ -69,21 +69,19 @@ class LoadSettingsTest(TmpDirCase):
         self.assertEqual([s[k] for k in config.KEY_NAMES],
                          ["C-b", "p", "Tab", "h", "m", "q", None, None, None, None, None])
 
-    def test_focus_default_follows_resolved_layout(self):
-        s = config.defaults()
-        self.assertEqual(config.resolve_focus(s, "split")["focus"], "manual")
-        self.assertEqual(config.resolve_focus(s, "tabs")["focus"], "auto")
-        self.assertIsNone(s["focus"])
-        for value in config.FOCUS_MODES:
-            for layout in config.DEFAULT_FOCUS:
-                with self.subTest(focus=value, layout=layout):
-                    s = dict(config.defaults(), focus=value)
-                    self.assertEqual(config.resolve_focus(s, layout)["focus"], value)
+    def test_focus_has_one_default_for_every_layout(self):
+        self.assertEqual(config.defaults()["focus"], "auto")
+        for layout in config.LAYOUTS:
+            with self.subTest(layout=layout):
+                s = self.settings("[default]\nlayout = %s\n" % layout)
+                self.assertEqual(s["focus"], "auto")
+                s = self.settings("[default]\nlayout = %s\nfocus = manual\n" % layout)
+                self.assertEqual(s["focus"], "manual")
 
     def test_attention_settings(self):
         s = self.settings("")
         self.assertEqual((s["focus"], s["bell_confirm"], s["bell_reply"]),
-                         (None, "off", "off"))
+                         ("auto", "off", "off"))
         s = self.settings("[default]\nfocus = manual\nbell_reply = on\ngoto_key = none\n")
         self.assertEqual((s["focus"], s["bell_reply"], s["goto_key"]), ("manual", "on", None))
         for bad in ("focus = sometimes", "bell_confirm = loud"):

@@ -73,10 +73,6 @@ def switch_state(hold_dir, settings):
 
 def set_switch(hold_dir, settings, name, mode):
     """Switch a menu setting on/off for this session only; return the new state."""
-    if name == "focus" and mode == "toggle" and \
-            effective_settings(settings, hold_dir)["focus"] is None:
-        raise CtlError("focus toggle needs the launch value: pass on, off "
-                       "or --focus manual|auto")
     current = switch_state(hold_dir, settings)[name]
     on = (not current) if mode == "toggle" else mode == "on"
     if name == "auto_start":
@@ -162,7 +158,7 @@ def ctl_help_text(settings):
               "click on a tab shows its pane in its place, as focus, hold and goto do.",
               "Auto-focus (config key focus, menu entry, ctl set focus) shows the run "
               "window or pane while a card needs input and the agent afterwards; "
-              "default on in tabs, off in split.",
+              "default on in both layouts.",
               "While the prefix is held the prefix name, the keys that can be pressed next "
               "and the whole status bar are highlighted."]
     return "\n".join(lines) + "\n"

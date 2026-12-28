@@ -67,7 +67,7 @@ run-pi --update --check
 | `ctl -s S hold` | Hold the next step (host only; also the hold key). |
 | `ctl -s S goto` | Select the window that needs attention: confirm first, then reply; nothing happens when none waits (goto key). |
 | `ctl -s S sticky [on\|off]` | Hold every step on/off; no argument toggles. |
-| `ctl -s S set NAME [on\|off]` | Switch auto_start, auto_end, auto_reopen or focus for this session only; no argument toggles (auto_end uses auto_end_bytes, or 20000 (<20KB) when it is 0; a focus toggle needs the launch value from --focus or the config). |
+| `ctl -s S set NAME [on\|off]` | Switch auto_start, auto_end, auto_reopen or focus for this session only; no argument toggles (auto_end uses auto_end_bytes, or 20000 (<20KB) when it is 0). |
 | `ctl -s S menu` | Open the session menu with live state (menu key); takes the key flags, --menu-items, the --auto-* flags and --focus. |
 | `ctl -s S help` | Print the key help (menu Help entry; takes --hold-key/--menu-key). |
 | `--update [--check\|--force]` | Replace this executable with the latest release. --check only reports (exit 10 when an update exists); --force reinstalls. |
@@ -86,7 +86,7 @@ run-pi --update --check
 | `--auto-end-bytes N` | Auto-confirm END STEP up to N bytes (config: auto_end_bytes; default 0). |
 | `--auto-reopen on\|off` | Reopen a completed or archived bound session without asking (config: auto_reopen; default off). |
 | `--auto-max-steps N` | After N auto-confirmed steps in a row, hold every step until 'ctl sticky off' (config: auto_max_steps; default 0 = no limit). |
-| `--focus manual\|auto` | manual never switches the visible window or pane; auto shows the run window while a card needs input and the agent window afterwards (config: focus; default manual in split, auto in tabs; the menu switches it per session). |
+| `--focus manual\|auto` | manual never switches the visible window or pane; auto shows the run window while a card needs input and the agent window afterwards (config: focus; default auto in both layouts; the menu switches it per session). |
 | `--layout tabs\|split\|auto` | tabs: agent and run windows as tabs; split: one window with the agent pane left (split_ratio percent, default 50) and the run pane right; auto: split when the terminal has at least split_min_cols columns (default 160) at launch, else tabs (config: layout; default auto). |
 | `--menu-items LIST` | Comma list of menu entries to show: hold, goto, hold_all, auto_start, auto_end, auto_reopen, focus, help, quit (config: menu_items; default all). |
 | `-n, --dry-run` | Print the env contract, the resolved run and runner paths, the window PATH, and tmux commands; change nothing. |
@@ -137,7 +137,7 @@ auto_allow = docs, tests
 | `tool_result_max_bytes` | `524288` | Cap on a tool result returned to pi. |
 | `menu_items` | all | Menu entries to show (comma list of hold, goto, hold_all, auto_start, auto_end, auto_reopen, focus, help, quit). |
 | `mouse` | `on` | tmux mouse support (`on`/`off`). |
-| `focus` | by layout | `auto` shows the run window while a card needs input and the agent window afterwards; `manual` never switches the visible window or pane. Unset means `manual` in the `split` layout and `auto` in `tabs` (after `layout = auto` is resolved); the menu entry `focus` switches it for the running session. |
+| `focus` | `auto` | `auto` shows the run window while a card needs input and the agent window afterwards; `manual` never switches the visible window or pane. The value applies to both layouts; the menu entry `focus` switches it for the running session. |
 | `layout` | `auto` | `tabs`: windows `0:agent` and `1:run`; `split`: one window, agent pane left (focused at start), run pane right; `auto`: `split` when the terminal is at least `split_min_cols` columns wide at launch, else `tabs`. |
 | `split_ratio` | `50` | Percent of the width taken by the agent pane in `split` (10-90), applied once at launch. |
 | `split_min_cols` | `160` | Terminal columns at launch from which `auto` picks `split`. |
@@ -230,14 +230,12 @@ library.
 
 ## Window states
 
-With `focus = auto` the broker switches the visible window itself (run window
-while a card needs input, agent window afterwards). With `focus = manual` it
-never does. Without a `focus` value the layout decides: `auto` in `tabs`,
-`manual` in `split`, where both panes are visible and switching would take the
-keyboard away. In every mode tmux shows where attention is needed: the tab
-label and the status line carry the state of a window, kept in the window
-option `@runpi_state` (a pane option shown on the pane border with
-`layout = split`).
+With `focus = auto`, the default in both layouts, the broker switches the
+visible window or pane itself (run while a card needs input, agent afterwards).
+With `focus = manual` it never does. In every mode tmux shows where attention
+is needed: the tab label and the status line carry the state of a window, kept
+in the window option `@runpi_state` (a pane option shown on the pane border
+with `layout = split`).
 
 - `[running]` - a step request is being handled.
 - `[confirm]` - the run window waits for you (START STEP, END STEP, reopen).

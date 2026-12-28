@@ -13,7 +13,6 @@ import sys
 
 from broker import Broker  # build: local
 from runcli import RunCli, RunError, done_path, hold_path  # build: local
-from config import resolve_focus  # build: local
 from tmuxctl import Tmux, TmuxError, hint_line, panes_from, resolve_layout  # build: local
 
 EXT_SOURCE = None  # build: ext-source
@@ -319,7 +318,7 @@ def _launch_bound(settings, session, cmd, env, dry_run, run_bin, pi_bin, tmux_bi
     serve = list(serve) + ["--serve-pane", layout.handoff]
     tmux = Tmux(session, tmux_bin)
     kind = resolve_layout(settings, terminal_columns(tty))
-    settings, split = resolve_focus(settings, kind), kind == "split"
+    split = kind == "split"
     cwd = os.getcwd()
     ctl = ["env", "RUN_PI_STATE_DIR=" + os.path.abspath(settings["state_dir"])]
     ctl += list(serve_argv or [sys.executable, os.path.abspath(sys.argv[0])])

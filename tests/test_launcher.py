@@ -402,7 +402,7 @@ class SplitLayoutTest(LauncherCase):
         self.assertEqual(split[:5], ["split-window", "-h", "-d", "-l", "40%"])
         handoff = [e for e in self.log() if "handoff" in e][0]
         self.assertEqual(handoff["handoff"]["agent_pane"], "%0")
-        self.assertEqual(handoff["handoff"]["settings"]["focus"], "manual")
+        self.assertEqual(handoff["handoff"]["settings"]["focus"], "auto")
         self.assertEqual(handoff["handoff_mode"], "0o600")
         self.assertIn(["set-option", "-p", "-t", "%0", "@runpi_name", "agent"], cmds)
         self.assertIn(["set-option", "-p", "-t", "%1", "@runpi_name", "run"], cmds)
@@ -431,9 +431,9 @@ class SplitLayoutTest(LauncherCase):
                 self.assertEqual("--panes" in text and "<agent-pane>,<run-pane>" in text, split)
         self.assertFalse(os.path.exists(self.state))
 
-    def test_focus_default_by_layout_and_explicit_override(self):
-        cases = ((None, 160, "manual"), (None, 80, "auto"),
-                 ("auto", 160, "auto"), ("manual", 80, "manual"))
+    def test_focus_value_applies_to_both_layouts(self):
+        cases = (("auto", 160, "auto"), ("auto", 80, "auto"),
+                 ("manual", 160, "manual"), ("manual", 80, "manual"))
         for focus, columns, want in cases:
             with self.subTest(focus=focus, columns=columns), mock.patch.object(
                     launcher, "terminal_columns", return_value=columns):

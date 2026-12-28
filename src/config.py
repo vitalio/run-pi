@@ -12,8 +12,6 @@ DEFAULT_AUTO_END_BYTES = 20000
 # Window layouts: tabs (two windows), split (two panes), auto (split when wide).
 LAYOUTS = ("tabs", "split", "auto")
 FOCUS_MODES = ("manual", "auto")
-# Focus mode when neither a flag nor the config sets it, by resolved layout.
-DEFAULT_FOCUS = {"split": "manual", "tabs": "auto"}
 THINKING_LEVELS = ("off", "minimal", "low", "medium", "high", "xhigh")
 _CATEGORY_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 _KEY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
@@ -109,7 +107,7 @@ SCHEMA = {
     "tool_result_max_bytes": (524288, _int(1)),
     "menu_items": (list(MENU_ITEMS), _menu_items),
     "mouse": ("on", _choice(("on", "off"))),
-    "focus": (None, _choice(FOCUS_MODES)),
+    "focus": ("auto", _choice(FOCUS_MODES)),
     "layout": ("auto", _choice(LAYOUTS)),
     "split_ratio": (50, _int(10, 90)),
     "split_min_cols": (160, _int(1)),
@@ -150,13 +148,6 @@ def _reject_duplicates(settings, names):
 def defaults():
     """Return a fresh dict of built-in defaults."""
     return {k: (list(d) if isinstance(d, list) else d) for k, (d, _) in SCHEMA.items()}
-
-
-def resolve_focus(settings, layout):
-    """Settings with `focus` set: an unset value takes the default of the resolved layout."""
-    if settings["focus"] is not None:
-        return settings
-    return dict(settings, focus=DEFAULT_FOCUS[layout])
 
 
 def parse_value(key, raw):

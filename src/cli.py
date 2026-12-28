@@ -29,8 +29,7 @@ _COMMANDS = [
      "nothing happens when none waits (goto key)."),
     ("ctl -s S sticky [on|off]", "Hold every step on/off; no argument toggles."),
     ("ctl -s S set NAME [on|off]", "Switch auto_start, auto_end, auto_reopen or focus for this session only; "
-     "no argument toggles (auto_end uses auto_end_bytes, or 20000 (<20KB) when it is 0; "
-     "a focus toggle needs the launch value from --focus or the config)."),
+     "no argument toggles (auto_end uses auto_end_bytes, or 20000 (<20KB) when it is 0)."),
     ("ctl -s S menu", "Open the session menu with live state (menu key); takes the key flags, "
      "--menu-items, the --auto-* flags and --focus."),
     ("ctl -s S help", "Print the key help (menu Help entry; takes --hold-key/--menu-key)."),
@@ -60,7 +59,7 @@ _OPTIONS = [
      "'ctl sticky off' (config: auto_max_steps; default 0 = no limit)."),
     ("--focus manual|auto", "manual never switches the visible window or pane; auto shows the run "
      "window while a card needs input and the agent window afterwards (config: focus; "
-     "default manual in split, auto in tabs; the menu switches it per session)."),
+     "default auto in both layouts; the menu switches it per session)."),
     ("--layout tabs|split|auto", "tabs: agent and run windows as tabs; split: one window "
      "with the agent pane left (split_ratio percent, default 50) and the run pane right; "
      "auto: split when the terminal has at least split_min_cols columns (default 160) at "
@@ -110,10 +109,10 @@ _NOTES = [
     "finished its turn). bell_confirm and bell_reply (on|off, default off) ring the "
     "tmux bell on the matching window. The broker cannot tell an interactive card from "
     "an auto-confirmed one, so confirm may flash briefly with auto-confirm settings. "
-    "Without a focus value the broker switches windows itself in tabs (run window "
-    "while a card needs input, agent window afterwards) and never in split; "
-    "focus = auto or manual applies to both layouts, and the menu entry focus "
-    "(ctl set focus) switches it for the running session.",
+    "With focus = auto, the default in both layouts, the broker switches windows or "
+    "panes itself (run while a card needs input, agent afterwards); focus = manual "
+    "never switches, and the menu entry focus (ctl set focus) switches it for the "
+    "running session.",
     "In layout = split the status line draws a tab per pane ([0] agent, [1] run) with "
     "the same labels and look as in tabs: an expanded tab (shown in a pane) is styled "
     "like the active tab, a collapsed one (hidden while the window is zoomed on the "

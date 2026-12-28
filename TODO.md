@@ -1,3 +1,19 @@
+### 🔎 [REVIEW] F46: Default focus auto in both layouts
+
+> - **Note:** focus defaults to auto in both layouts; layout default and ctl launch-value rule removed; docs and tests updated
+
+Problem: in the split layout the focus default is `manual` (`DEFAULT_FOCUS` in `src/config.py`), so a card waiting for input does not take the keyboard; the operator wants the same automatic switching between run and agent as in `tabs`.
+
+Required: `focus` defaults to `auto` in both layouts as a single default in the config table (`SCHEMA` in `src/config.py`); remove the layout-dependent default (`DEFAULT_FOCUS`, `resolve_focus` and its call in `src/launcher.py`). An explicit `--focus manual`, the config key, the menu entry and `ctl set focus` keep working. Check whether the `ctl` rule "focus toggle needs the launch value" (`src/ctl.py`) is still needed once the value is never unset, and drop it if not.
+
+Acceptance criteria:
+- Without a flag or config value, focus is `auto` in `split` and `tabs`; `manual` from a flag or the config still disables switching in both.
+- `ctl set focus toggle` works without passing the launch value, or the rule is kept with the reason recorded in this task.
+- The `--focus` rows of `--help` (`src/cli.py`), the help popup (`src/ctl.py`), `README.md` and the focus paragraph of `docs/adr/0001-architecture.md` describe the single default; README tests pass.
+- `tests/test_config.py` and the affected ctl and launcher tests cover the new default.
+
+---
+
 ### 🎯 [NEXT] B13: Session menu overrides survive a relaunch
 
 > - **Note:** Bump: PATCH
@@ -12,22 +28,6 @@ Acceptance criteria:
 - After a relaunch, auto-confirm switches and focus equal the flags and config, whatever the menu set before.
 - Only `opt-*` files are removed; other files in the hold directory and other sessions are untouched; a missing hold directory or no `opt-*` files is not an error.
 - Tests cover a relaunch with stale `opt-*` files and a first launch without them.
-
----
-
-### 🎯 [NEXT] F46: Default focus auto in both layouts
-
-> - **Note:** Bump: MINOR
-
-Problem: in the split layout the focus default is `manual` (`DEFAULT_FOCUS` in `src/config.py`), so a card waiting for input does not take the keyboard; the operator wants the same automatic switching between run and agent as in `tabs`.
-
-Required: `focus` defaults to `auto` in both layouts as a single default in the config table (`SCHEMA` in `src/config.py`); remove the layout-dependent default (`DEFAULT_FOCUS`, `resolve_focus` and its call in `src/launcher.py`). An explicit `--focus manual`, the config key, the menu entry and `ctl set focus` keep working. Check whether the `ctl` rule "focus toggle needs the launch value" (`src/ctl.py`) is still needed once the value is never unset, and drop it if not.
-
-Acceptance criteria:
-- Without a flag or config value, focus is `auto` in `split` and `tabs`; `manual` from a flag or the config still disables switching in both.
-- `ctl set focus toggle` works without passing the launch value, or the rule is kept with the reason recorded in this task.
-- The `--focus` rows of `--help` (`src/cli.py`), the help popup (`src/ctl.py`), `README.md` and the focus paragraph of `docs/adr/0001-architecture.md` describe the single default; README tests pass.
-- `tests/test_config.py` and the affected ctl and launcher tests cover the new default.
 
 ---
 

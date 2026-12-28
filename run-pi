@@ -17,8 +17,6 @@ DEFAULT_AUTO_END_BYTES = 20000
 # Window layouts: tabs (two windows), split (two panes), auto (split when wide).
 LAYOUTS = ("tabs", "split", "auto")
 FOCUS_MODES = ("manual", "auto")
-# Focus mode when neither a flag nor the config sets it, by resolved layout.
-DEFAULT_FOCUS = {"split": "manual", "tabs": "auto"}
 THINKING_LEVELS = ("off", "minimal", "low", "medium", "high", "xhigh")
 _CATEGORY_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 _KEY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
@@ -114,7 +112,7 @@ SCHEMA = {
     "tool_result_max_bytes": (524288, _int(1)),
     "menu_items": (list(MENU_ITEMS), _menu_items),
     "mouse": ("on", _choice(("on", "off"))),
-    "focus": (None, _choice(FOCUS_MODES)),
+    "focus": ("auto", _choice(FOCUS_MODES)),
     "layout": ("auto", _choice(LAYOUTS)),
     "split_ratio": (50, _int(10, 90)),
     "split_min_cols": (160, _int(1)),
@@ -155,13 +153,6 @@ def _reject_duplicates(settings, names):
 def defaults():
     """Return a fresh dict of built-in defaults."""
     return {k: (list(d) if isinstance(d, list) else d) for k, (d, _) in SCHEMA.items()}
-
-
-def resolve_focus(settings, layout):
-    """Settings with `focus` set: an unset value takes the default of the resolved layout."""
-    if settings["focus"] is not None:
-        return settings
-    return dict(settings, focus=DEFAULT_FOCUS[layout])
 
 
 def parse_value(key, raw):
@@ -1924,7 +1915,7 @@ def _launch_bound(settings, session, cmd, env, dry_run, run_bin, pi_bin, tmux_bi
     serve = list(serve) + ["--serve-pane", layout.handoff]
     tmux = Tmux(session, tmux_bin)
     kind = resolve_layout(settings, terminal_columns(tty))
-    settings, split = resolve_focus(settings, kind), kind == "split"
+    split = kind == "split"
     cwd = os.getcwd()
     ctl = ["env", "RUN_PI_STATE_DIR=" + os.path.abspath(settings["state_dir"])]
     ctl += list(serve_argv or [sys.executable, os.path.abspath(sys.argv[0])])
@@ -2089,10 +2080,6 @@ def switch_state(hold_dir, settings):
 
 def set_switch(hold_dir, settings, name, mode):
     """Switch a menu setting on/off for this session only; return the new state."""
-    if name == "focus" and mode == "toggle" and \
-            effective_settings(settings, hold_dir)["focus"] is None:
-        raise CtlError("focus toggle needs the launch value: pass on, off "
-                       "or --focus manual|auto")
     current = switch_state(hold_dir, settings)[name]
     on = (not current) if mode == "toggle" else mode == "on"
     if name == "auto_start":
@@ -2178,7 +2165,7 @@ def ctl_help_text(settings):
               "click on a tab shows its pane in its place, as focus, hold and goto do.",
               "Auto-focus (config key focus, menu entry, ctl set focus) shows the run "
               "window or pane while a card needs input and the agent afterwards; "
-              "default on in tabs, off in split.",
+              "default on in both layouts.",
               "While the prefix is held the prefix name, the keys that can be pressed next "
               "and the whole status bar are highlighted."]
     return "\n".join(lines) + "\n"
@@ -2439,8 +2426,7 @@ _COMMANDS = [
      "nothing happens when none waits (goto key)."),
     ("ctl -s S sticky [on|off]", "Hold every step on/off; no argument toggles."),
     ("ctl -s S set NAME [on|off]", "Switch auto_start, auto_end, auto_reopen or focus for this session only; "
-     "no argument toggles (auto_end uses auto_end_bytes, or 20000 (<20KB) when it is 0; "
-     "a focus toggle needs the launch value from --focus or the config)."),
+     "no argument toggles (auto_end uses auto_end_bytes, or 20000 (<20KB) when it is 0)."),
     ("ctl -s S menu", "Open the session menu with live state (menu key); takes the key flags, "
      "--menu-items, the --auto-* flags and --focus."),
     ("ctl -s S help", "Print the key help (menu Help entry; takes --hold-key/--menu-key)."),
@@ -2470,7 +2456,7 @@ _OPTIONS = [
      "'ctl sticky off' (config: auto_max_steps; default 0 = no limit)."),
     ("--focus manual|auto", "manual never switches the visible window or pane; auto shows the run "
      "window while a card needs input and the agent window afterwards (config: focus; "
-     "default manual in split, auto in tabs; the menu switches it per session)."),
+     "default auto in both layouts; the menu switches it per session)."),
     ("--layout tabs|split|auto", "tabs: agent and run windows as tabs; split: one window "
      "with the agent pane left (split_ratio percent, default 50) and the run pane right; "
      "auto: split when the terminal has at least split_min_cols columns (default 160) at "
@@ -2520,10 +2506,10 @@ _NOTES = [
     "finished its turn). bell_confirm and bell_reply (on|off, default off) ring the "
     "tmux bell on the matching window. The broker cannot tell an interactive card from "
     "an auto-confirmed one, so confirm may flash briefly with auto-confirm settings. "
-    "Without a focus value the broker switches windows itself in tabs (run window "
-    "while a card needs input, agent window afterwards) and never in split; "
-    "focus = auto or manual applies to both layouts, and the menu entry focus "
-    "(ctl set focus) switches it for the running session.",
+    "With focus = auto, the default in both layouts, the broker switches windows or "
+    "panes itself (run while a card needs input, agent afterwards); focus = manual "
+    "never switches, and the menu entry focus (ctl set focus) switches it for the "
+    "running session.",
     "In layout = split the status line draws a tab per pane ([0] agent, [1] run) with "
     "the same labels and look as in tabs: an expanded tab (shown in a pane) is styled "
     "like the active tab, a collapsed one (hidden while the window is zoomed on the "
