@@ -1,3 +1,19 @@
+### ✅ [DONE] F32: Status line shows launch settings after session menu changes
+
+> - **Depends on:** `F34`
+> - **Note:** 2026-12-28, review pass: live status via ctl status verified; tests green; release PATCH
+
+Problem: the approval settings text in the status line (`auto-start`, `auto-end`, `auto-reopen`, `auto-max`) is built once at launch in `status_format` (`src/tmuxctl.py`), so after a per-session change from the menu it no longer matches the live state until restart.
+
+Required: the live approval state text is printed by the `status` command of `src/ctl.py` from the hold directory state (the single source of truth, `switch_state`), which the status line already runs every second; `status_format` keeps only the key hints. The text format stays the one produced by `state_text`, built from the live values instead of the launch values.
+
+Acceptance criteria:
+- After toggling `auto-start`, `auto-end` or `auto-reopen` from the menu or `ctl set`, the status line shows the new value within one refresh without a restart.
+- No second copy of the state is stored (no tmux user option).
+- Tests in `tests/test_ctl.py` and `tests/test_tmuxctl.py` cover the live text and the launch-time status-right format; `README.md` and `--help` rows stay consistent.
+
+---
+
 ### ✅ [DONE] F38: Dracula palette for the status line and the script preview
 
 > - **Note:** 2026-12-28, Review passed: palette constants only, dracula preview style with fallback, tests and README updated. Bump: PATCH
@@ -343,35 +359,7 @@ Acceptance criteria:
 
 ---
 
-### ✅ [DONE] F30: Limit consecutive auto-confirmed steps, then hold every step until the operator releases it
-
-> - **Depends on:** `F29`
-> - **Note:** 2026-12-26, Review passed: remediation verified, 182 tests pass, build check ok
-
-Wish: auto-confirmation must not run unattended without bound. After N steps in a row that ran without a manual confirmation, run-pi switches on the sticky hold (confirm every step) and keeps it until the operator explicitly switches it off.
-
-Required:
-- Config key auto_max_steps (integer, default 0 = no limit) and flag --auto-max-steps N (flag > config > default); invalid values are a usage error (exit 2).
-- The broker keeps a per-session counter of steps that started while no hold was set. When it reaches N, the broker switches the sticky hold on (the same state the sticky command and menu entry control), so the step runner shows its normal prompts and ignores all auto-confirm decisions for every following step.
-- The sticky hold stays on until the operator switches it off explicitly (sticky off command, menu entry, or key); nothing releases it automatically, and a manual confirmation of a step does not release it. Switching it off (by any means) resets the counter to zero and automatic confirmation resumes.
-- A step that ran under a one-shot hold also resets the counter.
-- The status line shows the limit and the remaining count while auto-confirmation is active, and shows HOLD all with a note that the limit caused it (a marker file next to the sticky flag records the reason; switching sticky off removes it).
-- The counter is not persisted: a restart or session re-bind starts from zero; a sticky hold set by the limit does not survive it either.
-- Only meaningful when an auto-confirm setting is active; with all auto settings off the counter is not touched.
-
-Acceptance criteria:
-- Tests cover: limit 0; limit reached switches sticky on exactly once and every later step is held; a manual confirmation does not release it; explicit sticky off releases it, resets the counter and resumes auto-confirmation; one-shot hold resets the counter; invalid value; flag over config; no counting when auto settings are off.
-- --help rows, README flag and config tables, and the status line text change together.
-
-- Review (e320494 — changes requested):
-  Delivered & verified: auto_max_steps config/flag/help/README, broker counter and sticky switch, ctl status and sticky-off reset; 182 tests pass, build --check ok.
-  To fix:
-  1. `tests/test_broker.py`: `AutoLimitTest` is defined after the `if __name__ == "__main__": unittest.main()` guard, so running the file directly skips it. Move the guard to the end of the file.
-  2. `tests/test_ctl.py`: `test_hint_line_shows_limit_only_when_set` tests `tmuxctl.hint_line`; move it to the tmuxctl-mirroring test file (or the existing place for hint_line tests).
-  3. `src/broker.py` `_limit_check`: `open(...).close()` without `with`; use a `with` block or a shared touch helper (also used by `ctl.set_sticky`).
-
----
-
+- ✅ [DONE] F30: Limit consecutive auto-confirmed steps, then hold every step until the operator releases it — *2026-12-26, Review passed: remediation verified, 182 tests pass, build check ok* · depends: `F29`
 - ✅ [DONE] F29: Add --auto-reopen flag matching the auto_reopen config key — *2026-12-26, review passed: flag, precedence, validation, help/README/status line, tests; 170 tests OK*
 - ✅ [DONE] B9: test_ext node harness times out in the full suite — *2026-12-26, Review pass: harness env strips inherited RUN_PI_\* via shared helper; full suite green with polluted and clean env; no release (tests-only change)*
 - ✅ [DONE] B8: Startup output of the wrapped agent launcher is not visible in the agent window — *2026-12-26, review passed: hold binding separator escaped; PTY test with stub wrapper shows startup lines and answerable prompt; build check, ctl/attach/launch tests pass. test_ext node-harness timeout is unrelated (recorded separately)*
