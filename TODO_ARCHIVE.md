@@ -1,3 +1,25 @@
+### ✅ [DONE] F42: Show a single accented auto marker in the status line instead of the full approval settings
+
+> - **Note:** 2026-12-28, review passed: auto indicator label in status line, launch hint keeps details; tests, build check and todo check pass
+
+Problem: the status line always shows the full approval settings (`auto-start: … | auto-end: … | auto-reopen: …`, plus `auto-max: N steps`), which takes too much space.
+
+Required:
+- The `ctl status` output (`live_status_text` in `src/ctl.py`) shows the word `auto` only when auto-start is not `off` or `auto_end_bytes` is above 0; auto-reopen does not count. With auto off, no auto marker is shown.
+- `auto` is rendered bold in Dracula orange `#ffb86c`, defined as a new constant next to the other `DRACULA_*` colors in `src/tmuxctl.py`.
+- `HOLD`, `HOLD all`, `HOLD all (auto limit reached)` and `auto N left` stay as they are.
+- The launch hint (`hint_line` / `state_text` in `src/tmuxctl.py`) keeps the detailed settings.
+- Details are read from the menu; showing `auto_max_steps` and `auto_allow` is out of scope here (covered by F25).
+
+Acceptance criteria:
+- Tests cover auto off, auto on via auto-start, auto on via auto-end, auto-reopen alone not showing `auto`, and the marker combined with HOLD and the remaining-steps counter.
+- The status description in `README.md` and the tests in `tests/test_ctl.py` and `tests/test_tmuxctl.py` are updated together.
+- `python3 build.py`, `python3 build.py --check`, the test suite and `todo --check` pass.
+
+Clarification: `auto` is an indicator label — bold dark text (`DRACULA_BACKGROUND`) on an orange `#ffb86c` background, padded like the highlighted prefix name.
+
+---
+
 ### ✅ [DONE] F32: Status line shows launch settings after session menu changes
 
 > - **Depends on:** `F34`
@@ -345,20 +367,7 @@ Acceptance criteria:
 
 ---
 
-### ✅ [DONE] B6: Menu 'Hold all steps' blanks the agent window
-
-> - **Note:** 2026-12-27, Review passed: menu and hold bindings capture ctl output and report via display-message; per-entry tests; 184 tests OK
-
-Problem: choosing the menu entry that sets hold-all-steps on replaces the content of the agent window with the text "sticky on"; the agent output disappears and the tmux session had to be closed.
-
-Required: menu actions call the host control command without writing into the agent pane terminal; the result is shown only in the status line or a transient tmux message, and the agent window stays untouched.
-
-Acceptance criteria:
-- No menu or key binding sends output to the agent pane.
-- Unit tests cover the emitted menu commands for every entry.
-
----
-
+- ✅ [DONE] B6: Menu 'Hold all steps' blanks the agent window — *2026-12-27, Review passed: menu and hold bindings capture ctl output and report via display-message; per-entry tests; 184 tests OK*
 - ✅ [DONE] F30: Limit consecutive auto-confirmed steps, then hold every step until the operator releases it — *2026-12-26, Review passed: remediation verified, 182 tests pass, build check ok* · depends: `F29`
 - ✅ [DONE] F29: Add --auto-reopen flag matching the auto_reopen config key — *2026-12-26, review passed: flag, precedence, validation, help/README/status line, tests; 170 tests OK*
 - ✅ [DONE] B9: test_ext node harness times out in the full suite — *2026-12-26, Review pass: harness env strips inherited RUN_PI_\* via shared helper; full suite green with polluted and clean env; no release (tests-only change)*

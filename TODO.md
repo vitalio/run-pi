@@ -1,25 +1,3 @@
-### 🔎 [REVIEW] F42: Show a single accented auto marker in the status line instead of the full approval settings
-
-> - **Note:** auto is an indicator label: bold dark text on an orange background in the status line; launch hint keeps details
-
-Problem: the status line always shows the full approval settings (`auto-start: … | auto-end: … | auto-reopen: …`, plus `auto-max: N steps`), which takes too much space.
-
-Required:
-- The `ctl status` output (`live_status_text` in `src/ctl.py`) shows the word `auto` only when auto-start is not `off` or `auto_end_bytes` is above 0; auto-reopen does not count. With auto off, no auto marker is shown.
-- `auto` is rendered bold in Dracula orange `#ffb86c`, defined as a new constant next to the other `DRACULA_*` colors in `src/tmuxctl.py`.
-- `HOLD`, `HOLD all`, `HOLD all (auto limit reached)` and `auto N left` stay as they are.
-- The launch hint (`hint_line` / `state_text` in `src/tmuxctl.py`) keeps the detailed settings.
-- Details are read from the menu; showing `auto_max_steps` and `auto_allow` is out of scope here (covered by F25).
-
-Acceptance criteria:
-- Tests cover auto off, auto on via auto-start, auto on via auto-end, auto-reopen alone not showing `auto`, and the marker combined with HOLD and the remaining-steps counter.
-- The status description in `README.md` and the tests in `tests/test_ctl.py` and `tests/test_tmuxctl.py` are updated together.
-- `python3 build.py`, `python3 build.py --check`, the test suite and `todo --check` pass.
-
-Clarification: `auto` is an indicator label — bold dark text (`DRACULA_BACKGROUND`) on an orange `#ffb86c` background, padded like the highlighted prefix name.
-
----
-
 ### 🎯 [NEXT] F40: Replay the run window log when a session is bound again
 
 > - **Note:** Bump: MINOR
