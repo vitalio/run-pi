@@ -241,15 +241,23 @@ class SocketResolutionTest(unittest.TestCase):
         self.addCleanup(server.close)
         server.bind(sock_path)
         server.listen(1)
-        server.settimeout(10)
+        server.settimeout(0.05)
         seen = []
+        stop = threading.Event()
 
         def serve():
-            try:
-                conn, _ = server.accept()
-            except OSError:
+            while not stop.is_set():
+                try:
+                    conn, _ = server.accept()
+                except socket.timeout:
+                    continue
+                except OSError:
+                    return
+                break
+            else:
                 return
             with conn:
+                conn.settimeout(10)
                 data = b""
                 while b"\n" not in data:
                     data += conn.recv(65536)
@@ -263,6 +271,7 @@ class SocketResolutionTest(unittest.TestCase):
         steps = [{"kind": "run", "id": "c", "params": {"script": "x"}, "branch": []}]
         proc = subprocess.run(["node", HARNESS, json.dumps(steps)], env=env,
                               capture_output=True, text=True, timeout=60)
+        stop.set()
         thread.join(15)
         self.assertEqual(proc.returncode, 0, msg=proc.stderr)
         return json.loads(proc.stdout)[1]["result"], seen
@@ -285,7 +294,8 @@ class SocketResolutionTest(unittest.TestCase):
         self.assertEqual(len(seen), 1)
 
     def test_unreachable_relative_socket_is_error(self):
-        result, seen = self.run_step(lambda d: "../elsewhere/s.sock")
+        result, seen = self.run_step(lambda d: "../elsewhere/s.sock",
+                                     lambda d: {"HARNESS_CONNECT_LIMIT_MS": "300"})
         self.assertTrue(result["isError"])
         self.assertEqual(seen, [])
 
