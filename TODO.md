@@ -1,3 +1,18 @@
+### 🔎 [REVIEW] F25: Show effective settings and their sources
+
+> - **Depends on:** `F26`, `B13`, `F48`
+> - **Note:** run-pi config, ctl config and menu Settings entry print every config key with value and source plus the config file path
+
+Problem: the operator cannot see where run-pi settings come from (flag, config file, built-in default) or which config file is in use.
+
+Required: a menu entry and a host command (for example "run-pi config") print every effective setting with its source and the config file path; secrets never appear.
+
+Acceptance criteria:
+- Output lists all keys of the config table with value and source.
+- Tests cover flag, config and default sources.
+
+---
+
 ### 🎯 [NEXT] F40: Replay the run window log when a session is bound again
 
 > - **Note:** Bump: MINOR
@@ -86,21 +101,6 @@ Acceptance criteria:
 - Tests with a stub tmux cover the emitted commands, collapse and expand, and the broker focus calls with the shell active and after the operator selects the left pane; README, --help rows and the help popup change together.
 
 Independence: the shell is not part of the session steps or the broker; commands typed there never become steps and its state is not shown by the activity indication.
-
----
-
-### 🎯 [NEXT] F25: Show effective settings and their sources
-
-> - **Depends on:** `F26`, `B13`, `F48`
-> - **Note:** Bump: MINOR
-
-Problem: the operator cannot see where run-pi settings come from (flag, config file, built-in default) or which config file is in use.
-
-Required: a menu entry and a host command (for example "run-pi config") print every effective setting with its source and the config file path; secrets never appear.
-
-Acceptance criteria:
-- Output lists all keys of the config table with value and source.
-- Tests cover flag, config and default sources.
 
 ---
 

@@ -5,13 +5,14 @@ import sys
 
 from config import ConfigError, load_settings, state_dir  # build: local
 from config import BINDINGS, DEFAULT_AUTO_END_BYTES, KEY_NAMES  # build: local
+from config import SCHEMA, settings_report  # build: local
 from tmuxctl import AUTO_MARK, Tmux, TmuxError, parse_panes, readable_key  # build: local
 from launcher import Layout, LauncherError  # build: local
 from runcli import hold_path, limit_path, sticky_path  # build: local
 from runcli import read_auto, touch, write_auto  # build: local
 from runcli import effective_settings, write_option  # build: local
 
-COMMANDS = ("hold", "goto", "sticky", "set", "menu", "help", "status")
+COMMANDS = ("hold", "goto", "sticky", "set", "menu", "help", "status", "config")
 SWITCHES = ("auto_start", "auto_end", "auto_reopen", "focus")
 AUTO_KEYS = ("auto_start", "auto_end_bytes", "auto_reopen")
 STATUS_KEYS = AUTO_KEYS + ("auto_max_steps",)
@@ -19,7 +20,8 @@ STATUS_KEYS = AUTO_KEYS + ("auto_max_steps",)
 SWITCH_KEYS = AUTO_KEYS + ("focus",)
 MENU_KEYS = KEY_NAMES + ("menu_items",) + SWITCH_KEYS
 USAGE = ("usage: run-pi ctl -s SESSION hold | goto | sticky [on|off|toggle] | "
-         "set NAME [on|off|toggle] | menu | help [--prefix K ...] | status\n")
+         "set NAME [on|off|toggle] | menu | help [--prefix K ...] | status | "
+         "config [--KEY VALUE ...]\n")
 
 
 class CtlError(Exception):
@@ -195,6 +197,14 @@ def _status_command(session, rest, env, out):
     out.write(live_status_text(_hold_dir(env, session), settings) + "\n")
 
 
+def _config_command(session, rest, env, out):
+    """Settings with sources; menu changes of a running session show as `session`."""
+    settings = load_settings(env, _flags(rest, SCHEMA))
+    hold_dir = Layout({"state_dir": state_dir(env)}, session).hold
+    live = effective_settings(settings, hold_dir) if os.path.isdir(hold_dir) else None
+    out.write(settings_report(settings, live))
+
+
 def _menu_command(session, rest, env):
     flags = _flags(rest, MENU_KEYS, ("tmux", "ctl_cmd", "panes"))
     panes = _panes(flags)
@@ -225,6 +235,9 @@ def ctl_main(argv, env, out=None):
             return 0
         if cmd == "menu":
             _menu_command(session, rest, env)
+            return 0
+        if cmd == "config":
+            _config_command(session, rest, env, out)
             return 0
         if cmd == "status":
             _status_command(session, rest, env, out)

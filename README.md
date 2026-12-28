@@ -53,6 +53,12 @@ Bind an existing session and choose a model:
 run-pi -s SESSION -m MODEL -t high
 ```
 
+See which config file is used and where each setting comes from:
+
+```sh
+run-pi config -m MODEL
+```
+
 Hold the next step from another terminal, and keep up to date:
 
 ```sh
@@ -64,12 +70,14 @@ run-pi --update --check
 
 | Command | Description |
 | --- | --- |
+| `config [options]` | Print the config file path, then every config key with its value and source (flag, config or default); takes the setting flags of a launch (-m, -t, -e, --auto-*, --focus, --layout, --menu-items). |
 | `ctl -s S hold` | Hold the next step (host only; also the hold key). |
 | `ctl -s S goto` | Select the window that needs attention: confirm first, then reply; nothing happens when none waits (goto key). |
 | `ctl -s S sticky [on\|off]` | Hold every step on/off; no argument toggles. |
 | `ctl -s S set NAME [on\|off]` | Switch auto_start, auto_end, auto_reopen or focus for this session only; no argument toggles (auto_end uses auto_end_bytes, or 20000 (<20KB) when it is 0). |
 | `ctl -s S menu` | Open the session menu with live state (menu key); takes the key flags, --menu-items, the --auto-* flags and --focus. |
 | `ctl -s S help` | Print the key help (menu Help entry; takes --hold-key/--menu-key). |
+| `ctl -s S config` | Print the settings like 'config'; a value changed from the menu shows the source session (menu Settings entry; takes --KEY VALUE flags). |
 | `--update [--check\|--force]` | Replace this executable with the latest release. --check only reports (exit 10 when an update exists); --force reinstalls. |
 | `--uninstall [--purge]` | Remove this executable; --purge also deletes the state directory and the config file. |
 
@@ -88,7 +96,7 @@ run-pi --update --check
 | `--auto-max-steps N` | After N auto-confirmed steps in a row, hold every step until 'ctl sticky off' (config: auto_max_steps; default 0 = no limit). |
 | `--focus manual\|auto` | manual never switches the visible window or pane; auto shows the run window while a card needs input and the agent window afterwards (config: focus; default auto in both layouts; the menu switches it per session). |
 | `--layout tabs\|split\|auto` | tabs: agent and run windows as tabs; split: one window with the agent pane left (split_ratio percent, default 50) and the run pane right; auto: split when the terminal has at least split_min_cols columns (default 160) at launch, else tabs (config: layout; default auto). |
-| `--menu-items LIST` | Comma list of menu entries to show: hold, goto, hold_all, auto_start, auto_end, auto_reopen, focus, help, quit (config: menu_items; default all). |
+| `--menu-items LIST` | Comma list of menu entries to show: hold, goto, hold_all, auto_start, auto_end, auto_reopen, focus, settings, help, quit (config: menu_items; default all). |
 | `-n, --dry-run` | Print the env contract, the resolved run and runner paths, the window PATH, and tmux commands; change nothing. |
 | `--check` | With --update: report only; exit 10 when a newer version exists. |
 | `--force` | With --update: reinstall even when the version is current. |
@@ -96,7 +104,8 @@ run-pi --update --check
 | `-V, --version` | Print the version and exit. |
 | `-h, --help` | Print this help and exit. |
 
-Precedence: flag > `[default]` section of the config file > built-in default.
+Precedence: flag > `[default]` section of the config file > built-in default;
+`run-pi config` shows which one set each value.
 With `-- CMD...`, `run-pi` exports the `RUN_PI_*` contract and runs `CMD`
 instead of `pi`. `--update` verifies the repository marker and Python syntax of
 the download and replaces the executable atomically; `--uninstall` verifies the
@@ -136,7 +145,7 @@ auto_allow = docs, tests
 | `large_output_bytes` | `100000` | Output size treated as large by the step runner. |
 | `card_frame` | `full` | Frame of inline cards drawn by `run` in the run pane of the `split` layout: `full` (all sides) or `open`. Exported there as `RUN_BLOCK_CARD_FRAME`; a `RUN_BLOCK_CARD_FRAME` already set in the launch environment wins, then this key, then `full`. Elsewhere (the `START SESSION` card, the `tabs` layout) run-pi exports nothing and the `run` configuration applies as without run-pi. |
 | `tool_result_max_bytes` | `524288` | Cap on a tool result returned to pi. |
-| `menu_items` | all | Menu entries to show (comma list of hold, goto, hold_all, auto_start, auto_end, auto_reopen, focus, help, quit). |
+| `menu_items` | all | Menu entries to show (comma list of hold, goto, hold_all, auto_start, auto_end, auto_reopen, focus, settings, help, quit). |
 | `mouse` | `on` | tmux mouse support (`on`/`off`). |
 | `focus` | `auto` | `auto` shows the run window while a card needs input and the agent window afterwards; `manual` never switches the visible window or pane. The value applies to both layouts; the menu entry `focus` switches it for the running session. |
 | `layout` | `auto` | `tabs`: windows `0:agent` and `1:run`; `split`: one window, agent pane left (focused at start), run pane right; `auto`: `split` when the terminal is at least `split_min_cols` columns wide at launch, else `tabs`. |
@@ -184,6 +193,14 @@ the config values. Auto-end switched on uses `auto_end_bytes`, or 20000 bytes
 it before every window or pane switch. `menu_items` (or `--menu-items`) hides
 entries; key bindings and `ctl` commands are unchanged. Menu actions never
 write into the agent pane.
+
+The Settings entry (`run-pi ctl -s SESSION config`) opens a popup with the
+config file path and every config key with its value and source: `flag` (a
+launch flag, passed on by the menu), `config` (the config file, read when the
+popup opens), `default`, or `session` (changed from the menu for this
+session). `run-pi config [options]` prints the same table on the host without
+a session. Only config keys are printed; tokens and environment values never
+appear.
 
 The status line uses the Dracula palette: a dark bar (`#282a36`) with light
 text (`#f8f8f2`), inactive tabs on `#44475a`, and the active tab in bold dark

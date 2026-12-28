@@ -1,5 +1,6 @@
 import os
 import unittest
+from unittest import mock
 
 from helpers import TmpDirCase, run_cli
 import config
@@ -235,6 +236,59 @@ class LayoutKeysTest(unittest.TestCase):
         with self.assertRaises(ConfigError) as ctx:
             parse_value("split_min_cols", "0")
         self.assertIn("expected integer >= 1", str(ctx.exception))
+
+
+class SourcesTest(TmpDirCase):
+    def load(self, text, flags):
+        return config.load_settings({"RUN_PI_CONFIG": self.write_config(text)}, flags)
+
+    def load_default(self):
+        """Settings from the default config location under an empty HOME."""
+        with mock.patch.dict(os.environ, {"HOME": self.tmp}):
+            return config.load_settings({}, {})
+
+    def test_sources_follow_precedence(self):
+        s = self.load("[default]\nmodel = cfg\nthinking = low\n",
+                      {"model": "flag", "focus": "manual", "layout": None})
+        src = s["sources"]
+        self.assertEqual((src["model"], src["thinking"], src["focus"], src["layout"]),
+                         ("flag", "config", "flag", "default"))
+        self.assertEqual(set(src), set(config.SCHEMA) | {"config_path"})
+        self.assertEqual(src["config_path"], "RUN_PI_CONFIG")
+
+    def test_default_config_path_source(self):
+        s = self.load_default()
+        self.assertEqual(s["sources"]["config_path"], "default")
+
+    def test_raw_value(self):
+        for value, want in ((None, "none"), ([], ""), (["a", "b"], "a,b"), (5, "5"),
+                            ("on", "on")):
+            with self.subTest(value=value):
+                self.assertEqual(config.raw_value(value), want)
+
+    def test_report_lists_every_key_once(self):
+        s = self.load("[default]\nauto_allow = net, docs\n", {"auto_end_bytes": "9"})
+        lines = config.settings_report(s).splitlines()
+        self.assertEqual(lines[0], "config file: %s (from RUN_PI_CONFIG)" % s["config_path"])
+        rows = [line.split(None, 2) for line in lines[3:]]
+        self.assertEqual(lines[2].split(), ["KEY", "SOURCE", "VALUE"])
+        self.assertEqual([r[0] for r in rows], list(config.SCHEMA))
+        rows = {r[0]: r[1:] for r in rows}
+        self.assertEqual(rows["auto_allow"], ["config", "net,docs"])
+        self.assertEqual(rows["auto_end_bytes"], ["flag", "9"])
+        self.assertEqual(rows["model"], ["default", "none"])
+        self.assertEqual(rows["extensions"], ["default", "none"])
+
+    def test_report_marks_missing_default_file_and_live_changes(self):
+        s = self.load_default()
+        s["config_path"] = os.path.join(self.tmp, "missing")
+        live = dict(s, focus="manual")
+        text = config.settings_report(s, live)
+        self.assertTrue(text.startswith("config file: %s (default location, not found)\n"
+                                        % s["config_path"]))
+        self.assertEqual(text.count("\nfocus "), 1)
+        (row,) = [line for line in text.splitlines() if line.startswith("focus ")]
+        self.assertEqual(row.split(), ["focus", "session", "manual"])
 
 
 if __name__ == "__main__":

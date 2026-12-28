@@ -5,7 +5,7 @@ import sys
 import textwrap
 
 from ctl import ctl_main  # build: local
-from config import ConfigError, load_settings  # build: local
+from config import MENU_ITEMS, ConfigError, load_settings, settings_report  # build: local
 from launcher import LauncherError, launch, serve_pane  # build: local
 from selfmgmt import self_main  # build: local
 from runcli import RunCancelled, RunError  # build: local
@@ -19,11 +19,14 @@ WIDTH = 100
 _USAGE = [
     "{prog} [-s SESSION] [options] [-- CMD...]",
     "<bundle> | {prog} [options] [-- CMD...]",
-    "{prog} ctl -s SESSION <hold|goto|sticky|set|menu|help>",
+    "{prog} config [options] | {prog} ctl -s SESSION <command>",
     "{prog} --update [--check|--force] | --uninstall [--purge]",
 ]
 
 _COMMANDS = [
+    ("config [options]", "Print the config file path, then every config key with its "
+     "value and source (flag, config or default); takes the setting flags of a launch "
+     "(-m, -t, -e, --auto-*, --focus, --layout, --menu-items)."),
     ("ctl -s S hold", "Hold the next step (host only; also the hold key)."),
     ("ctl -s S goto", "Select the window that needs attention: confirm first, then reply; "
      "nothing happens when none waits (goto key)."),
@@ -33,6 +36,8 @@ _COMMANDS = [
     ("ctl -s S menu", "Open the session menu with live state (menu key); takes the key flags, "
      "--menu-items, the --auto-* flags and --focus."),
     ("ctl -s S help", "Print the key help (menu Help entry; takes --hold-key/--menu-key)."),
+    ("ctl -s S config", "Print the settings like 'config'; a value changed from the "
+     "menu shows the source session (menu Settings entry; takes --KEY VALUE flags)."),
     ("--update [--check|--force]", "Replace this executable with the latest release. "
      "--check only reports (exit 10 when an update exists); --force reinstalls."),
     ("--uninstall [--purge]", "Remove this executable; --purge also deletes the state "
@@ -64,8 +69,8 @@ _OPTIONS = [
      "with the agent pane left (split_ratio percent, default 50) and the run pane right; "
      "auto: split when the terminal has at least split_min_cols columns (default 160) at "
      "launch, else tabs (config: layout; default auto)."),
-    ("--menu-items LIST", "Comma list of menu entries to show: hold, goto, hold_all, auto_start, "
-     "auto_end, auto_reopen, focus, help, quit (config: menu_items; default all)."),
+    ("--menu-items LIST", "Comma list of menu entries to show: %s "
+     "(config: menu_items; default all)." % ", ".join(MENU_ITEMS)),
     ("-n, --dry-run", "Print the env contract, the resolved run and runner paths, "
      "the window PATH, and tmux commands; change nothing."),
     ("--check", "With --update: report only; exit 10 when a newer version exists."),
@@ -83,7 +88,8 @@ _ENV = [
 ]
 
 _NOTES = [
-    "Precedence: flag > [default] section of the config file > built-in default.",
+    "Precedence: flag > [default] section of the config file > built-in default; "
+    "'run-pi config' shows which one set each value.",
     "Config keys: model, thinking, extensions, auto_start, auto_allow, "
     "auto_end_bytes, auto_reopen, auto_max_steps, large_output_bytes, card_frame, "
     "tool_result_max_bytes, menu_items, mouse, focus, layout, split_ratio, split_min_cols, "
@@ -94,8 +100,8 @@ _NOTES = [
     "hold_key (default p) holds the next step and shows the run window; goto_key (default "
     "Tab) selects the window that needs attention (confirm first, then reply); help_key "
     "(default h) opens the help popup; menu_key (default m) opens a menu that shows "
-    "each setting with a check mark while it is on and changes it for this session only (hold, goto, "
-    "hold_all, auto_start, auto_end, auto_reopen, focus, help, quit; menu_items hides entries); quit_key (default q) asks to confirm, "
+    "each setting with a check mark while it is on and changes it for this session only (" + ", ".join(MENU_ITEMS) + "; the settings entry shows every "
+    "setting with its source; menu_items hides entries); quit_key (default q) asks to confirm, "
     "then stops the agent and closes the session. 'none' disables a key. The optional "
     "hold_chord, help_chord, menu_chord and quit_chord bind the same actions without the prefix "
     "(default none). The status line shows the prefix as Ctrl+b, the keys as p(ause) "
@@ -242,12 +248,35 @@ def flag_values(ns):
     }
 
 
+# Parsed options that are not settings; `run-pi config` rejects them.
+_NOT_SETTINGS = ("session", "dry_run", "update", "uninstall", "check", "force", "purge",
+                 "version")
+
+
+def _print_config(argv, env):
+    """`run-pi config [options]`: the effective settings and their sources."""
+    try:
+        ns, cmd = parse_args(argv)
+        if ns.help:
+            sys.stdout.write(help_text())
+            return 0
+        if cmd is not None or any(getattr(ns, k) for k in _NOT_SETTINGS):
+            raise ConfigError("config takes only setting flags")
+        sys.stdout.write(settings_report(load_settings(env, flag_values(ns))))
+    except ConfigError as exc:
+        print("%s: error: %s" % (PROG, exc), file=sys.stderr)
+        return 2
+    return 0
+
+
 def main(argv=None, env=None, stdin=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     env = dict(os.environ if env is None else env)
     stdin = sys.stdin if stdin is None else stdin
     if argv[:1] == ["ctl"]:
         return ctl_main(argv[1:], env)
+    if argv[:1] == ["config"]:
+        return _print_config(argv[1:], env)
     if argv[:1] == ["--serve-pane"]:
         if len(argv) != 2:
             print("%s: error: --serve-pane takes one file" % PROG, file=sys.stderr)

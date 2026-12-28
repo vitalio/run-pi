@@ -11,7 +11,7 @@ import re
 SECTION = "default"
 # Entries of the interactive tmux menu, in menu order.
 MENU_ITEMS = ("hold", "goto", "hold_all", "auto_start", "auto_end", "auto_reopen", "focus",
-              "help", "quit")
+              "settings", "help", "quit")
 # Byte limit used when the menu switches auto-end on and auto_end_bytes is 0.
 DEFAULT_AUTO_END_BYTES = 20000
 # Window layouts: tabs (two windows), split (two panes), auto (split when wide).
@@ -211,20 +211,60 @@ def load_settings(env, flags):
     """Merge built-in defaults, the config file, and parsed flag values.
 
     `flags` maps config keys to raw strings (None when the flag is absent).
-    Precedence: flag > config file > built-in default.
+    Precedence: flag > config file > built-in default. `settings["sources"]`
+    maps every config key to "flag", "config" or "default", and
+    "config_path" to "RUN_PI_CONFIG" or "default".
     """
     settings = defaults()
+    sources = dict.fromkeys(SCHEMA, "default")
     path, explicit = config_path(env)
     if explicit or os.path.exists(path):
-        settings.update(load_file(path))
+        values = load_file(path)
+        settings.update(values)
+        sources.update(dict.fromkeys(values, "config"))
     for key, raw in flags.items():
         if raw is not None:
             settings[key] = parse_value(key, raw)
+            sources[key] = "flag"
     _reject_duplicates(settings, [b[1] for b in BINDINGS])
     _reject_duplicates(settings, [b[2] for b in BINDINGS])
+    sources["config_path"] = "RUN_PI_CONFIG" if explicit else "default"
     settings["config_path"] = path
     settings["state_dir"] = state_dir(env)
+    settings["sources"] = sources
     return settings
+
+
+def raw_value(value):
+    """A typed setting as raw config text: lists comma-joined, None as `none`."""
+    if value is None:
+        return "none"
+    if isinstance(value, list):
+        return ",".join(value)
+    return str(value)
+
+
+def settings_report(settings, live=None):
+    """The config file path, then every config key with its source and value.
+
+    `live` (the settings with per-session overrides applied) shows values the
+    menu changed for the running session with the source "session". Only
+    config keys are printed, so tokens and environment values never appear.
+    """
+    sources, path = settings["sources"], settings["config_path"]
+    where = ("from RUN_PI_CONFIG" if sources["config_path"] == "RUN_PI_CONFIG"
+             else "default location")
+    if not os.path.exists(path):
+        where += ", not found"
+    width = max(map(len, SCHEMA)) + 2
+    lines = ["config file: %s (%s)" % (path, where), "",
+             "KEY".ljust(width) + "SOURCE".ljust(9) + "VALUE"]
+    for key in SCHEMA:
+        value, source = settings[key], sources[key]
+        if live is not None and live[key] != value:
+            value, source = live[key], "session"
+        lines.append(key.ljust(width) + source.ljust(9) + (raw_value(value) or "none"))
+    return "\n".join(lines) + "\n"
 
 # ---- src/runcli.py ----
 """The only place that invokes the `run` executable."""
@@ -1171,11 +1211,13 @@ MENU_TEXT = {
     "auto_end": ("Auto-end", "confirm END STEP when the output is %s"),
     "auto_reopen": ("Auto-reopen", "reopen a completed session without asking"),
     "focus": ("Auto-focus", "show the window or pane that needs input"),
+    "settings": ("Settings", "effective values and their sources"),
     "help": ("Help", "key bindings and settings"),
     "quit": ("Quit", "stop the agent and close the session"),
 }
 MENU_SHORTCUTS = {"hold_all": "o", "auto_start": "s", "auto_end": "e",
-                  "auto_reopen": "r", "focus": "f", "quit": "q"}
+                  "auto_reopen": "r", "focus": "f", "settings": "c",
+                  "quit": "q"}
 AUTO_FLAGS = (("--auto-start", "auto_start"), ("--auto-end-bytes", "auto_end_bytes"),
               ("--auto-reopen", "auto_reopen"))
 # Launch values of every setting the menu can switch for the session.
@@ -1188,6 +1230,8 @@ class TmuxError(Exception):
     """A tmux call failed; the message is short and safe to print."""
 
 
+# Shell tail of a popup command: keep the output until Enter.
+CLOSE_PROMPT = "; printf 'Press Enter to close'; read -r _"
 ACTION_LABELS = {"hold": "pause", "goto": "goto", "help": "help", "menu": "menu", "quit": "quit"}
 
 
@@ -1269,6 +1313,13 @@ def key_flags(settings):
     for name in KEY_NAMES:
         flags += ["--%s" % name.replace("_", "-"), settings[name] or "none"]
     return flags
+
+
+def settings_flags(settings):
+    """`--<key> VALUE` flags for the values a launch flag set, for `ctl config`."""
+    sources = settings.get("sources", {})
+    return [x for key in SCHEMA if sources.get(key) == "flag"
+            for x in ("--%s" % key.replace("_", "-"), raw_value(settings[key]))]
 
 
 def switch_flags(settings):
@@ -1468,7 +1519,7 @@ class Tmux:
             return "run-shell -b " + shlex.quote(self._quiet([sh(*cmd), reopen]))
         hold = [("run-shell", "-b", self._quiet([sh("hold")])),
                 self.expand_command(WINDOW_RUN), ("display-message", "HOLD")]
-        popup = sh("help", *key_flags(settings)) + "; printf 'Press Enter to close'; read -r _"
+        popup = sh("help", *key_flags(settings)) + CLOSE_PROMPT
         goto = sh("goto", *self.tmux_flags())
         commands = {
             "hold": _chain(hold, quoted=True),
@@ -1478,6 +1529,8 @@ class Tmux:
             "auto_end": switch("set", "auto_end", "toggle", *launch),
             "auto_reopen": switch("set", "auto_reopen", "toggle", *launch),
             "focus": switch("set", "focus", "toggle", *launch),
+            "settings": shlex.join(("display-popup", "-E", "-w", "90%", "-h", "90%",
+                                    sh("config", *settings_flags(settings)) + CLOSE_PROMPT)),
             "help": shlex.join(("display-popup", "-E", popup)),
             "quit": shlex.join(quit_command(self)),
         }
@@ -1508,7 +1561,7 @@ class Tmux:
         ]
         if settings["prefix"]:
             cmds.append(self.argv("set-option", "prefix", settings["prefix"]))
-        popup = sh("help", *key_flags(settings)) + "; printf 'Press Enter to close'; read -r _"
+        popup = sh("help", *key_flags(settings)) + CLOSE_PROMPT
         actions = {"hold": _chain(hold, bound=True),
                    "goto": ["run-shell", "-b", self._quiet([sh("goto", *self.tmux_flags())])],
                    "help": ["display-popup", "-E", popup],
@@ -2044,7 +2097,7 @@ import shlex
 import sys
 
 
-COMMANDS = ("hold", "goto", "sticky", "set", "menu", "help", "status")
+COMMANDS = ("hold", "goto", "sticky", "set", "menu", "help", "status", "config")
 SWITCHES = ("auto_start", "auto_end", "auto_reopen", "focus")
 AUTO_KEYS = ("auto_start", "auto_end_bytes", "auto_reopen")
 STATUS_KEYS = AUTO_KEYS + ("auto_max_steps",)
@@ -2052,7 +2105,8 @@ STATUS_KEYS = AUTO_KEYS + ("auto_max_steps",)
 SWITCH_KEYS = AUTO_KEYS + ("focus",)
 MENU_KEYS = KEY_NAMES + ("menu_items",) + SWITCH_KEYS
 USAGE = ("usage: run-pi ctl -s SESSION hold | goto | sticky [on|off|toggle] | "
-         "set NAME [on|off|toggle] | menu | help [--prefix K ...] | status\n")
+         "set NAME [on|off|toggle] | menu | help [--prefix K ...] | status | "
+         "config [--KEY VALUE ...]\n")
 
 
 class CtlError(Exception):
@@ -2228,6 +2282,14 @@ def _status_command(session, rest, env, out):
     out.write(live_status_text(_hold_dir(env, session), settings) + "\n")
 
 
+def _config_command(session, rest, env, out):
+    """Settings with sources; menu changes of a running session show as `session`."""
+    settings = load_settings(env, _flags(rest, SCHEMA))
+    hold_dir = Layout({"state_dir": state_dir(env)}, session).hold
+    live = effective_settings(settings, hold_dir) if os.path.isdir(hold_dir) else None
+    out.write(settings_report(settings, live))
+
+
 def _menu_command(session, rest, env):
     flags = _flags(rest, MENU_KEYS, ("tmux", "ctl_cmd", "panes"))
     panes = _panes(flags)
@@ -2258,6 +2320,9 @@ def ctl_main(argv, env, out=None):
             return 0
         if cmd == "menu":
             _menu_command(session, rest, env)
+            return 0
+        if cmd == "config":
+            _config_command(session, rest, env, out)
             return 0
         if cmd == "status":
             _status_command(session, rest, env, out)
@@ -2442,11 +2507,14 @@ WIDTH = 100
 _USAGE = [
     "{prog} [-s SESSION] [options] [-- CMD...]",
     "<bundle> | {prog} [options] [-- CMD...]",
-    "{prog} ctl -s SESSION <hold|goto|sticky|set|menu|help>",
+    "{prog} config [options] | {prog} ctl -s SESSION <command>",
     "{prog} --update [--check|--force] | --uninstall [--purge]",
 ]
 
 _COMMANDS = [
+    ("config [options]", "Print the config file path, then every config key with its "
+     "value and source (flag, config or default); takes the setting flags of a launch "
+     "(-m, -t, -e, --auto-*, --focus, --layout, --menu-items)."),
     ("ctl -s S hold", "Hold the next step (host only; also the hold key)."),
     ("ctl -s S goto", "Select the window that needs attention: confirm first, then reply; "
      "nothing happens when none waits (goto key)."),
@@ -2456,6 +2524,8 @@ _COMMANDS = [
     ("ctl -s S menu", "Open the session menu with live state (menu key); takes the key flags, "
      "--menu-items, the --auto-* flags and --focus."),
     ("ctl -s S help", "Print the key help (menu Help entry; takes --hold-key/--menu-key)."),
+    ("ctl -s S config", "Print the settings like 'config'; a value changed from the "
+     "menu shows the source session (menu Settings entry; takes --KEY VALUE flags)."),
     ("--update [--check|--force]", "Replace this executable with the latest release. "
      "--check only reports (exit 10 when an update exists); --force reinstalls."),
     ("--uninstall [--purge]", "Remove this executable; --purge also deletes the state "
@@ -2487,8 +2557,8 @@ _OPTIONS = [
      "with the agent pane left (split_ratio percent, default 50) and the run pane right; "
      "auto: split when the terminal has at least split_min_cols columns (default 160) at "
      "launch, else tabs (config: layout; default auto)."),
-    ("--menu-items LIST", "Comma list of menu entries to show: hold, goto, hold_all, auto_start, "
-     "auto_end, auto_reopen, focus, help, quit (config: menu_items; default all)."),
+    ("--menu-items LIST", "Comma list of menu entries to show: %s "
+     "(config: menu_items; default all)." % ", ".join(MENU_ITEMS)),
     ("-n, --dry-run", "Print the env contract, the resolved run and runner paths, "
      "the window PATH, and tmux commands; change nothing."),
     ("--check", "With --update: report only; exit 10 when a newer version exists."),
@@ -2506,7 +2576,8 @@ _ENV = [
 ]
 
 _NOTES = [
-    "Precedence: flag > [default] section of the config file > built-in default.",
+    "Precedence: flag > [default] section of the config file > built-in default; "
+    "'run-pi config' shows which one set each value.",
     "Config keys: model, thinking, extensions, auto_start, auto_allow, "
     "auto_end_bytes, auto_reopen, auto_max_steps, large_output_bytes, card_frame, "
     "tool_result_max_bytes, menu_items, mouse, focus, layout, split_ratio, split_min_cols, "
@@ -2517,8 +2588,8 @@ _NOTES = [
     "hold_key (default p) holds the next step and shows the run window; goto_key (default "
     "Tab) selects the window that needs attention (confirm first, then reply); help_key "
     "(default h) opens the help popup; menu_key (default m) opens a menu that shows "
-    "each setting with a check mark while it is on and changes it for this session only (hold, goto, "
-    "hold_all, auto_start, auto_end, auto_reopen, focus, help, quit; menu_items hides entries); quit_key (default q) asks to confirm, "
+    "each setting with a check mark while it is on and changes it for this session only (" + ", ".join(MENU_ITEMS) + "; the settings entry shows every "
+    "setting with its source; menu_items hides entries); quit_key (default q) asks to confirm, "
     "then stops the agent and closes the session. 'none' disables a key. The optional "
     "hold_chord, help_chord, menu_chord and quit_chord bind the same actions without the prefix "
     "(default none). The status line shows the prefix as Ctrl+b, the keys as p(ause) "
@@ -2665,12 +2736,35 @@ def flag_values(ns):
     }
 
 
+# Parsed options that are not settings; `run-pi config` rejects them.
+_NOT_SETTINGS = ("session", "dry_run", "update", "uninstall", "check", "force", "purge",
+                 "version")
+
+
+def _print_config(argv, env):
+    """`run-pi config [options]`: the effective settings and their sources."""
+    try:
+        ns, cmd = parse_args(argv)
+        if ns.help:
+            sys.stdout.write(help_text())
+            return 0
+        if cmd is not None or any(getattr(ns, k) for k in _NOT_SETTINGS):
+            raise ConfigError("config takes only setting flags")
+        sys.stdout.write(settings_report(load_settings(env, flag_values(ns))))
+    except ConfigError as exc:
+        print("%s: error: %s" % (PROG, exc), file=sys.stderr)
+        return 2
+    return 0
+
+
 def main(argv=None, env=None, stdin=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     env = dict(os.environ if env is None else env)
     stdin = sys.stdin if stdin is None else stdin
     if argv[:1] == ["ctl"]:
         return ctl_main(argv[1:], env)
+    if argv[:1] == ["config"]:
+        return _print_config(argv[1:], env)
     if argv[:1] == ["--serve-pane"]:
         if len(argv) != 2:
             print("%s: error: --serve-pane takes one file" % PROG, file=sys.stderr)

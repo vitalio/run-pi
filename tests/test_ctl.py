@@ -10,6 +10,7 @@ import ctl
 import protocol
 import runcli
 import tmuxctl
+import config
 from config import defaults
 
 
@@ -262,11 +263,11 @@ class TmuxUiTest(unittest.TestCase):
 
     def test_menu_entries_have_marks_and_explanations(self):
         entries = self.menu_entries({"hold_all": True, "auto_end": True})
-        self.assertEqual([e[1] for e in entries], ["p", "g", "o", "s", "e", "r", "f", "h", "q"])
+        self.assertEqual([e[1] for e in entries], ["p", "g", "o", "s", "e", "r", "f", "c", "h", "q"])
         for label, _, _ in entries:
             self.assertIn(" - ", label)
         marked = [e[0].startswith("\u2713 ") for e in entries]
-        self.assertEqual(marked, [False, False, True, False, True, False, False, False, False])
+        self.assertEqual(marked, [False, False, True, False, True, False, False, False, False, False])
         self.assertTrue(all(e[0].startswith("  ") for e, m in zip(entries, marked) if not m))
         self.assertIn("is <20KB", entries[4][0])
         entries = self.menu_entries(auto_end_bytes=500)
@@ -289,9 +290,11 @@ class TmuxUiTest(unittest.TestCase):
         self.assertIn(" hold 2>&1", entries[0][2])
         self.assertIn(" goto --tmux tmux 2>&1", entries[1][2])
         self.assertIn("sticky toggle", entries[2][2])
-        self.assertTrue(entries[7][2].startswith("display-popup -E "))
-        self.assertIn("ctl -s S1 help", entries[7][2])
-        self.assertTrue(entries[8][2].startswith("confirm-before"))
+        self.assertTrue(entries[7][2].startswith("display-popup -E -w 90% -h 90% "))
+        self.assertIn("ctl -s S1 config;", entries[7][2])
+        self.assertTrue(entries[8][2].startswith("display-popup -E "))
+        self.assertIn("ctl -s S1 help", entries[8][2])
+        self.assertTrue(entries[9][2].startswith("confirm-before"))
 
     def test_switches_reopen_the_menu(self):
         for label, _, command in self.menu_entries()[2:7]:
@@ -341,7 +344,7 @@ class TmuxUiTest(unittest.TestCase):
         (menu,) = self.find(cmds, "bind-key", "m")
         self.assertIn("--hold-key none", " ".join(menu))
         (popup,) = [e[2] for e in self.menu_entries(hold_key="x", menu_key="y", prefix="C-a")
-                    if e[2].startswith("display-popup")]
+                    if "ctl -s S1 help" in e[2]]
         self.assertIn("--prefix C-a --hold-key x --goto-key Tab --help-key h --menu-key y", popup)
 
     def test_disabled_keys(self):
@@ -409,14 +412,14 @@ class SessionMenuTest(CtlCase):
         self.assertEqual(self.ctl("-s", "S1", "menu", *self.flags)[0], 0)
         self.assertEqual(self.opened()[:3], ["-L", "run-pi-S1", "display-menu"])
         marks = [label.startswith("\u2713") for label in self.labels()]
-        self.assertEqual(marks, [False, False, False, False, True, False, True, False, False])
+        self.assertEqual(marks, [False, False, False, False, True, False, True, False, False, False])
         self.ctl("-s", "S1", "hold")
         self.ctl("-s", "S1", "sticky", "on")
         self.ctl("-s", "S1", "set", "auto_end", "on")
         self.ctl("-s", "S1", "set", "auto_reopen", "on")
         self.ctl("-s", "S1", "menu", *self.flags)
         marks = [label.startswith("\u2713") for label in self.labels()]
-        self.assertEqual(marks, [True, False, True, False, True, True, True, False, False])
+        self.assertEqual(marks, [True, False, True, False, True, True, True, False, False, False])
         self.assertIn("is <700B", self.labels()[4])
 
     def test_set_is_per_session_and_never_touches_the_config(self):
@@ -489,6 +492,46 @@ class HelpTabsTest(unittest.TestCase):
         text = ctl.ctl_help_text(defaults())
         self.assertEqual(text.count("a click on a tab shows its pane in its place"), 1)
         self.assertEqual(text.count("is dimmed"), 1)
+
+
+class SettingsViewTest(CtlCase):
+    def rows(self, text):
+        """KEY -> (source, value) from a settings report."""
+        rows = [line.split(None, 2) for line in text.splitlines()[3:]]
+        return {r[0]: (r[1], r[2]) for r in rows}
+
+    def test_config_shows_flag_config_default_and_session_sources(self):
+        with open(self.env["RUN_PI_CONFIG"], "a", encoding="utf-8") as handle:
+            handle.write("thinking = low\n")
+        self.assertEqual(self.ctl("-s", "S1", "set", "auto_start", "on")[0], 0)
+        code, text = self.ctl("-s", "S1", "config", "--model", "m")
+        self.assertEqual(code, 0)
+        rows = self.rows(text)
+        self.assertEqual(list(rows), list(config.SCHEMA))
+        self.assertEqual(rows["model"], ("flag", "m"))
+        self.assertEqual(rows["thinking"], ("config", "low"))
+        self.assertEqual(rows["auto_start"], ("session", "clean"))
+        self.assertEqual(rows["layout"], ("default", "auto"))
+
+    def test_config_without_running_state_has_no_session_source(self):
+        code, text = self.ctl("-s", "S2", "config")
+        self.assertEqual(code, 0)
+        self.assertEqual({s for s, _ in self.rows(text).values()}, {"default"})
+
+    def test_config_rejects_unknown_flags(self):
+        self.assertEqual(self.ctl("-s", "S1", "config", "--bogus", "1")[0], 2)
+
+    def test_menu_entry_passes_only_launch_flags(self):
+        settings = config.load_settings(self.env, {"model": "m", "extensions": "/a.js\n/b.js"})
+        (entry,) = [e for e in tmuxctl.Tmux("S1").menu_command(settings, ["ctl"])
+                    if "ctl config" in e]
+        inner = shlex.split(shlex.split(entry)[-1].split(";")[0])
+        self.assertEqual(inner, ["ctl", "config", "--model", "m", "--extensions", "/a.js,/b.js"])
+        code, text = self.ctl("-s", "S1", *inner[1:])
+        self.assertEqual(code, 0)
+        rows = self.rows(text)
+        self.assertEqual(rows["extensions"], ("flag", "/a.js,/b.js"))
+        self.assertEqual(rows["auto_start"], ("default", "off"))
 
 
 if __name__ == "__main__":

@@ -4,6 +4,7 @@ import shlex
 import subprocess
 
 from config import BINDINGS, DEFAULT_AUTO_END_BYTES, KEY_NAMES  # build: local
+from config import SCHEMA, raw_value  # build: local
 
 WINDOW_PI = "agent"
 WINDOW_RUN = "run"
@@ -123,11 +124,13 @@ MENU_TEXT = {
     "auto_end": ("Auto-end", "confirm END STEP when the output is %s"),
     "auto_reopen": ("Auto-reopen", "reopen a completed session without asking"),
     "focus": ("Auto-focus", "show the window or pane that needs input"),
+    "settings": ("Settings", "effective values and their sources"),
     "help": ("Help", "key bindings and settings"),
     "quit": ("Quit", "stop the agent and close the session"),
 }
 MENU_SHORTCUTS = {"hold_all": "o", "auto_start": "s", "auto_end": "e",
-                  "auto_reopen": "r", "focus": "f", "quit": "q"}
+                  "auto_reopen": "r", "focus": "f", "settings": "c",
+                  "quit": "q"}
 AUTO_FLAGS = (("--auto-start", "auto_start"), ("--auto-end-bytes", "auto_end_bytes"),
               ("--auto-reopen", "auto_reopen"))
 # Launch values of every setting the menu can switch for the session.
@@ -140,6 +143,8 @@ class TmuxError(Exception):
     """A tmux call failed; the message is short and safe to print."""
 
 
+# Shell tail of a popup command: keep the output until Enter.
+CLOSE_PROMPT = "; printf 'Press Enter to close'; read -r _"
 ACTION_LABELS = {"hold": "pause", "goto": "goto", "help": "help", "menu": "menu", "quit": "quit"}
 
 
@@ -221,6 +226,13 @@ def key_flags(settings):
     for name in KEY_NAMES:
         flags += ["--%s" % name.replace("_", "-"), settings[name] or "none"]
     return flags
+
+
+def settings_flags(settings):
+    """`--<key> VALUE` flags for the values a launch flag set, for `ctl config`."""
+    sources = settings.get("sources", {})
+    return [x for key in SCHEMA if sources.get(key) == "flag"
+            for x in ("--%s" % key.replace("_", "-"), raw_value(settings[key]))]
 
 
 def switch_flags(settings):
@@ -420,7 +432,7 @@ class Tmux:
             return "run-shell -b " + shlex.quote(self._quiet([sh(*cmd), reopen]))
         hold = [("run-shell", "-b", self._quiet([sh("hold")])),
                 self.expand_command(WINDOW_RUN), ("display-message", "HOLD")]
-        popup = sh("help", *key_flags(settings)) + "; printf 'Press Enter to close'; read -r _"
+        popup = sh("help", *key_flags(settings)) + CLOSE_PROMPT
         goto = sh("goto", *self.tmux_flags())
         commands = {
             "hold": _chain(hold, quoted=True),
@@ -430,6 +442,8 @@ class Tmux:
             "auto_end": switch("set", "auto_end", "toggle", *launch),
             "auto_reopen": switch("set", "auto_reopen", "toggle", *launch),
             "focus": switch("set", "focus", "toggle", *launch),
+            "settings": shlex.join(("display-popup", "-E", "-w", "90%", "-h", "90%",
+                                    sh("config", *settings_flags(settings)) + CLOSE_PROMPT)),
             "help": shlex.join(("display-popup", "-E", popup)),
             "quit": shlex.join(quit_command(self)),
         }
@@ -460,7 +474,7 @@ class Tmux:
         ]
         if settings["prefix"]:
             cmds.append(self.argv("set-option", "prefix", settings["prefix"]))
-        popup = sh("help", *key_flags(settings)) + "; printf 'Press Enter to close'; read -r _"
+        popup = sh("help", *key_flags(settings)) + CLOSE_PROMPT
         actions = {"hold": _chain(hold, bound=True),
                    "goto": ["run-shell", "-b", self._quiet([sh("goto", *self.tmux_flags())])],
                    "help": ["display-popup", "-E", popup],

@@ -6,7 +6,7 @@ import re
 SECTION = "default"
 # Entries of the interactive tmux menu, in menu order.
 MENU_ITEMS = ("hold", "goto", "hold_all", "auto_start", "auto_end", "auto_reopen", "focus",
-              "help", "quit")
+              "settings", "help", "quit")
 # Byte limit used when the menu switches auto-end on and auto_end_bytes is 0.
 DEFAULT_AUTO_END_BYTES = 20000
 # Window layouts: tabs (two windows), split (two panes), auto (split when wide).
@@ -206,17 +206,57 @@ def load_settings(env, flags):
     """Merge built-in defaults, the config file, and parsed flag values.
 
     `flags` maps config keys to raw strings (None when the flag is absent).
-    Precedence: flag > config file > built-in default.
+    Precedence: flag > config file > built-in default. `settings["sources"]`
+    maps every config key to "flag", "config" or "default", and
+    "config_path" to "RUN_PI_CONFIG" or "default".
     """
     settings = defaults()
+    sources = dict.fromkeys(SCHEMA, "default")
     path, explicit = config_path(env)
     if explicit or os.path.exists(path):
-        settings.update(load_file(path))
+        values = load_file(path)
+        settings.update(values)
+        sources.update(dict.fromkeys(values, "config"))
     for key, raw in flags.items():
         if raw is not None:
             settings[key] = parse_value(key, raw)
+            sources[key] = "flag"
     _reject_duplicates(settings, [b[1] for b in BINDINGS])
     _reject_duplicates(settings, [b[2] for b in BINDINGS])
+    sources["config_path"] = "RUN_PI_CONFIG" if explicit else "default"
     settings["config_path"] = path
     settings["state_dir"] = state_dir(env)
+    settings["sources"] = sources
     return settings
+
+
+def raw_value(value):
+    """A typed setting as raw config text: lists comma-joined, None as `none`."""
+    if value is None:
+        return "none"
+    if isinstance(value, list):
+        return ",".join(value)
+    return str(value)
+
+
+def settings_report(settings, live=None):
+    """The config file path, then every config key with its source and value.
+
+    `live` (the settings with per-session overrides applied) shows values the
+    menu changed for the running session with the source "session". Only
+    config keys are printed, so tokens and environment values never appear.
+    """
+    sources, path = settings["sources"], settings["config_path"]
+    where = ("from RUN_PI_CONFIG" if sources["config_path"] == "RUN_PI_CONFIG"
+             else "default location")
+    if not os.path.exists(path):
+        where += ", not found"
+    width = max(map(len, SCHEMA)) + 2
+    lines = ["config file: %s (%s)" % (path, where), "",
+             "KEY".ljust(width) + "SOURCE".ljust(9) + "VALUE"]
+    for key in SCHEMA:
+        value, source = settings[key], sources[key]
+        if live is not None and live[key] != value:
+            value, source = live[key], "session"
+        lines.append(key.ljust(width) + source.ljust(9) + (raw_value(value) or "none"))
+    return "\n".join(lines) + "\n"

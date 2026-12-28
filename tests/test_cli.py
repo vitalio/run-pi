@@ -176,5 +176,36 @@ class LayoutFlagTest(unittest.TestCase):
         self.assertIsNone(cli.flag_values(cli.parse_args([])[0])["layout"])
 
 
+class ConfigCommandTest(TmpDirCase):
+    def test_prints_flag_config_and_default_sources(self):
+        env = {"RUN_PI_CONFIG": self.write_config("[default]\nthinking = low\n"),
+               "RUN_PI_TOKEN": "s3cret-token"}
+        code, out, err = run_cli(["config", "-m", "m", "--auto-start", "clean"], env)
+        self.assertEqual((code, err), (0, ""))
+        rows = {r[0]: r[1:] for r in (line.split(None, 2) for line in out.splitlines()[3:])}
+        self.assertEqual(rows["model"], ["flag", "m"])
+        self.assertEqual(rows["auto_start"], ["flag", "clean"])
+        self.assertEqual(rows["thinking"], ["config", "low"])
+        self.assertEqual(rows["layout"], ["default", "auto"])
+        self.assertEqual(out.count("s3cret"), 0)
+        self.assertEqual(out.count(env["RUN_PI_CONFIG"]), 1)
+
+    def test_rejects_non_setting_options(self):
+        env = {"RUN_PI_CONFIG": self.write_config("")}
+        for argv in (["-s", "S1"], ["-n"], ["--", "x"], ["-V"], ["--bogus"]):
+            with self.subTest(argv=argv):
+                code, out, err = run_cli(["config"] + argv, env)
+                self.assertEqual((code, out), (2, ""))
+                self.assertTrue(err.startswith("run-pi: error:"))
+
+    def test_config_errors_and_help(self):
+        code, _, err = run_cli(["config"], {"RUN_PI_CONFIG": self.write_config("[x]\n")})
+        self.assertEqual(code, 2)
+        self.assertIn("unknown section", err)
+        code, out, _ = run_cli(["config", "-h"])
+        self.assertEqual(code, 0)
+        self.assertEqual(out, cli.help_text())
+
+
 if __name__ == "__main__":
     unittest.main()
