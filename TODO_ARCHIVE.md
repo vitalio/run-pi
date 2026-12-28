@@ -1,3 +1,20 @@
+### ✅ [DONE] F57: Status bar look: tab separators, key letter backgrounds, no expanded glyph
+
+> - **Note:** 2026-12-29, review passed: separators, no expanded glyph, key backgrounds; tests pass; released v0.29.1
+
+Wish: tabs in the tmux status bar merge into one block (in `split` all inactive tabs share one background), the key letters of the hint are hard to read, and the expanded-tab glyph adds visual noise.
+
+Affected: `src/tmuxctl.py` (`EXPANDED_GLYPH`, `_TAB_LABEL`, `TAB_FORMAT`, `CURRENT_TAB_FORMAT`, `SPLIT_TAB_FORMAT`, the `window-status-separator` option, `PREFIX_KEY_MARK`, `PREFIX_KEY_STYLE`, `HINT_KEY_STYLE`), the README sections on tabs and key hints, tests in `tests/test_tmuxctl.py`.
+
+Acceptance criteria:
+- A thin line (`│`) in a muted palette color on the bar background sits between every two neighboring tabs, in both layouts (window tabs in `tabs`, pane tabs in `split`).
+- An expanded tab has no glyph; a collapsed tab keeps the low bar (`▁`); the active and inactive tab styles stay as they are.
+- Each key letter of the hint has a background: a calm one (palette current-line color) while the tmux prefix is not held, a bright one with dark text while it is held; the prefix name label stays as it is.
+- All colors come from the existing palette constants; README describes the new look.
+- The repository verification commands and the test suite pass.
+
+---
+
 ### ✅ [DONE] B17: Unreachable socket test waits for the full connect retry limit
 
 > - **Note:** 2026-12-29, review passed: short connect limit (0.3 s), fake server stops with the harness, test now ~0.3 s, suite passes (375 tests). No release: only tests changed
@@ -415,27 +432,7 @@ Acceptance criteria:
 
 ---
 
-### ✅ [DONE] F45: Live focus switch in the menu and a layout-dependent focus default
-
-> - **Note:** 2026-12-28, review passed: live focus switch and layout default verified; follow-up B13 recorded
-
-Problem: the broker switches the visible window (tabs) or pane (split) on its own while `focus = auto`. In the split layout both panes are visible, and the automatic switching takes the keyboard away from the pane the operator works in. The setting `focus` exists but is read only at launch and is not in the session menu, unlike the auto-confirm switches.
-
-Design (agreed): 
-- The menu gets a `focus` entry with a check mark (automatic focus on), and `run-pi ctl set focus [on|off|toggle]` changes it for the current session only, in both layouts. It is a live host-side option stored like the other menu switches, so the container socket protocol still carries no settings action.
-- The broker reads the live value on every focus call instead of the launch value.
-- When `focus` is not set by flag or config, the default depends on the resolved layout: `manual` in `split`, `auto` in `tabs`. An explicit flag or config value always wins. Document the layout-dependent default in the README and `--help`.
-
-Affected: `src/config.py` (`focus` default and validator, `MENU_ITEMS`), `src/ctl.py` (`switch_state`, `set_switch`, `MENU_KEYS`), `src/tmuxctl.py` (`MENU_TEXT`, `MENU_SHORTCUTS`, menu flags), `src/broker.py` (`_focus`), `src/cli.py` (help rows), `README.md` (settings table, focus section, menu), `docs/adr/0001-architecture.md` (attention without focus switching).
-
-Acceptance criteria:
-- With `focus` unset, `split` never switches panes automatically and `tabs` still switches windows; an explicit `focus` value overrides the default in both layouts.
-- The menu shows the `focus` entry with its live state; toggling it from the menu or `ctl set focus` changes the broker behavior of the running session without a restart.
-- `ctl set focus` and the menu change nothing outside the session; the socket protocol gains no settings action.
-- Tests cover the layout-dependent default, the live toggle and the broker focus calls; README, --help rows and the help popup change together.
-
----
-
+- ✅ [DONE] F45: Live focus switch in the menu and a layout-dependent focus default — *2026-12-28, review passed: live focus switch and layout default verified; follow-up B13 recorded*
 - ✅ [DONE] F43: Default layout auto and highlighted active pane title instead of border color — *2026-12-28, Review passed: default auto layout; active pane marked by title style; border lines equal; tests, docs and build verified*
 - ✅ [DONE] F23: Optional side-by-side layout: agent pane left, run pane right — *2026-12-28, Review pass: split/auto layouts verified; 273 tests pass; Bump: MINOR released* · depends: `F28`, `F38`
 - ✅ [DONE] F42: Show a single accented auto marker in the status line instead of the full approval settings — *2026-12-28, review passed: auto indicator label in status line, launch hint keeps details; tests, build check and todo check pass*

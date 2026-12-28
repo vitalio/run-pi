@@ -1,20 +1,3 @@
-### 🔎 [REVIEW] F57: Status bar look: tab separators, key letter backgrounds, no expanded glyph
-
-> - **Note:** Tab separators in both layouts, no expanded-tab glyph, key letter backgrounds; README and ADR updated
-
-Wish: tabs in the tmux status bar merge into one block (in `split` all inactive tabs share one background), the key letters of the hint are hard to read, and the expanded-tab glyph adds visual noise.
-
-Affected: `src/tmuxctl.py` (`EXPANDED_GLYPH`, `_TAB_LABEL`, `TAB_FORMAT`, `CURRENT_TAB_FORMAT`, `SPLIT_TAB_FORMAT`, the `window-status-separator` option, `PREFIX_KEY_MARK`, `PREFIX_KEY_STYLE`, `HINT_KEY_STYLE`), the README sections on tabs and key hints, tests in `tests/test_tmuxctl.py`.
-
-Acceptance criteria:
-- A thin line (`│`) in a muted palette color on the bar background sits between every two neighboring tabs, in both layouts (window tabs in `tabs`, pane tabs in `split`).
-- An expanded tab has no glyph; a collapsed tab keeps the low bar (`▁`); the active and inactive tab styles stay as they are.
-- Each key letter of the hint has a background: a calm one (palette current-line color) while the tmux prefix is not held, a bright one with dark text while it is held; the prefix name label stays as it is.
-- All colors come from the existing palette constants; README describes the new look.
-- The repository verification commands and the test suite pass.
-
----
-
 ### 🎯 [NEXT] F58: Auto-focus always switches and scrolls the target to the bottom
 
 > - **Note:** Bump: PATCH
