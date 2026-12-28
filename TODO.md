@@ -175,3 +175,23 @@ Acceptance criteria:
 - Verify whether `run --show --json` exposes the step `outcome`; otherwise read `meta.json` through the supported interface only and note it.
 - A pending `proposed` step is shown again with its card and its result reaches the agent; with no pending step nothing changes.
 - Tests with a stub `run` cover pending and no-pending cases; `README.md` is updated.
+
+---
+
+### ⚪ [NEW] F47: Make the active pane title more noticeable in the split layout
+
+Wish: in `split` it is not clear enough which pane is active; only the title style (`PANE_TITLE_STYLE` in `src/tmuxctl.py`) marks it.
+
+Tried and rejected:
+- Background change (dim the inactive pane or tint the active one): a fixed color can conflict with the terminal palette (light themes, other dark themes).
+- Accent border lines: tmux colors border cells next to the active pane, so the shared junction at the top lights up a part of the other pane's line.
+
+Candidate (not agreed, deferred): a marker before the name of the active pane in `PANE_BORDER_FORMAT` (`src/tmuxctl.py`), for example a triangle, with spaces of the same width for the inactive pane; the symbol is not chosen. Pane backgrounds and border lines stay unchanged.
+
+---
+
+### ⚪ [NEW] B15: Check the dracula script highlighting on light terminal themes
+
+Problem (not verified): README says the script view is highlighted by `pygmentize` with the `dracula` style (`src/scriptview.py`). If that style colors plain text near white (`#f8f8f2`) without a background, the text may be hard to read on a light terminal theme.
+
+Required first: check the output on a light theme; if confirmed, agree on a fix (for example a configurable style or no highlighting) before scoping.
