@@ -180,12 +180,12 @@ Keys inside the tmux session are pressed after the prefix. `none` disables a
 key. The status line shows the keys as one short line,
 `Ctrl+b: pause goto interrupt help menu quit`, plus `zoom` in `split` and
 `shell` with `shell = on` and `mouse = off` (with the mouse on a click reaches
-the shell tab; the key stays bound). The first letter of each word is the key;
-a key that is not that letter shows as `x:pause`, and chords follow after `|`
-(`F6:menu`). After the keys an `auto` indicator (bold dark text on orange
-`#ffb86c`) lights up while auto-start or auto-end is on (`auto_start` is
-not `off` or `auto_end_bytes` is above 0; auto-reopen does not count); with
-both off no indicator is shown.
+the shell tab; the key stays bound). The underlined first letter of each word
+is the key; a key that is not that letter shows as `x:pause`, and chords
+follow after `|` (`F6:menu`). After the keys an `auto` indicator (bold dark
+text on orange `#ffb86c`) lights up while auto-start or auto-end is on
+(`auto_start` is not `off` or `auto_end_bytes` is above 0; auto-reopen does
+not count); with both off no indicator is shown.
 HOLD appears while a hold is set, and with `auto_max_steps` the remaining
 auto-confirmed steps (or HOLD all when the limit caused it). The menu shows
 the live settings, and the launch hint prints them in words:
@@ -236,10 +236,11 @@ stay aligned.
 In `tabs` the current window is the active tab and every other window is
 collapsed, so tabs read `▣ agent` and `▁ run`.
 While the prefix is held the prefix name turns into a bold dark label on pink
-(`#ff79c6`), the keys that can be pressed next (the first letters)
-turn bold underlined yellow (`#f1fa8c`) without a background, and the whole
-bar turns to `#6272a4`; tabs keep their colors, and the highlight ends after
-the key. With the mouse on, terminal text selection needs Shift+drag.
+(`#ff79c6`) without its colon, the keys that can be pressed next (the
+underlined first letters) turn bold underlined yellow (`#f1fa8c`) on the bar,
+and the whole bar turns to `#6272a4`; tabs keep their colors, and the
+highlight ends after the key. With the mouse on, terminal text selection
+needs Shift+drag.
 Shift+Enter inserts a new line; use Ctrl+J if the terminal cannot report
 modifiers.
 

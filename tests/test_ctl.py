@@ -233,7 +233,7 @@ class TmuxUiTest(unittest.TestCase):
         live = shlex.join(self.CTL + ["status", "--auto-start", "off", "--auto-end-bytes",
                                       "0", "--auto-reopen", "on", "--auto-max-steps", "0"])
         self.assertEqual(status[-1], tmuxctl.STATE_LINE + tmuxctl.PREFIX_NAME_MARK % "Ctrl+b"
-                         + ": " + hint + " #(%s)" % live)
+                         + " " + hint + " #(%s)" % live)
         options = [c[c.index("set-option") + 1:] for c in self.find(cmds, "set-option")]
         self.assertEqual([o for o in options if any(a.startswith("@") for a in o)], [])
 
@@ -289,7 +289,7 @@ class TmuxUiTest(unittest.TestCase):
     def test_status_text_for_custom_prefix(self):
         cmds = self.cmds(prefix="C-a", hold_key="x", help_key=None, menu_chord="F6")
         (status,) = self.find(cmds, "set-option", "status-right")
-        self.assertIn(tmuxctl.PREFIX_NAME_MARK % "Ctrl+a" + ": "
+        self.assertIn(tmuxctl.PREFIX_NAME_MARK % "Ctrl+a" + " "
                       + tmuxctl.PREFIX_KEY_MARK % "x" + ":pause ", status[-1])
         self.assertIn(" | F6:menu #(", status[-1])
         self.assertNotIn("Ctrl+b", status[-1])

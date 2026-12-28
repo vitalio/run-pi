@@ -120,7 +120,7 @@ class AttentionTest(helpers.TmpDirCase):
         self.assertEqual(tmuxctl.key_hint(s),
                          "Ctrl+b: pause goto interrupt help menu quit")
         self.assertEqual(tmuxctl.key_hint(dict(s, hold_key="x", menu_chord="F6"), "<%s>", "[%s]"),
-                         "[Ctrl+b]: <x>:pause <g>oto <i>nterrupt <h>elp <m>enu <q>uit | F6:menu")
+                         "[Ctrl+b] <x>:pause <g>oto <i>nterrupt <h>elp <m>enu <q>uit | F6:menu")
         self.assertEqual(tmuxctl.key_hint(dict(s, goto_key="Tab"), "<%s>"),
                          "Ctrl+b: <p>ause <Tab>:goto <i>nterrupt <h>elp <m>enu <q>uit")
         self.assertEqual(tmuxctl.key_hint(dict(s, interrupt_key="C-x", interrupt_chord="F8")),
@@ -152,18 +152,26 @@ def render(text, prefix):
     return render_condition(text, "client_prefix", prefix)
 
 
+def plain(text):
+    """Status text as shown without the prefix, without its styles."""
+    return re.sub(r"#\[[^]]*\]", "", render(text, False))
+
+
 class StatusFormatTest(unittest.TestCase):
     STATE = " #(x)"
 
-    def test_normal_format_is_plain_text(self):
+    def test_normal_format_underlines_keys(self):
         text = render(tmuxctl.status_format(dict(defaults(), shell="off"), "x"), False)
-        self.assertEqual(text, "Ctrl+b: pause goto interrupt help menu quit" + self.STATE)
+        key = "#[underscore]%s#[default]"
+        self.assertEqual(text, "Ctrl+b: %sause %soto %snterrupt %selp %senu %suit" % (
+            key % "p", key % "g", key % "i", key % "h", key % "m", key % "q") + self.STATE)
+        self.assertEqual(plain(text), "Ctrl+b: pause goto interrupt help menu quit" + self.STATE)
 
     def test_prefix_held_format_highlights_prefix_and_keys(self):
         text = render(tmuxctl.status_format(dict(defaults(), quit_chord="F12", shell="off"), "x"),
                       True)
         key = "#[%s]%%s#[default]" % tmuxctl.PREFIX_KEY_STYLE
-        self.assertEqual(text, "#[%s] Ctrl+b #[default]: " % tmuxctl.PREFIX_NAME_STYLE
+        self.assertEqual(text, "#[%s] Ctrl+b #[default] " % tmuxctl.PREFIX_NAME_STYLE
                          + "%sause %soto %snterrupt %selp %senu %suit | F12:quit" % (
                              key % "p", key % "g", key % "i", key % "h", key % "m", key % "q")
                          + self.STATE)
@@ -624,7 +632,7 @@ class ShellPaneTest(helpers.TmpDirCase):
             with self.subTest(split=bool(panes)):
                 ui = tmuxctl.Tmux("S1", panes=panes).ui_commands(s, ["ctl"])
                 (right,) = [c[-1] for c in ui if "status-right" in c]
-                self.assertEqual(render(right, False).count(" zoom "), want)
+                self.assertEqual(plain(right).count(" zoom "), want)
 
 
 if __name__ == "__main__":

@@ -90,6 +90,8 @@ CURRENT_TAB_STYLE = "fg=%s,bg=%s,bold" % (DRACULA_BACKGROUND, DRACULA_PURPLE)
 # a comma would end the conditional branch. Keys keep the bar background.
 PREFIX_NAME_STYLE = "fg=%s bg=%s bold" % (DRACULA_BACKGROUND, DRACULA_PINK)
 PREFIX_KEY_STYLE = "fg=%s bold underscore" % DRACULA_YELLOW
+# Hint keys while the prefix is not held: underlined in the bar text color.
+HINT_KEY_STYLE = "underscore"
 # Status line indicator label while auto-start or auto-end confirms steps by itself.
 AUTO_STYLE = "fg=%s,bg=%s,bold" % (DRACULA_BACKGROUND, DRACULA_ORANGE)
 AUTO_MARK = "#[%s] auto #[default]" % AUTO_STYLE
@@ -143,13 +145,14 @@ TAB_CLICK_KEY = "MouseDown1Status"
 TAB_RANGE_CONDITION = "#{==:#{mouse_status_range},%s}"
 
 
-def _prefix_mark(style, pad=""):
-    """Format around one `%s` text: styled and padded only while the prefix is held."""
-    return "#{?client_prefix,#[%s]%s,}%%s#{?client_prefix,%s#[default],}" % (style, pad, pad)
-
-
-PREFIX_NAME_MARK = _prefix_mark(PREFIX_NAME_STYLE, " ")
-PREFIX_KEY_MARK = _prefix_mark(PREFIX_KEY_STYLE)
+# Formats around one `%s` text, which stays outside the conditionals (a key
+# name may contain a comma). The prefix name is a padded label without its
+# colon while the prefix is held, else plain text with a colon; a key is
+# underlined, and highlighted while the prefix is held.
+PREFIX_NAME_MARK = "#{?client_prefix,#[%s] ,}%%s#{?client_prefix, #[default],:}" % (
+    PREFIX_NAME_STYLE)
+PREFIX_KEY_MARK = "#{?client_prefix,#[%s],#[%s]}%%s#[default]" % (
+    PREFIX_KEY_STYLE, HINT_KEY_STYLE)
 MODIFIERS = {"C": "Ctrl", "M": "Alt", "S": "Shift"}
 
 
@@ -224,19 +227,20 @@ def _hint_bindings(settings, split=False):
             if b[0] != "shell" or settings["mouse"] == "off"]
 
 
-def key_hint(settings, key_mark="%s", prefix_mark="%s", split=False):
+def key_hint(settings, key_mark="%s", prefix_mark="%s:", split=False):
     """Effective keys, e.g. `Ctrl+b: pause goto interrupt help menu quit`.
 
-    `prefix_mark` wraps the prefix name and `key_mark` each key pressed after
-    the prefix (the first letter of its word); chords need no prefix, stay
-    unmarked and follow after `|`. `split` adds the zoom key of the split layout.
+    `prefix_mark` wraps the prefix name (with its colon) and `key_mark` each
+    key pressed after the prefix (the first letter of its word); chords need
+    no prefix, stay unmarked and follow after `|`. `split` adds the zoom key
+    of the split layout.
     """
     bindings = _hint_bindings(settings, split)
     prefixed = [_hint(settings[k], a, key_mark) for a, k, _ in bindings if settings[k]]
     chords = [_hint(settings[c], a, "%s") for a, _, c in bindings if settings[c]]
     parts = []
     if prefixed:
-        head = (prefix_mark % readable_key(settings["prefix"]) + ": "
+        head = (prefix_mark % readable_key(settings["prefix"]) + " "
                 if settings["prefix"] else "")
         parts.append(head + " ".join(prefixed))
     parts += chords
