@@ -1,3 +1,24 @@
+### ✅ [DONE] F49: Host shell tab in the session workdir
+
+> - **Depends on:** `F23`, `F44`, `F46`
+> - **Note:** 2026-12-28, review passed: shell tab verified (config, flag, env without contract, split window, docs, tests)
+
+Wish: besides the agent and run tabs, a third tab with a plain host terminal started in the session workdir, so the operator can run commands without leaving the session. First stage of `F27`.
+
+Scope:
+- Config key `shell` (on/off, default off) in `src/config.py`, with the matching flag, README and `--help` rows.
+- The shell window is a normal tmux window (new-window with the workdir as start directory, `src/tmuxctl.py`) running the operator login shell on the host; it never goes through the broker and never receives tokens or socket paths in its environment.
+- The `tabs` layout keeps the shell as a plain third window. Its placement inside the `split` layout belongs to the next stage; until then `split` may keep it as a separate tmux window.
+
+Independence: the shell is not part of the session steps or the broker; commands typed there never become steps and its state is not shown by the activity indication.
+
+Acceptance criteria:
+- With shell on, a third tab starts in the workdir; with it off the session is unchanged.
+- The shell environment carries no token or socket path.
+- Tests with a stub tmux cover the emitted commands for shell on and off; README, `--help` rows and the help popup change together.
+
+---
+
 ### ✅ [DONE] F41: Re-issue a pending step confirmation when a session is bound again
 
 > - **Depends on:** `F40`, `D5`
@@ -386,38 +407,7 @@ Acceptance criteria:
 
 ---
 
-### ✅ [DONE] B11: Flaky test_wrong_peer_uid: client sendall hits BrokenPipe
-
-> - **Note:** 2026-12-28, Review passed: broker drains the request before the forbidden-peer reply; 237 tests pass, 200/200 stable runs; released as PATCH
-
-Problem: `tests/test_broker.py` `test_wrong_peer_uid` fails intermittently (about 1 run in 4) with `BrokenPipeError` in `raw()` at `conn.sendall`. In `src/broker.py` a peer with a forbidden UID gets the `forbidden peer` error and the connection is closed without the request being read. Suspected cause (verify first, not yet confirmed): closing a Unix socket with unread request data resets the peer, so the client can fail on `sendall` or lose the reply on `recv`. A real client (the extension) would then also miss the rejection reason, so a test-only tolerance for `BrokenPipeError` is not the intended fix: it could move the flake to `recv` and leave the broker behavior unchanged.
-
-Outcome: a client always receives the `forbidden peer` reply, and the test is stable.
-
-Approach:
-- First reproduce the flake with a repeated run of the single test and identify which call fails (`sendall` or `recv`) and why.
-- Fix the broker so a rejected peer's reply is delivered reliably, for example by reading the pending request (bounded in size and time) or by a graceful shutdown before close, without weakening the SO_PEERCRED check and without any change in what a forbidden peer can do.
-- If the reproduction shows a different cause, record it in the task note and adjust the fix; do not just swallow the exception in the test.
-
-Acceptance criteria:
-- `tests/test_broker.py` `test_wrong_peer_uid` passes in at least 200 consecutive runs; the test asserts the `forbidden peer` error and does not catch `BrokenPipeError` or `ConnectionResetError`.
-- The same reliable-reply behavior holds for the other early-close rejection paths in `src/broker.py`, or the task note states why they are unaffected.
-- A forbidden peer still gets no step executed and no row logged.
-- `python3 build.py`, `python3 build.py --check`, `sh install.sh --yes >/dev/null` and the test suite pass.
-
-Findings:
-- Reproduced 7/200 before the fix, always `BrokenPipeError` at `sendall`:
-  the broker replied and closed before the client wrote its request. Linux
-  also sets `ECONNRESET` on the peer when an AF_UNIX socket closes with
-  unread data, so `recv` could lose the reply as well.
-- Fix: the broker drains the request line (bounded by `MAX_REQUEST_BYTES`
-  and `READ_TIMEOUT`) before the `forbidden peer` reply; the request is
-  never parsed, so nothing executes and nothing is logged.
-- Other rejection paths (`request too large`, `unauthorized`, protocol
-  errors) already reply after the line was read, so they are unaffected.
-
----
-
+- ✅ [DONE] B11: Flaky test_wrong_peer_uid: client sendall hits BrokenPipe — *2026-12-28, Review passed: broker drains the request before the forbidden-peer reply; 237 tests pass, 200/200 stable runs; released as PATCH*
 - ✅ [DONE] F36: Script view header as a full-width line of box-drawing characters — *2026-12-28, review passed: header and footer use box-drawing rule at full width, SCRIPT_MIN_WIDTH kept; tests, build and todo check pass*
 - ❌ [CANCELED] B12: Intermittent BrokenPipeError in broker wrong-peer-uid test — *2026-12-28, Duplicate of B11*
 - ✅ [DONE] F37: Default focus mode is auto — *2026-12-28, review passed: focus defaults to auto; docs, help and tests consistent; build and 236 tests pass*

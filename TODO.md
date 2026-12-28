@@ -1,24 +1,3 @@
-### 🔎 [REVIEW] F49: Host shell tab in the session workdir
-
-> - **Depends on:** `F23`, `F44`, `F46`
-> - **Note:** Shell tab: config key and --shell flag, login shell window in the session workdir without the RUN_PI_* contract; separate window in split; README, help and popup updated
-
-Wish: besides the agent and run tabs, a third tab with a plain host terminal started in the session workdir, so the operator can run commands without leaving the session. First stage of `F27`.
-
-Scope:
-- Config key `shell` (on/off, default off) in `src/config.py`, with the matching flag, README and `--help` rows.
-- The shell window is a normal tmux window (new-window with the workdir as start directory, `src/tmuxctl.py`) running the operator login shell on the host; it never goes through the broker and never receives tokens or socket paths in its environment.
-- The `tabs` layout keeps the shell as a plain third window. Its placement inside the `split` layout belongs to the next stage; until then `split` may keep it as a separate tmux window.
-
-Independence: the shell is not part of the session steps or the broker; commands typed there never become steps and its state is not shown by the activity indication.
-
-Acceptance criteria:
-- With shell on, a third tab starts in the workdir; with it off the session is unchanged.
-- The shell environment carries no token or socket path.
-- Tests with a stub tmux cover the emitted commands for shell on and off; README, `--help` rows and the help popup change together.
-
----
-
 ### 🎯 [NEXT] L1: Review AGENTS.md: remove implementation details
 
 > - **Depends on:** `L2`
