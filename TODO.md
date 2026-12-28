@@ -1,3 +1,19 @@
+### 🎯 [NEXT] F46: Default focus auto in both layouts
+
+> - **Note:** Bump: MINOR
+
+Problem: in the split layout the focus default is `manual` (`DEFAULT_FOCUS` in `src/config.py`), so a card waiting for input does not take the keyboard; the operator wants the same automatic switching between run and agent as in `tabs`.
+
+Required: `focus` defaults to `auto` in both layouts as a single default in the config table (`SCHEMA` in `src/config.py`); remove the layout-dependent default (`DEFAULT_FOCUS`, `resolve_focus` and its call in `src/launcher.py`). An explicit `--focus manual`, the config key, the menu entry and `ctl set focus` keep working. Check whether the `ctl` rule "focus toggle needs the launch value" (`src/ctl.py`) is still needed once the value is never unset, and drop it if not.
+
+Acceptance criteria:
+- Without a flag or config value, focus is `auto` in `split` and `tabs`; `manual` from a flag or the config still disables switching in both.
+- `ctl set focus toggle` works without passing the launch value, or the rule is kept with the reason recorded in this task.
+- The `--focus` rows of `--help` (`src/cli.py`), the help popup (`src/ctl.py`), `README.md` and the focus paragraph of `docs/adr/0001-architecture.md` describe the single default; README tests pass.
+- `tests/test_config.py` and the affected ctl and launcher tests cover the new default.
+
+---
+
 ### 🎯 [NEXT] F40: Replay the run window log when a session is bound again
 
 > - **Note:** Bump: MINOR
@@ -73,12 +89,18 @@ Acceptance criteria:
 
 ### 🎯 [NEXT] F27: Host shell tab in the session workdir with collapse and expand, and pane zoom
 
-> - **Depends on:** `F23`, `F44`
+> - **Depends on:** `F23`, `F44`, `F46`
 > - **Note:** Bump: MINOR
 
 Wish: besides the agent and run tabs, a third tab with a plain host terminal started in the session workdir, so the operator can run commands without leaving the session; and in the split layout, any pane can be zoomed to the full screen and back.
 
-Design (agreed): panes are expanded or collapsed (see the drawn tabs task). In `split` the shell pane, when expanded, always takes the right place; agent and run share the left place and the operator switches them by clicking their tabs (a click expands the tab in its place and collapses the one that held it). Collapsing the shell keeps its tab and its process; agent (left) and run (right) are shown again. Because the left place always holds agent or run, the broker focus calls need no special case: `confirm` expands run and `reply` expands agent in the left place while the shell stays untouched. The `tabs` layout keeps the shell as a plain third window.
+Design (agreed): panes are expanded or collapsed (see the drawn tabs task). In `split` the shell pane, when expanded, always takes the right place; agent and run share the left place and the operator switches them by clicking their tabs (a click expands the tab in its place and collapses the one that held it). Collapsing the shell keeps its tab and its process; agent (left) and run (right) are shown again. While the shell is expanded the left place works like the single window of the `tabs` layout: `confirm` expands run and `reply` expands agent in the left place. The `tabs` layout keeps the shell as a plain third window.
+
+Focus with the shell expanded (agreed):
+- Expanding the shell tab selects the shell pane.
+- While the shell pane is the active pane, broker focus calls (`focus = auto`) only switch which of agent and run is shown in the left place; the active pane stays the shell.
+- Once the operator selects the left pane (tab click or tmux keys), focus calls move the focus again as usual.
+- State labels, bells and goto keep working; goto is an explicit operator action and moves the focus.
 
 Notes:
 - The shell window is a normal tmux window (new-window with the workdir as start directory) running the operator login shell on the host; it never goes through the broker and never receives tokens or socket paths in its environment.
@@ -88,10 +110,11 @@ Notes:
 
 Acceptance criteria:
 - With shell on, a third tab starts in the workdir; with it off the session is unchanged.
-- In `split` a click on the shell tab expands it in the right place and a second click collapses it; agent and run return to their places; the shell process survives collapsing.
-- With the shell expanded, clicks on agent and run switch the left place; confirm and reply focus calls switch the left place only.
+- In `split` a click on the shell tab expands it in the right place and selects it, and a second click collapses it; agent and run return to their places; the shell process survives collapsing.
+- With the shell expanded, clicks on agent and run switch the left place.
+- With the shell expanded and active, confirm and reply switch the left place only and the shell stays the active pane; after the operator selects the left pane, they move the focus as usual.
 - Zoom and un-zoom work in the split layout and are listed in the key help.
-- Tests with a stub tmux cover the emitted commands, collapse and expand, and the broker focus calls with the shell expanded; README, --help rows and the help popup change together.
+- Tests with a stub tmux cover the emitted commands, collapse and expand, and the broker focus calls with the shell active and after the operator selects the left pane; README, --help rows and the help popup change together.
 
 Independence: the shell is not part of the session steps or the broker; commands typed there never become steps and its state is not shown by the activity indication.
 
