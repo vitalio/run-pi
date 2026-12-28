@@ -49,7 +49,8 @@ unchanged; it adds no text of its own. Without a document the existing
 - No step runs (no `step-pid`): `ctl interrupt` sends nothing, shows
   `no running step` through `display-message`, and exits 0.
 - START STEP or the reopen card waits: SIGINT is sent; `run` cancels as with
-  Ctrl+C, the step becomes not-run and the model gets `NOT RUN`.
+  Ctrl+C and records `aborted`. The broker passes that document through; the
+  `NOT RUN` path applies only when `run` wrote no document.
 - END STEP waits: SIGINT is sent; the run-block contract below makes it
   confirm the handoff, so the output is not lost.
 - run-pi does not need the card phase (D3) for any of these cases.
@@ -72,24 +73,28 @@ The key is only useful once `run` stops the step itself. Requested behavior
 for the run-block backlog:
 
 - The step runs in its own process group. On the first SIGINT during
-  execution `run` sends SIGINT to that group; after a short grace period
-  (a few seconds) SIGTERM, then SIGKILL. A second SIGINT skips the grace
-  period.
+  execution `run` sends SIGINT to that group; after a grace period
+  (`interrupt_grace_ms` / `RUN_BLOCK_INTERRUPT_GRACE_MS`, default 3000 ms)
+  SIGTERM, after the same period SIGKILL. A second SIGINT sends SIGKILL at
+  once. SIGCONT follows SIGINT and SIGTERM so a step stopped with Ctrl+Z
+  handles them. While the step runs its group owns the terminal, so Ctrl+C
+  in the pane reaches the step directly.
 - The step is recorded with a distinct outcome `interrupted` (exit code 130),
   not `failed`.
 - END STEP is shown with the output captured so far and confirmed as usual;
   `auto_confirm_end_bytes` never auto-confirms an interrupted step.
 - `--json-out` and `--json` carry `outcome: "interrupted"` and the captured
   `output`.
-- SIGINT at START STEP or the reopen card cancels as Ctrl+C does (not-run);
-  SIGINT at END STEP confirms the handoff like Enter.
+- SIGINT at START STEP or the reopen card cancels as Ctrl+C does (outcome
+  `aborted`); SIGINT at END STEP confirms the handoff like Enter.
 - `--help` documents the SIGINT behavior.
 - Check: an interactive step `sleep 300` with `--json-out` stops within the
   grace period after `kill -INT <run pid>`, no `sleep` survives, END STEP
   shows, and the document has `outcome: "interrupted"`; the same with
   `--headless --json` without the card.
 
-Until then run-pi passes through whatever `run` records.
+This is implemented in run-block 0.79.0, the minimum `run` version for the
+key. With an older `run` run-pi still passes through whatever `run` records.
 
 ## Rejected alternatives
 
@@ -113,5 +118,5 @@ Until then run-pi passes through whatever `run` records.
   (`kill-session`, SIGHUP) or SIGTERM.
 - The hold dir gains a transient `step-pid` file, written and removed only by
   the broker; ctl only reads it.
-- Full effect depends on the run-block change above; with an older `run` the
-  key still delivers SIGINT, but the step may keep running.
+- Full effect needs `run` 0.79.0 or newer; with an older `run` the key still
+  delivers SIGINT, but the step may keep running.

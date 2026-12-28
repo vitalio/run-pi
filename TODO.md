@@ -20,6 +20,9 @@ Acceptance criteria:
 - The broker returns `outcome` and `output` from `--json-out` unchanged after an interrupt; without the document the existing `NOT RUN` path applies.
 - `python3 build.py`, `python3 build.py --check`, `sh install.sh --yes >/dev/null` and the test suite pass; README tables match `--help`.
 
+Requires `run` 0.79.0 or newer (SIGINT handling of a running step, see `docs/adr/0002-step-interrupt.md`); state this minimum in the README and the ADR 0001 consequences.
+Manual check after the implementation, in a live session: a step `sleep 300`, then the interrupt key (or `run-pi ctl interrupt`) stops it, END STEP shows and the model gets `interrupted`; also Ctrl+Z in the run pane and then the key stops the stopped step; Ctrl+C in the run pane no longer closes the pane.
+
 ---
 
 ### 🎯 [NEXT] F54: Three tab states shared by both layouts and a more visible prefix bar
