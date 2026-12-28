@@ -113,7 +113,12 @@ _NOTES = [
     "while a card needs input, agent window afterwards) and never in split; "
     "focus = auto or manual applies to both layouts, and the menu entry focus "
     "(ctl set focus) switches it for the running session.",
-    "In layout = split the pane borders show the titles agent and run with the same "
+    "In layout = split the status line draws a tab per pane ([0] agent, [1] run) with "
+    "the same labels and look as in tabs: an expanded tab (shown in a pane) is styled "
+    "like the active tab, a collapsed one (hidden while the window is zoomed on the "
+    "other pane) is dimmed, and a click on a tab shows its pane in its place, as "
+    "focus, hold and goto do (tmux 3.2+, mouse on). "
+    "The pane borders show the titles agent and run with the same "
     "state labels as the tabs; the active pane title is styled like the active tab, the "
     "other like an inactive tab, and both border lines keep one color; focus, hold and "
     "goto select panes instead of windows. "

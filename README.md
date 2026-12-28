@@ -196,6 +196,14 @@ Shift+Enter inserts a new line; use Ctrl+J if the terminal cannot report
 modifiers.
 
 With `layout = split` both panes share one window, divided vertically. The
+status line still draws a tab per pane, `[0] agent` and `[1] run`, with the
+same labels and look as in `tabs`. Each tab has a fixed place (agent left, run
+right) and a state: expanded while its pane is shown, styled like the active
+tab, or collapsed while the window is zoomed on the other pane (prefix, then
+`z`), dimmed (`#6272a4` on `#44475a`). A click on a tab shows its pane in its
+place: a collapsed tab takes the zoomed view and the other tab collapses, an
+expanded tab only gets the focus. Focus switching, the hold key and goto do
+the same. Tab clicks need tmux 3.2 or later and the mouse on. The
 pane borders carry the titles `agent` and `run` with the same state labels as
 the tabs (`[running]`, `[confirm]`, `[reply]`). The title of the active pane
 is styled like the active tab (bold dark text on purple `#bd93f9`), the other

@@ -325,7 +325,8 @@ class SplitLayoutTest(LauncherCase):
         self.assertIn(["set-option", "-p", "-t", "%0", "@runpi_name", "agent"], cmds)
         self.assertIn(["set-option", "-p", "-t", "%1", "@runpi_name", "run"], cmds)
         (hold,) = [c for c in cmds if c[:2] == ["bind-key", "p"]]
-        self.assertEqual(hold[hold.index("select-pane") + 2], "%1")
+        self.assertEqual(hold[hold.index("select-pane") + 1:hold.index("select-pane") + 4],
+                         ["-Z", "-t", "%1"])
         (goto,) = [c for c in cmds if c[:2] == ["bind-key", "Tab"]]
         self.assertIn(" goto --tmux %s --panes %%0,%%1 " % self.tmux, goto[-1])
         self.assertFalse(os.path.exists(self.layout().handoff))

@@ -241,6 +241,18 @@ the title style by `#{?pane_active,...}` (the active and inactive tab styles)
 while both border lines share one color, so focus shows in the title rather
 than in an easy-to-miss line color. `--dry-run` prints placeholder ids.
 
+In `split` the window list draws one tab per named pane (`#{P:...}`) instead
+of the single window tab, so both layouts show `[0] agent` and `[1] run`.
+Each tab is a user range (`#[range=user|NAME]`, tmux 3.2+); a root
+`MouseDown1Status` binding matches `mouse_status_range` and runs the same
+expand operation as focus, hold, goto and the broker; clicks outside a tab
+keep the default `select-window`. Every tab has a fixed place (agent left,
+run right): it is expanded while shown and collapsed while the window is
+zoomed on the other pane. Expanding is `select-pane -Z`, so a collapsed tab
+takes the zoomed view and the holder collapses, while an expanded tab only
+gets the focus. Free placement of any tab on any pane is out of scope: two
+fixed places cover both panes.
+
 ### Security invariants
 
 Socket `0600` in a `0700` dir; `SO_PEERCRED` UID check plus per-launch token

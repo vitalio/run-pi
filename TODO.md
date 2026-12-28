@@ -1,6 +1,6 @@
-### 🎯 [NEXT] F44: Drawn tabs with expanded/collapsed state in the split layout
+### 🔎 [REVIEW] F44: Drawn tabs with expanded/collapsed state in the split layout
 
-> - **Note:** Bump: MINOR
+> - **Note:** Split layout draws a tab per pane with expanded/collapsed styles; status-line clicks and focus, hold, goto expand a tab in its fixed place
 
 Problem: with `layout = split` the session has one window, so the status line shows a single tab `[0] agent`, while the run pane has no tab. The tab bar should look the same in both layouts and let the operator pick a pane by clicking its tab.
 

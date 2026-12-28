@@ -13,12 +13,13 @@ STATE_OPTION = "@runpi_state"
 # Attention order for the goto key; `running` never asks for the operator.
 ATTENTION_ORDER = ("confirm", "reply")
 # Tab label: `[index] name`, then the state in brackets when one is set.
-TAB_FORMAT = " [#I] #W#{?#{%s}, [#{%s}],} " % (STATE_OPTION, STATE_OPTION)
+_TAB_LABEL = " [%s] %s#{?#{" + STATE_OPTION + "}, [#{" + STATE_OPTION + "}],} "
+TAB_FORMAT = _TAB_LABEL % ("#I", "#W")
 # Status line prefix listing every window that has a state.
 _STATE_ITEM = "#{?#{%s},#W: #{%s} | ,}" % (STATE_OPTION, STATE_OPTION)
 STATE_LINE = "#{W:%s,%s}" % (_STATE_ITEM, _STATE_ITEM)
 # Split layout: pane option naming the pane (agent, run); the pane border
-# title and the status prefix read it next to the pane state.
+# title, the status prefix and the split tab bar read it next to the pane state.
 PANE_NAME_OPTION = "@runpi_name"
 _PANE_STATE_ITEM = "#{?#{%s},#{%s}: #{%s} | ,}" % (STATE_OPTION, PANE_NAME_OPTION, STATE_OPTION)
 PANE_STATE_LINE = "#{P:%s,%s}" % (_PANE_STATE_ITEM, _PANE_STATE_ITEM)
@@ -49,13 +50,15 @@ def _shortcut(key, fallback):
 
 
 # Status bar look from the Dracula palette; every style below is built from
-# these constants only. Bar, inactive tabs and the active tab differ pairwise.
+# these constants only. Bar, inactive tabs and the active tab differ pairwise;
+# collapsed split tabs dim the inactive tab text.
 # While the tmux prefix is held the bar turns slightly lighter, the prefix
 # name is padded and highlighted like a tab, and each key that can be pressed
 # next is highlighted; the tab styles never change.
 DRACULA_BACKGROUND = "#282a36"
 DRACULA_PREFIX_BACKGROUND = "#343746"
 DRACULA_CURRENT_LINE = "#44475a"
+DRACULA_COMMENT = "#6272a4"
 DRACULA_FOREGROUND = "#f8f8f2"
 DRACULA_PURPLE = "#bd93f9"
 DRACULA_GREEN = "#50fa7b"
@@ -66,6 +69,7 @@ PREFIX_BAR_BG = DRACULA_PREFIX_BACKGROUND
 STATUS_STYLE = "fg=%s,bg=#{?client_prefix,%s,%s}" % (DRACULA_FOREGROUND, PREFIX_BAR_BG, BAR_BG)
 TAB_STYLE = "fg=%s,bg=%s" % (DRACULA_FOREGROUND, DRACULA_CURRENT_LINE)
 CURRENT_TAB_STYLE = "fg=%s,bg=%s,bold" % (DRACULA_BACKGROUND, DRACULA_PURPLE)
+COLLAPSED_TAB_STYLE = "fg=%s,bg=%s" % (DRACULA_COMMENT, DRACULA_CURRENT_LINE)
 # Styles used inside `#{?client_prefix,...}` separate attributes with spaces:
 # a comma would end the conditional branch. Keys keep the bar background.
 PREFIX_NAME_STYLE = "fg=%s bg=%s bold" % (DRACULA_BACKGROUND, DRACULA_GREEN)
@@ -81,6 +85,21 @@ PANE_TITLE_STYLE = "#{?pane_active,%s,%s}" % (CURRENT_TAB_STYLE.replace(",", " "
 PANE_BORDER_FORMAT = "#[%s] #{%s}#{?#{%s}, [#{%s}],} #[default]" % (
     PANE_TITLE_STYLE, PANE_NAME_OPTION, STATE_OPTION, STATE_OPTION)
 PANE_BORDER_STYLE = "fg=%s" % DRACULA_CURRENT_LINE
+# Split layout tab bar: one tab per named pane, drawn in the window list with
+# the same label as a window tab. A tab is expanded while its pane is shown
+# (always, unless the window is zoomed on the other pane) and styled like the
+# active tab; a collapsed tab is dimmed. Each tab is a user range named after
+# the pane, so a click reaches `MouseDown1Status` with that name in
+# `mouse_status_range`. `default` comes first: it would also reset the range.
+PANE_EXPANDED = "#{?window_zoomed_flag,#{pane_active},1}"
+PANE_TAB_STYLE = "#{?%s,%s,%s}" % (PANE_EXPANDED, CURRENT_TAB_STYLE.replace(",", " "),
+                                   COLLAPSED_TAB_STYLE.replace(",", " "))
+_PANE_NAME = "#{%s}" % PANE_NAME_OPTION
+_PANE_TAB = "#{?%s,#[default]#[range=user|%s]#[%s]%s#[norange default],}" % (
+    _PANE_NAME, _PANE_NAME, PANE_TAB_STYLE, _TAB_LABEL % ("#P", _PANE_NAME))
+SPLIT_TAB_FORMAT = "#{P:%s,%s}" % (_PANE_TAB, _PANE_TAB)
+TAB_CLICK_KEY = "MouseDown1Status"
+TAB_RANGE_CONDITION = "#{==:#{mouse_status_range},%s}"
 
 
 def _prefix_mark(style, pad=""):
@@ -328,10 +347,14 @@ class Tmux:
         return cmds
 
     def look_commands(self, settings, xclip=False):
-        """Tabs, pane borders (split), status-line look, mouse, clipboard.
+        """Tabs, pane borders and tab clicks (split), status-line look, mouse, clipboard.
 
-        `xclip` enables drag-to-copy.
+        `xclip` enables drag-to-copy. Split draws its own tab per pane over the
+        bar background, so the window entry itself keeps the default style.
         """
+        tab_format, tab_style, current_style = (
+            (SPLIT_TAB_FORMAT, "default", "default") if self.panes
+            else (TAB_FORMAT, TAB_STYLE, CURRENT_TAB_STYLE))
         cmds = [
             self.argv("set-option", "mouse", settings["mouse"]),
             self.argv("set-option", "-g", "set-clipboard", "on"),
@@ -340,11 +363,11 @@ class Tmux:
             self.argv("set-option", "status-left-length", "40"),
             self.argv("set-option", "status-left", " #S | "),
             self.argv("set-option", "-g", "window-status-separator", ""),
-            self.argv("set-option", "-wg", "window-status-format", TAB_FORMAT),
-            self.argv("set-option", "-wg", "window-status-current-format", TAB_FORMAT),
+            self.argv("set-option", "-wg", "window-status-format", tab_format),
+            self.argv("set-option", "-wg", "window-status-current-format", tab_format),
             self.argv("set-option", "-g", "status-style", STATUS_STYLE),
-            self.argv("set-option", "-wg", "window-status-style", TAB_STYLE),
-            self.argv("set-option", "-wg", "window-status-current-style", CURRENT_TAB_STYLE),
+            self.argv("set-option", "-wg", "window-status-style", tab_style),
+            self.argv("set-option", "-wg", "window-status-current-style", current_style),
         ]
         if self.panes:
             cmds += [
@@ -355,6 +378,7 @@ class Tmux:
             ]
             cmds += [self.argv("set-option", "-p", "-t", self.panes[w], PANE_NAME_OPTION, w)
                      for w in (WINDOW_PI, WINDOW_RUN)]
+            cmds.append(self.argv("bind-key", "-n", TAB_CLICK_KEY, *self.tab_click_command()))
         if xclip:
             for table in COPY_TABLES:
                 cmds.append(self.argv("bind-key", "-T", table, "MouseDragEnd1Pane",
@@ -395,7 +419,7 @@ class Tmux:
         def switch(*cmd):
             return "run-shell -b " + shlex.quote(self._quiet([sh(*cmd), reopen]))
         hold = [("run-shell", "-b", self._quiet([sh("hold")])),
-                self.focus_command(WINDOW_RUN), ("display-message", "HOLD")]
+                self.expand_command(WINDOW_RUN), ("display-message", "HOLD")]
         popup = sh("help", *key_flags(settings)) + "; printf 'Press Enter to close'; read -r _"
         goto = sh("goto", *self.tmux_flags())
         commands = {
@@ -425,7 +449,7 @@ class Tmux:
         """Status line and global key bindings; `ctl` is the argv prefix of `run-pi ctl`."""
         def sh(*extra):
             return shlex.join(list(ctl) + list(extra))
-        hold = [("run-shell", "-b", self._quiet([sh("hold")])), self.focus_command(WINDOW_RUN),
+        hold = [("run-shell", "-b", self._quiet([sh("hold")])), self.expand_command(WINDOW_RUN),
                 ("display-message", "HOLD")]
         cmds = [
             self.argv("set-option", "status-interval", "1"),
@@ -474,11 +498,29 @@ class Tmux:
         """`--tmux BIN` plus the pane ids, so ctl targets the same panes."""
         return ["--tmux", self.binary] + pane_flags(self.panes)
 
-    def focus_command(self, window):
-        """Show `agent` or `run`: select-pane by id in split, else select-window."""
+    def expand_command(self, window):
+        """Expand the `agent` or `run` tab in its place; select-window in tabs.
+
+        In split every tab owns a fixed place: agent the left pane, run the
+        right one, both expanded, so expanding only moves the focus. While the
+        window is zoomed the zoomed view is the one place shown; `-Z` keeps the
+        zoom, so a collapsed tab takes that place and the tab that held it
+        collapses, and an expanded tab stays as it is.
+        """
         if self.panes:
-            return ("select-pane", "-t", self.panes[window])
+            return ("select-pane", "-Z", "-t", self.panes[window])
         return ("select-window", "-t", self._window(window))
+
+    def tab_click_command(self):
+        """Status-line click in split: expand the tab of the clicked user range.
+
+        Clicks outside a tab range keep the tmux default (select the window).
+        """
+        command = ["select-window", "-t", "="]
+        for window in (WINDOW_RUN, WINDOW_PI):
+            command = ["if-shell", "-F", TAB_RANGE_CONDITION % window,
+                       shlex.join(self.expand_command(window)), shlex.join(command)]
+        return command
 
     def set_state(self, window, state):
         """Write the state option the tab (or pane border) formats read; empty clears it."""
@@ -521,12 +563,12 @@ class Tmux:
         rows = [l.partition("\t")[::2] for l in proc.stdout.splitlines()]
         window = pick_attention(r for r in rows if not self.panes or r[0] in self.panes)
         if window:
-            self.execute(self.argv(*self.focus_command(window)), None)
+            self.execute(self.argv(*self.expand_command(window)), None)
         return window
 
     def select(self, window):
         """Show `agent` or `run` (window or pane); failures are ignored (display only)."""
         try:
-            subprocess.run(self.argv(*self.focus_command(window)), capture_output=True)
+            subprocess.run(self.argv(*self.expand_command(window)), capture_output=True)
         except OSError:
             pass
