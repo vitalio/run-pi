@@ -103,16 +103,16 @@ class AttentionTest(helpers.TmpDirCase):
     def test_tab_format_reads_the_state_option(self):
         self.assertIn("#{@runpi_state}", tmuxctl.TAB_FORMAT)
         self.assertIn("#{@runpi_state}", tmuxctl.STATE_LINE)
-        self.assertTrue(tmuxctl.TAB_FORMAT.startswith(" \u25b8 [#I] #W"))
-        self.assertTrue(tmuxctl.CURRENT_TAB_FORMAT.startswith(" \u25be [#I] #W"))
+        self.assertTrue(tmuxctl.TAB_FORMAT.startswith(" _ [#I] #W"))
+        self.assertTrue(tmuxctl.CURRENT_TAB_FORMAT.startswith("   [#I] #W"))
 
     def test_state_glyphs_are_one_cell_wide(self):
         glyphs = (tmuxctl.EXPANDED_GLYPH, tmuxctl.COLLAPSED_GLYPH)
-        self.assertEqual(glyphs, ("\u25be", "\u25b8"))
+        self.assertEqual(glyphs, (" ", "_"))
         for glyph in glyphs:
             with self.subTest(glyph=glyph):
                 self.assertEqual(len(glyph), 1)
-                self.assertEqual(unicodedata.east_asian_width(glyph), "N")
+                self.assertEqual(unicodedata.east_asian_width(glyph), "Na")
                 self.assertEqual(unicodedata.combining(glyph), 0)
 
     def test_key_hint_words(self):
@@ -388,8 +388,8 @@ class SplitLayoutTest(helpers.TmpDirCase):
         look = tmuxctl.Tmux("S1").look_commands(defaults())
         opts = {c[-2]: c[-1] for c in look if c[3] == "set-option"}
         label = " [#I] #W#{?#{@runpi_state}, [#{@runpi_state}],} "
-        self.assertEqual(tmuxctl.TAB_FORMAT, " \u25b8" + label)
-        self.assertEqual(tmuxctl.CURRENT_TAB_FORMAT, " \u25be" + label)
+        self.assertEqual(tmuxctl.TAB_FORMAT, " _" + label)
+        self.assertEqual(tmuxctl.CURRENT_TAB_FORMAT, "  " + label)
         self.assertEqual(opts["window-status-format"], tmuxctl.TAB_FORMAT)
         self.assertEqual(opts["window-status-current-format"], tmuxctl.CURRENT_TAB_FORMAT)
         self.assertEqual(opts["window-status-style"], tmuxctl.TAB_STYLE)

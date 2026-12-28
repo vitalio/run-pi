@@ -16,12 +16,12 @@ HISTORY_LIMIT = "50000"
 STATE_OPTION = "@runpi_state"
 # Attention order for the goto key; `running` never asks for the operator.
 ATTENTION_ORDER = ("confirm", "reply")
-# Tab label: a state glyph, `[index] name`, then the state in brackets when one
-# is set. Expanded tabs (the current window, a shown pane) carry the expanded
-# glyph, collapsed ones the collapsed glyph; both are one cell wide in a live
-# tmux, so the bar stays aligned.
-EXPANDED_GLYPH = "\u25be"
-COLLAPSED_GLYPH = "\u25b8"
+# Tab label: a state mark, `[index] name`, then the state in brackets when one
+# is set. Collapsed tabs start with `_`, like a minimized window; expanded tabs
+# (the current window, a shown pane) keep a blank of the same width, so the bar
+# stays aligned.
+EXPANDED_GLYPH = " "
+COLLAPSED_GLYPH = "_"
 _TAB_LABEL = " %s [%s] %s#{?#{" + STATE_OPTION + "}, [#{" + STATE_OPTION + "}],} "
 TAB_FORMAT = _TAB_LABEL % (COLLAPSED_GLYPH, "#I", "#W")
 CURRENT_TAB_FORMAT = _TAB_LABEL % (EXPANDED_GLYPH, "#I", "#W")
@@ -114,7 +114,7 @@ PANE_BORDER_STYLE = "fg=%s" % DRACULA_CURRENT_LINE
 # shell, drawn in the window list entry of the agent window with the same label
 # as a window tab and a fixed index. A tab is expanded while its pane is shown
 # (in the agent window and, while that window is zoomed, the active pane),
-# else collapsed, and carries the glyph of its state. Its style follows the
+# else collapsed, and carries the mark of its state. Its style follows the
 # pane title: the active pane of the agent window gets the active tab style,
 # every other pane (expanded or collapsed) the inactive one. Each tab is a user
 # range named after the pane, so a click reaches `MouseDown1Status` with that

@@ -137,8 +137,9 @@ _NOTES = [
     "never switches, and the menu entry focus (ctl set focus) switches it for the "
     "running session.",
     "In layout = split the status line draws a tab per pane ([0] agent, [1] run) with "
-    "the same labels and look as in tabs: a glyph marks every tab expanded (shown in "
-    "a pane) or collapsed (hidden while the window is zoomed on the other pane), the "
+    "the same labels and look as in tabs: a collapsed tab (hidden while the window is "
+    "zoomed on the other pane) starts with _, an expanded one (shown in a pane) with a "
+    "blank, the "
     "tab of the active pane is styled like the active tab and the others like an "
     "inactive tab, and a click on a tab shows its pane in its place, as "
     "focus, hold and goto do (tmux 3.2+, mouse on). "

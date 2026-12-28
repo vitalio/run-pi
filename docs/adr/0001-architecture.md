@@ -308,12 +308,14 @@ than in an easy-to-miss line color. `--dry-run` prints placeholder ids.
 In `split` the window list draws one tab per named pane
 (`#{W:#{P:...}}`) instead of the single window tab, so both layouts show
 `[0] agent` and `[1] run`. Both layouts share three tab states built from two
-styles and a state glyph (`▾` expanded, `▸` collapsed; both one cell wide in a
-live tmux, so the bar stays aligned): active (the current window, or the active
+styles and a one-cell state mark (`_` collapsed, a blank expanded, so the bar
+stays aligned): active (the current window, or the active
 pane of the agent window, styled like the active pane title), expanded
 inactive, and collapsed. The last two share the inactive style, like minimized
 windows that differ only by their mark, so the tab bar always agrees with the
 pane titles; a separate dimmed collapsed style was dropped as hard to read.
+Tree-style disclosure triangles (`▾`/`▸`) were rejected too: nothing unfolds
+below a tab, so in a tab bar they read as directions.
 Each tab is a user range (`#[range=user|NAME]`, tmux 3.2+); a root
 `MouseDown1Status` binding matches `mouse_status_range` and runs the same
 expand operation as focus, hold, goto and the broker; clicks outside a tab
