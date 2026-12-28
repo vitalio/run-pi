@@ -1,3 +1,27 @@
+### ✅ [DONE] B14: Run the run binary and the runner resolved at launch inside the tmux windows
+
+> - **Note:** 2026-12-28, review passed: run and the runner resolved once and passed by absolute path; tests, build check pass
+
+Problem: a launcher starts `run-pi` with a pinned toolchain directory first on `PATH` so that `run-pi`, the `run` used by the broker and the runner are the pinned copies. Today only `run-pi` itself is started by absolute path; `run` and the runner are passed by name and resolved again inside the windows, where the shell started by tmux (`default-shell -c`) may change `PATH` in its startup files, so a different `run` or runner can be executed than the one checked with `shutil.which` at launch.
+
+Findings (investigated):
+- Every tmux command uses a private per-session server (`tmux -L run-pi-<session>`, `Tmux.argv` in `src/tmuxctl.py`) that run-pi starts itself (`start-server` + `new-session`), so an unrelated running tmux server and its global environment do not affect the windows.
+- Both windows get the caller environment plus the `RUN_PI_*` contract (`_child_env(env, contract)` in `src/launcher.py`), including the caller `PATH`.
+- The broker in the run window and `ctl` are started by absolute path (`sys.executable` + `os.path.abspath(sys.argv[0])` in `_launch_bound`).
+- `run` is passed by name: `cli.main` calls `launch(...)` without `run_bin`, so the handoff and `RunCli` get `"run"` and the broker resolves it from the window `PATH` on each call.
+- The runner (the command after `--`, or `pi`) is passed by name in the agent window command (`shlex.join(runner)` in `Tmux.pane_shell`).
+
+Required: resolve `run` and `runner[0]` once at launch with `shutil.which` on the caller `PATH` and pass the absolute paths on: `run` through the handoff to `RunCli` in `serve_pane`, the runner as the first word of the agent window command. A missing binary keeps the explicit error before launch. `--dry-run` prints the resolved `run` path, the resolved runner and the `PATH` given to the windows (one line; both windows share the environment). No new environment variable or config key.
+
+Acceptance criteria:
+- With two `run` stubs on `PATH`, the broker calls the earlier one by absolute path, even when the window `PATH` differs from the caller `PATH`.
+- The agent window command starts the runner by its absolute path, for the default `pi` runner and for a `--` command.
+- The tmux commands target only the private server (`-L run-pi-<session>`) and carry the absolute paths.
+- `--dry-run` output shows the resolved `run`, runner and `PATH`; the `--dry-run` row of `--help` (`src/cli.py`) and `README.md` change together; README tests pass.
+- Tests with stub `run` and stub tmux cover the cases above.
+
+---
+
 ### ✅ [DONE] F44: Drawn tabs with expanded/collapsed state in the split layout
 
 > - **Note:** 2026-12-28, review passed: split tabs, range click binding and shared expand operation verified by tests and a real tmux format check
@@ -367,27 +391,7 @@ Startup attention: the wrapped agent launcher may print status lines and wait fo
 
 ---
 
-### ✅ [DONE] F26: Interactive session menu: checkmarks, inline help, per-session changes, hideable entries
-
-> - **Depends on:** `F24`
-> - **Note:** 2026-12-27, review passed: check marks, inline help, per-session state, menu_items verified; follow-up F32 recorded. Bump: MINOR
-
-Wish: the tmux menu should show the current state of every switchable setting and let the operator change it for the running session, with a short explanation of each entry shown in the menu itself.
-
-Required:
-- Entries (names used by the config list below): hold (hold next step), hold_all (hold every step), auto_start (skip Enter on clean START STEP), auto_end (auto-confirm END STEP up to N bytes), auto_reopen (reopen a completed session without asking), help, quit.
-- A check mark prefix is shown while an on/off setting is on and is absent while it is off. The menu is built when it opens from the live state (not a static list), and reopens after a toggle so the new state is visible.
-- Every entry carries a short one-line explanation in the menu label or a dim line under it.
-- Changes apply to the current session only: they live in per-session host state, are read by the broker for each step, and never rewrite the config file; a restart returns to the config values. Toggling auto_end uses the configured byte limit (or a documented default when the config value is 0).
-- Hideable entries: config key menu_items (comma list of the names above, default all) and flag --menu-items LIST (flag overrides config). Hidden entries do not appear in the menu; the key bindings and ctl commands stay unchanged.
-- Menu actions never write into the agent pane (see the related menu bug task).
-
-Acceptance criteria:
-- Tests with a stub tmux cover the check mark states, the reopened menu, per-session state reaching the next step, hidden entries, and an unknown name in menu_items failing with a usage error.
-- --help rows, README tables and the help popup change together.
-
----
-
+- ✅ [DONE] F26: Interactive session menu: checkmarks, inline help, per-session changes, hideable entries — *2026-12-27, review passed: check marks, inline help, per-session state, menu_items verified; follow-up F32 recorded. Bump: MINOR* · depends: `F24`
 - ✅ [DONE] L2: Remove the tool-agnostic content section from AGENTS.md — *2026-12-27, Review passed: section removed, no denylist or naming-ban mentions, other sections unchanged; tests and todo --check pass. No release: AGENTS.md is not a shipped deliverable.*
 - ✅ [DONE] F24: Clear status line and key help: Ctrl+b, p(ause), q(uit), readable settings — *2026-12-27, review pass: status line, quit key, prefix mode colors verified; tests, build check and tmux style validity ok* · depends: `B5`
 - ✅ [DONE] B5: Make the active tmux window tab clearly distinct from the status bar — *2026-12-27, review passed: distinct status/tab styles, tests and build check pass; release PATCH* · depends: `B7`
