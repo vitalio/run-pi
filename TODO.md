@@ -1,6 +1,6 @@
-### 🔵 [WIP] F39: Cancel threshold auto-compaction from the run-pi extension
+### 🔎 [REVIEW] F39: Cancel threshold auto-compaction from the run-pi extension
 
-> - **Note:** Code done; manual real-pi check pending
+> - **Note:** Threshold auto-compaction canceled; verified against real pi
 
 Problem: pi compacts the context automatically when the fill passes its threshold, but the operator tracks the context limit and wants no automatic compaction. pi has no flag for it, and the zrun wrapper builds its own pi command, so launcher flags or a settings directory would not reach it.
 
@@ -12,6 +12,14 @@ Acceptance criteria:
 - `python3 build.py --check` and the test suite pass.
 
 Progress: extension handler, harness/tests and README section committed; the manual check with a real pi (threshold cancel, no compaction retry loop) is still pending and needs an operator-run pi session.
+
+- Real-pi check (pi 1.11.0, offline localhost stub provider, contextWindow
+  4000, reserveTokens 500, usage inflated to 3800 prompt tokens, 3 tool
+  rounds): without the extension pi ran 3 threshold compactions with 3
+  summarization requests; with `src/ext/run_tool.js` all 4 threshold
+  compactions ended `aborted: true, willRetry: false`, the stub received no
+  summarization request (4 requests: 3 tool calls + final), and the session
+  completed normally (`agent_settled`, exit 0).
 
 ---
 
