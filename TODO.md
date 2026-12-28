@@ -1,19 +1,3 @@
-### 🔎 [REVIEW] F58: Auto-focus always switches and scrolls the target to the bottom
-
-> - **Note:** Auto-focus and goto bring the target to the front, select it in split with an expanded shell, and leave copy mode there
-
-Wish: with `focus = auto` the broker always shows the window or pane that waits for the operator, and the operator sees the newest output there.
-
-Affected: `focus_command`, `expand_command`, `_place_command` and `select` in `src/tmuxctl.py`, `_focus` in `src/broker.py`, the focus help rows in `src/cli.py` and `src/ctl.py`, the README focus sections, the attention statement in `docs/adr/0001-architecture.md`, tests in `tests/test_tmuxctl.py` and `tests/test_broker.py`.
-
-Acceptance criteria:
-- With `focus = auto` the broker switch also selects the target while the shell is expanded in `split`; the exception where only the left place switches without selecting is removed, and help, README and ADR say so.
-- Whenever the broker or the goto key brings a window or pane to the front, a target that is in copy mode leaves it, so its last line is visible.
-- `focus = manual` still never switches or scrolls.
-- The repository verification commands and the test suite pass.
-
----
-
 ### 🎯 [NEXT] F53: Start a rule-only session when run-pi runs on a TTY without a bundle
 
 > - **Note:** Bump: MINOR

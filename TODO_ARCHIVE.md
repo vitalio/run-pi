@@ -1,3 +1,19 @@
+### ✅ [DONE] F58: Auto-focus always switches and scrolls the target to the bottom
+
+> - **Note:** 2026-12-29, Review passed: focus and goto select the target and leave copy mode; manual never switches; tests, build check pass
+
+Wish: with `focus = auto` the broker always shows the window or pane that waits for the operator, and the operator sees the newest output there.
+
+Affected: `focus_command`, `expand_command`, `_place_command` and `select` in `src/tmuxctl.py`, `_focus` in `src/broker.py`, the focus help rows in `src/cli.py` and `src/ctl.py`, the README focus sections, the attention statement in `docs/adr/0001-architecture.md`, tests in `tests/test_tmuxctl.py` and `tests/test_broker.py`.
+
+Acceptance criteria:
+- With `focus = auto` the broker switch also selects the target while the shell is expanded in `split`; the exception where only the left place switches without selecting is removed, and help, README and ADR say so.
+- Whenever the broker or the goto key brings a window or pane to the front, a target that is in copy mode leaves it, so its last line is visible.
+- `focus = manual` still never switches or scrolls.
+- The repository verification commands and the test suite pass.
+
+---
+
 ### ✅ [DONE] F62: Show the hint letter underlined and bold without a background in both prefix states
 
 > - **Note:** 2026-12-29, review passed: hint letter bold+underlined, no colors, same in both prefix states; tests and build check pass; PATCH release
@@ -425,23 +441,7 @@ Acceptance criteria:
 
 ---
 
-### ✅ [DONE] B13: Session menu overrides survive a relaunch
-
-> - **Note:** 2026-12-28, Review passed: overrides cleared at launch, tests cover relaunch and first launch
-
-Problem: per-session option files (`opt-*` in the host hold directory) written by the menu and `ctl set` are never removed, so a relaunch of the same session keeps them, while README says a restart returns to the config values.
-
-Impact: after a restart the auto-confirm switches and focus may silently differ from the flags and config.
-
-Decision (agreed): clear the overrides at launch. Every launch, including a relaunch of a bound session (`-s`), removes the `opt-*` files of that session from the host hold directory (`Layout.hold` in `src/launcher.py`) before the broker starts, so the flags and the config apply again; menu and `ctl set` choices (`write_option` in `src/ctl.py`) last only for the current launch. The README statement stays as it is.
-
-Acceptance criteria:
-- After a relaunch, auto-confirm switches and focus equal the flags and config, whatever the menu set before.
-- Only `opt-*` files are removed; other files in the hold directory and other sessions are untouched; a missing hold directory or no `opt-*` files is not an error.
-- Tests cover a relaunch with stale `opt-*` files and a first launch without them.
-
----
-
+- ✅ [DONE] B13: Session menu overrides survive a relaunch — *2026-12-28, Review passed: overrides cleared at launch, tests cover relaunch and first launch*
 - ✅ [DONE] F46: Default focus auto in both layouts — *2026-12-28, review passed: single focus default auto verified by tests, help, README and ADR; Bump: MINOR*
 - ✅ [DONE] B14: Run the run binary and the runner resolved at launch inside the tmux windows — *2026-12-28, review passed: run and the runner resolved once and passed by absolute path; tests, build check pass*
 - ✅ [DONE] F44: Drawn tabs with expanded/collapsed state in the split layout — *2026-12-28, review passed: split tabs, range click binding and shared expand operation verified by tests and a real tmux format check*
