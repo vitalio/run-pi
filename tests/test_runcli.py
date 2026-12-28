@@ -51,8 +51,8 @@ class RunCliTest(helpers.TmpDirCase):
         self.assertEqual(env["RUN_BLOCK_AUTO_CONFIRM_HOLD_FILE"], "/h/hold")
         self.assertNotIn("RUN_BLOCK_AUTO_CONFIRM_HOLD_FILE", runcli.build_env(base, self.settings()))
 
-    def test_reopen_only_when_enabled(self):
-        for value, want in (("off", "0"), ("on", "1")):
+    def test_reopen_exported_as_run_contract_value(self):
+        for value, want in (("off", "off"), ("on", "on")):
             with self.subTest(auto_reopen=value):
                 env = runcli.build_env({}, self.settings(auto_reopen=value))
                 self.assertEqual(env["RUN_BLOCK_AUTO_CONFIRM_REOPEN"], want)
@@ -89,7 +89,7 @@ class RunCliTest(helpers.TmpDirCase):
         self.assertEqual(len(rows), 5)
         self.assertEqual(rows[0]["stdin"], "echo")
         self.assertIn("--no-archive", rows[2]["args"])
-        self.assertEqual(rows[0]["env"]["RUN_BLOCK_AUTO_CONFIRM_REOPEN"], "1")
+        self.assertEqual(rows[0]["env"]["RUN_BLOCK_AUTO_CONFIRM_REOPEN"], "on")
         for row in rows:
             self.assertNotIn("RUN_BLOCK_CARD_FRAME", row["env"])
 

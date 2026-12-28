@@ -130,10 +130,11 @@ The broker exports the effective values to every `run` call as
   on the inherited TTY (window `1:run` selected, hold honored) and retries
   the proposal once. It reopens at most once per completed state; an
   active session never reaches it. `-y` is not used, because it would also
-  skip START STEP; `auto_reopen=on` (the default) maps to
-  `RUN_BLOCK_AUTO_CONFIRM_REOPEN`, which skips only the question. A declined
-  reopen returns `outcome: not-run` and proposes no step. Session state stays
-  owned by `run-block`.
+  skip START STEP; `auto_reopen` (default `on`) is exported unchanged as
+  `RUN_BLOCK_AUTO_CONFIRM_REOPEN=on|off`, the values `run` documents (it
+  ignores `1`/`0`); `on` skips only the question. A declined reopen returns
+  `outcome: not-run` and proposes no step. Session state stays owned by
+  `run-block`.
 - Not applicable: step conflicts (the broker allocates steps through
   `--propose`).
 

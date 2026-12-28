@@ -1,3 +1,21 @@
+### 🔎 [REVIEW] B16: Reopen of a completed session still asks with auto_reopen on
+
+> - **Note:** Export auto_reopen as on/off, the values run documents; 1/0 were ignored by run so reopen always asked
+
+Problem: with `auto_reopen = on` (the default since F51, `run-pi config` shows `auto_reopen default on`) the operator still gets the reopen question when the agent continues a completed or archived session. Likely cause (not verified): `build_env` in `src/runcli.py` exports `RUN_BLOCK_AUTO_CONFIRM_REOPEN` as `1`/`0`, while `run -h` (run 0.78.2) documents `RUN_BLOCK_AUTO_CONFIRM_REOPEN=off|on`.
+
+Required first: confirm the cause against `run` (for example a reopen of a completed scratch session with each value); if the cause differs, record the finding in this task before fixing.
+
+Acceptance criteria:
+- With `auto_reopen = on` the broker reopen (`_reopen` in `src/broker.py`, `RunCli.reopen` in `src/runcli.py`) proceeds without the question; with `off` the question stays.
+- The exported value matches the documented `run` contract; `tests/test_runcli.py` asserts the exact values for both settings.
+- The ADR statement on the `auto_reopen` mapping in `docs/adr/0001-architecture.md` matches the code.
+- `python3 build.py --check` and the test suite pass.
+
+Finding (confirmed): `run --config` (run 0.78.2) reports `auto_confirm_reopen off (default)` for `RUN_BLOCK_AUTO_CONFIRM_REOPEN=1` and `=0`, and `on (env)` / `off (env)` for `on` / `off`; the exported `1` was ignored, so `run --reopen` always asked.
+
+---
+
 ### 🎯 [NEXT] F55: Enable the host shell tab by default
 
 > - **Note:** Bump: MINOR
@@ -70,22 +88,6 @@ Open questions to settle:
 - Key name, default letter, chord and menu entry without clashing with existing keys (`src/config.py`).
 
 Outcome: an ADR in `docs/adr/` with the agreed design and follow-up implementation tasks.
-
----
-
-### 🎯 [NEXT] B16: Reopen of a completed session still asks with auto_reopen on
-
-> - **Note:** Bump: PATCH
-
-Problem: with `auto_reopen = on` (the default since F51, `run-pi config` shows `auto_reopen default on`) the operator still gets the reopen question when the agent continues a completed or archived session. Likely cause (not verified): `build_env` in `src/runcli.py` exports `RUN_BLOCK_AUTO_CONFIRM_REOPEN` as `1`/`0`, while `run -h` (run 0.78.2) documents `RUN_BLOCK_AUTO_CONFIRM_REOPEN=off|on`.
-
-Required first: confirm the cause against `run` (for example a reopen of a completed scratch session with each value); if the cause differs, record the finding in this task before fixing.
-
-Acceptance criteria:
-- With `auto_reopen = on` the broker reopen (`_reopen` in `src/broker.py`, `RunCli.reopen` in `src/runcli.py`) proceeds without the question; with `off` the question stays.
-- The exported value matches the documented `run` contract; `tests/test_runcli.py` asserts the exact values for both settings.
-- The ADR statement on the `auto_reopen` mapping in `docs/adr/0001-architecture.md` matches the code.
-- `python3 build.py --check` and the test suite pass.
 
 ---
 

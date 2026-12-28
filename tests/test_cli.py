@@ -82,13 +82,13 @@ class MainTest(TmpDirCase):
 
     def test_auto_reopen_flag_precedence_and_env_contract(self):
         key = "RUN_BLOCK_AUTO_CONFIRM_REOPEN"
-        for cfg, args, want in (("", [], "1"),
-                                ("[default]\nauto_reopen = off\n", [], "0"),
-                                ("", ["--auto-reopen", "off"], "0"),
-                                ("[default]\nauto_reopen = on\n", [], "1"),
+        for cfg, args, want in (("", [], "on"),
+                                ("[default]\nauto_reopen = off\n", [], "off"),
+                                ("", ["--auto-reopen", "off"], "off"),
+                                ("[default]\nauto_reopen = on\n", [], "on"),
                                 ("[default]\nauto_reopen = on\n",
-                                 ["--auto-reopen", "off"], "0"),
-                                ("", ["--auto-reopen", "on"], "1")):
+                                 ["--auto-reopen", "off"], "off"),
+                                ("", ["--auto-reopen", "on"], "on")):
             with self.subTest(cfg=cfg, args=args):
                 with mock.patch.object(cli, "launch", return_value=0) as launch:
                     code, _, err = run_cli(["-s", "S1"] + args, self.env(cfg))

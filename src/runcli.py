@@ -132,7 +132,7 @@ def build_env(base, settings, hold_file=None, card_frame=False):
         "RUN_BLOCK_AUTO_CONFIRM_START": settings["auto_start"],
         "RUN_BLOCK_AUTO_CONFIRM_ALLOW": ",".join(settings["auto_allow"]),
         "RUN_BLOCK_AUTO_CONFIRM_END_BYTES": str(settings["auto_end_bytes"]),
-        "RUN_BLOCK_AUTO_CONFIRM_REOPEN": "1" if settings["auto_reopen"] == "on" else "0",
+        "RUN_BLOCK_AUTO_CONFIRM_REOPEN": settings["auto_reopen"],
         "RUN_BLOCK_LARGE_OUTPUT_BYTES": str(settings["large_output_bytes"]),
         "RUN_BLOCK_HANDOFF": "tool",
     })

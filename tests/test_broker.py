@@ -487,10 +487,10 @@ class BrokerReopenTest(BrokerCase):
         self.assertEqual(self.reopens()[0]["env"]["RUN_BLOCK_AUTO_CONFIRM_REOPEN"], want)
 
     def test_auto_reopen_on(self):
-        self.check_auto_reopen("on", "1")
+        self.check_auto_reopen("on", "on")
 
     def test_auto_reopen_off(self):
-        self.check_auto_reopen("off", "0")
+        self.check_auto_reopen("off", "off")
 
     def test_declined_reopen_is_not_run(self):
         self.start(env={"FAKE_RUN_COMPLETED": "1", "FAKE_RUN_REOPEN_DECLINE": "1"})
@@ -530,7 +530,7 @@ class AutoLimitTest(BrokerCase):
         self.assertEqual(envs[0]["RUN_BLOCK_AUTO_CONFIRM_START"], "off")
         self.assertEqual(envs[-1]["RUN_BLOCK_AUTO_CONFIRM_START"], "clean")
         self.assertEqual(envs[-1]["RUN_BLOCK_AUTO_CONFIRM_END_BYTES"], "123")
-        self.assertEqual(envs[-1]["RUN_BLOCK_AUTO_CONFIRM_REOPEN"], "1")
+        self.assertEqual(envs[-1]["RUN_BLOCK_AUTO_CONFIRM_REOPEN"], "on")
 
     def test_limit_zero_never_holds(self):
         self.start(auto_start="clean")
