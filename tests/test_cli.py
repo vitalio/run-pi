@@ -82,7 +82,9 @@ class MainTest(TmpDirCase):
 
     def test_auto_reopen_flag_precedence_and_env_contract(self):
         key = "RUN_BLOCK_AUTO_CONFIRM_REOPEN"
-        for cfg, args, want in (("", [], "0"),
+        for cfg, args, want in (("", [], "1"),
+                                ("[default]\nauto_reopen = off\n", [], "0"),
+                                ("", ["--auto-reopen", "off"], "0"),
                                 ("[default]\nauto_reopen = on\n", [], "1"),
                                 ("[default]\nauto_reopen = on\n",
                                  ["--auto-reopen", "off"], "0"),

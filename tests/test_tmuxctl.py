@@ -151,7 +151,7 @@ class StatusFormatTest(unittest.TestCase):
         s = dict(defaults(), auto_start="clean", auto_end_bytes=500, auto_max_steps=3)
         self.assertEqual(tmuxctl.status_flags(s),
                          ["--auto-start", "clean", "--auto-end-bytes", "500",
-                          "--auto-reopen", "off", "--auto-max-steps", "3"])
+                          "--auto-reopen", "on", "--auto-max-steps", "3"])
 
     def test_prefix_held_bar_is_lighter(self):
         style = tmuxctl.STATUS_STYLE

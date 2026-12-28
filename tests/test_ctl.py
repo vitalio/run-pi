@@ -43,6 +43,8 @@ class CtlStateTest(CtlCase):
         self.ctl("-s", "S1", "set", name, mode, *self.LAUNCH[:6])
 
     def test_status_without_auto_shows_no_marker(self):
+        defaults = ("--auto-start", "off", "--auto-end-bytes", "0")
+        self.assertEqual(self.ctl("-s", "S1", "status", *defaults), (0, "\n"))
         self.assertEqual(self.status(), "\n")
         self.switch("auto_reopen", "on")
         self.assertEqual(self.status(), "\n")
@@ -190,7 +192,7 @@ class TmuxUiTest(unittest.TestCase):
         hint = "%s(ause) %s:goto %s(elp) %s(enu) %s(uit)" % (
             k % "p", k % "Tab", k % "h", k % "m", k % "q")
         live = shlex.join(self.CTL + ["status", "--auto-start", "off", "--auto-end-bytes",
-                                      "0", "--auto-reopen", "off", "--auto-max-steps", "0"])
+                                      "0", "--auto-reopen", "on", "--auto-max-steps", "0"])
         self.assertEqual(status[-1], tmuxctl.STATE_LINE + tmuxctl.PREFIX_NAME_MARK % "Ctrl+b"
                          + ", then " + hint + " #(%s)" % live)
         options = [c[c.index("set-option") + 1:] for c in self.find(cmds, "set-option")]
@@ -412,7 +414,7 @@ class SessionMenuTest(CtlCase):
         self.assertEqual(self.ctl("-s", "S1", "menu", *self.flags)[0], 0)
         self.assertEqual(self.opened()[:3], ["-L", "run-pi-S1", "display-menu"])
         marks = [label.startswith("\u2713") for label in self.labels()]
-        self.assertEqual(marks, [False, False, False, False, True, False, True, False, False, False])
+        self.assertEqual(marks, [False, False, False, False, True, True, True, False, False, False])
         self.ctl("-s", "S1", "hold")
         self.ctl("-s", "S1", "sticky", "on")
         self.ctl("-s", "S1", "set", "auto_end", "on")

@@ -85,14 +85,14 @@ run-pi --update --check
 
 | Option | Description |
 | --- | --- |
-| `-s, --session SESSION` | Bind an existing run-block session (active, completed, or archived; the first tool call reopens a completed one after a confirmation). Without it, a bundle on stdin starts a new session. |
+| `-s, --session SESSION` | Bind an existing run-block session (active, completed, or archived; the first tool call reopens a completed one, asking first only when auto_reopen is off). Without it, a bundle on stdin starts a new session. |
 | `-m, --model MODEL` | Model name (config: model). |
 | `-t, --thinking LEVEL` | Thinking level: off, minimal, low, medium, high, xhigh (config: thinking). |
 | `-e, --extension PATH` | Extra pi extension; repeatable. Replaces config 'extensions'. |
 | `--auto-start off\|clean` | Skip Enter on START STEP without findings (config: auto_start; default off). |
 | `--auto-allow CATS` | Comma-separated finding categories confirmed automatically (config: auto_allow). |
 | `--auto-end-bytes N` | Auto-confirm END STEP up to N bytes (config: auto_end_bytes; default 0). |
-| `--auto-reopen on\|off` | Reopen a completed or archived bound session without asking (config: auto_reopen; default off). |
+| `--auto-reopen on\|off` | Reopen a completed or archived bound session without asking (config: auto_reopen; default on). |
 | `--auto-max-steps N` | After N auto-confirmed steps in a row, hold every step until 'ctl sticky off' (config: auto_max_steps; default 0 = no limit). |
 | `--focus manual\|auto` | manual never switches the visible window or pane; auto shows the run window while a card needs input and the agent window afterwards (config: focus; default auto in both layouts; the menu switches it per session). |
 | `--layout tabs\|split\|auto` | tabs: agent and run windows as tabs; split: one window with the agent pane left (split_ratio percent, default 50) and the run pane right; auto: split when the terminal has at least split_min_cols columns (default 160) at launch, else tabs (config: layout; default auto). |
@@ -140,7 +140,7 @@ auto_allow = docs, tests
 | `auto_start` | `off` | `off` or `clean`: skip Enter on START STEP without findings. |
 | `auto_allow` | `none` | Finding categories confirmed automatically. |
 | `auto_end_bytes` | `0` | Auto-confirm END STEP up to N bytes. |
-| `auto_reopen` | `off` | `on` reopens a completed or archived bound session without asking. |
+| `auto_reopen` | `on` | `on` reopens a completed or archived bound session without asking; `off` asks first. |
 | `auto_max_steps` | `0` | After N auto-confirmed steps in a row, hold every step until `ctl sticky off` (0 = no limit). |
 | `large_output_bytes` | `100000` | Output size treated as large by the step runner. |
 | `card_frame` | `full` | Frame of inline cards drawn by `run` in the run pane of the `split` layout: `full` (all sides) or `open`. Exported there as `RUN_BLOCK_CARD_FRAME`; a `RUN_BLOCK_CARD_FRAME` already set in the launch environment wins, then this key, then `full`. Elsewhere (the `START SESSION` card, the `tabs` layout) run-pi exports nothing and the `run` configuration applies as without run-pi. |

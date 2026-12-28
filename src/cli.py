@@ -59,7 +59,7 @@ _OPTIONS = [
     ("--auto-end-bytes N", "Auto-confirm END STEP up to N bytes "
      "(config: auto_end_bytes; default 0)."),
     ("--auto-reopen on|off", "Reopen a completed or archived bound session without asking "
-     "(config: auto_reopen; default off)."),
+     "(config: auto_reopen; default on)."),
     ("--auto-max-steps N", "After N auto-confirmed steps in a row, hold every step until "
      "'ctl sticky off' (config: auto_max_steps; default 0 = no limit)."),
     ("--focus manual|auto", "manual never switches the visible window or pane; auto shows the run "

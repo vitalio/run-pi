@@ -1,6 +1,6 @@
-### 🎯 [NEXT] F51: Enable auto_reopen by default
+### 🔎 [REVIEW] F51: Enable auto_reopen by default
 
-> - **Note:** Bump: MINOR
+> - **Note:** auto_reopen defaults to on; off via flag or config; auto indicator unaffected; help, README, ADR and tests updated
 
 Wish: a completed or archived session bound with `-s` is reopened without asking by default; turning auto-reopen on must not light the `auto` indicator in the tmux status line.
 

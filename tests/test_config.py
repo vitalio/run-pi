@@ -36,7 +36,7 @@ class LoadSettingsTest(TmpDirCase):
         self.assertEqual(s["thinking"], "low")
         self.assertEqual(s["auto_start"], "clean")
         self.assertEqual(s["auto_end_bytes"], 5)
-        self.assertEqual(s["auto_reopen"], "off")
+        self.assertEqual(s["auto_reopen"], "on")
 
     def test_flag_list_replaces_config_list(self):
         s = self.settings("[default]\nextensions = /a.js, /b.js\n",
@@ -48,13 +48,13 @@ class LoadSettingsTest(TmpDirCase):
             "[default]\nmodel = m ; note\nthinking = high\n"
             "extensions = /a.js,\n  /b.js\nauto_start = clean\n"
             "auto_allow = git-history, net\nauto_end_bytes = 20000\n"
-            "auto_reopen = on\nlarge_output_bytes = 9\ntool_result_max_bytes = 8\n"
+            "auto_reopen = off\nlarge_output_bytes = 9\ntool_result_max_bytes = 8\n"
             "prefix = C-a\nhold_key = C-h\nmenu_key = none\nhelp_chord = F5\n")
         self.assertEqual(s["model"], "m")
         self.assertEqual(s["extensions"], ["/a.js", "/b.js"])
         self.assertEqual(s["auto_allow"], ["git-history", "net"])
         self.assertEqual(s["auto_end_bytes"], 20000)
-        self.assertEqual(s["auto_reopen"], "on")
+        self.assertEqual(s["auto_reopen"], "off")
         self.assertEqual((s["large_output_bytes"], s["tool_result_max_bytes"]), (9, 8))
         self.assertEqual((s["hold_key"], s["menu_key"]), ("C-h", None))
         self.assertEqual((s["prefix"], s["help_chord"], s["hold_chord"]), ("C-a", "F5", None))

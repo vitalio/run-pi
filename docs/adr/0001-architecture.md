@@ -95,7 +95,7 @@ session and never pass `--confirm`.
     auto_start = off | clean
     auto_allow = git-history, ...
     auto_end_bytes = 0
-    auto_reopen = off | on
+    auto_reopen = on | off
     large_output_bytes = 100000
     tool_result_max_bytes = 524288
     prefix = C-b           ; tmux prefix of the private run-pi server
@@ -130,7 +130,7 @@ The broker exports the effective values to every `run` call as
   on the inherited TTY (window `1:run` selected, hold honored) and retries
   the proposal once. It reopens at most once per completed state; an
   active session never reaches it. `-y` is not used, because it would also
-  skip START STEP; `auto_reopen=on` maps to
+  skip START STEP; `auto_reopen=on` (the default) maps to
   `RUN_BLOCK_AUTO_CONFIRM_REOPEN`, which skips only the question. A declined
   reopen returns `outcome: not-run` and proposes no step. Session state stays
   owned by `run-block`.

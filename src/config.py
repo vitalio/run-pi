@@ -101,7 +101,7 @@ SCHEMA = {
     "auto_start": ("off", _choice(("off", "clean"))),
     "auto_allow": ([], _categories),
     "auto_end_bytes": (0, _int(0)),
-    "auto_reopen": ("off", _choice(("off", "on"))),
+    "auto_reopen": ("on", _choice(("off", "on"))),
     "auto_max_steps": (0, _int(0)),
     "large_output_bytes": (100000, _int(1)),
     "card_frame": ("full", _choice(("open", "full"))),
