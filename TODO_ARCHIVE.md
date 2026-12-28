@@ -1,3 +1,18 @@
+### ✅ [DONE] F25: Show effective settings and their sources
+
+> - **Depends on:** `F26`, `B13`, `F48`
+> - **Note:** 2026-12-28, review passed: config command, ctl config and menu Settings entry list every config key with source; tests cover flag, config, default and session sources
+
+Problem: the operator cannot see where run-pi settings come from (flag, config file, built-in default) or which config file is in use.
+
+Required: a menu entry and a host command (for example "run-pi config") print every effective setting with its source and the config file path; secrets never appear.
+
+Acceptance criteria:
+- Output lists all keys of the config table with value and source.
+- Tests cover flag, config and default sources.
+
+---
+
 ### ✅ [DONE] F48: Draw a full card frame in the run pane of the split layout
 
 > - **Note:** 2026-12-28, Review passed: frame exported only for split run pane broker calls; env override, start card and tabs verified; tests and build check pass
@@ -388,23 +403,7 @@ Acceptance criteria:
 
 ---
 
-### ✅ [DONE] B10: Tool call fails with 'cannot reach the broker' when the broker is not listening yet
-
-> - **Note:** 2026-12-27, review passed: retry on ENOENT/ECONNREFUSED, errno and path in errors, tests cover all three cases
-
-Problem: when a session sat long on the start card and then launched, the first tool call failed with `cannot reach the broker`. `src/ext/run_tool.js` maps every socket error to that message, hiding the errno, and `pi` starts in parallel with the broker that binds the socket in the run window, so the first call can arrive before the socket is listening. The exact cause is not verified.
-
-Required in `src/ext/run_tool.js`:
-- On `ENOENT` or `ECONNREFUSED` the connection is retried every 200 ms for at most 10 seconds in total; other errors fail at once.
-- After the limit the error names the errno and the socket path, for example `cannot reach the broker (ECONNREFUSED at <path>)`.
-- Retries apply only to connecting; a request already written is never resent.
-
-Acceptance criteria:
-- `tests/test_ext.py` covers: socket appears during the retry window (call succeeds), socket never appears (error with errno and path after the limit, test uses a shortened limit), and another errno (no retry).
-- `python3 build.py`, `python3 build.py --check`, `sh install.sh --yes >/dev/null` and the test suite pass.
-
----
-
+- ✅ [DONE] B10: Tool call fails with 'cannot reach the broker' when the broker is not listening yet — *2026-12-27, review passed: retry on ENOENT/ECONNREFUSED, errno and path in errors, tests cover all three cases*
 - ✅ [DONE] F31: Print the full script with syntax highlighting before the step card — *2026-12-27, Review passed: full script printed between SCRIPT borders after window selection and before execute; optional pygmentize highlighting with plain fallbacks; tests and build pass. Release MINOR* · depends: `B7`
 - ✅ [DONE] F33: Clearer tab labels, key hint wording and prefix highlight — *2026-12-27, Review passed: tab labels, hint words and key-segment prefix highlight verified; tests, build check ok*
 - ✅ [DONE] F28: Session activity indication and goto key instead of automatic focus switching — *2026-12-27, review passed: window states, bells, goto key, focus setting and startup attention verified; 221 tests pass* · depends: `F26`
