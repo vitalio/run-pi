@@ -1,20 +1,3 @@
-### 🔎 [REVIEW] B13: Session menu overrides survive a relaunch
-
-> - **Note:** Launch clears per-session opt-* overrides before the broker starts; tests cover relaunch and first launch
-
-Problem: per-session option files (`opt-*` in the host hold directory) written by the menu and `ctl set` are never removed, so a relaunch of the same session keeps them, while README says a restart returns to the config values.
-
-Impact: after a restart the auto-confirm switches and focus may silently differ from the flags and config.
-
-Decision (agreed): clear the overrides at launch. Every launch, including a relaunch of a bound session (`-s`), removes the `opt-*` files of that session from the host hold directory (`Layout.hold` in `src/launcher.py`) before the broker starts, so the flags and the config apply again; menu and `ctl set` choices (`write_option` in `src/ctl.py`) last only for the current launch. The README statement stays as it is.
-
-Acceptance criteria:
-- After a relaunch, auto-confirm switches and focus equal the flags and config, whatever the menu set before.
-- Only `opt-*` files are removed; other files in the hold directory and other sessions are untouched; a missing hold directory or no `opt-*` files is not an error.
-- Tests cover a relaunch with stale `opt-*` files and a first launch without them.
-
----
-
 ### 🎯 [NEXT] F48: Run inline cards with a full frame by default
 
 Launch `run` so inline cards draw a full frame on all sides unless the user

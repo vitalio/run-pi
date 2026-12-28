@@ -1,3 +1,20 @@
+### ✅ [DONE] B13: Session menu overrides survive a relaunch
+
+> - **Note:** 2026-12-28, Review passed: overrides cleared at launch, tests cover relaunch and first launch
+
+Problem: per-session option files (`opt-*` in the host hold directory) written by the menu and `ctl set` are never removed, so a relaunch of the same session keeps them, while README says a restart returns to the config values.
+
+Impact: after a restart the auto-confirm switches and focus may silently differ from the flags and config.
+
+Decision (agreed): clear the overrides at launch. Every launch, including a relaunch of a bound session (`-s`), removes the `opt-*` files of that session from the host hold directory (`Layout.hold` in `src/launcher.py`) before the broker starts, so the flags and the config apply again; menu and `ctl set` choices (`write_option` in `src/ctl.py`) last only for the current launch. The README statement stays as it is.
+
+Acceptance criteria:
+- After a relaunch, auto-confirm switches and focus equal the flags and config, whatever the menu set before.
+- Only `opt-*` files are removed; other files in the hold directory and other sessions are untouched; a missing hold directory or no `opt-*` files is not an error.
+- Tests cover a relaunch with stale `opt-*` files and a first launch without them.
+
+---
+
 ### ✅ [DONE] F46: Default focus auto in both layouts
 
 > - **Note:** 2026-12-28, review passed: single focus default auto verified by tests, help, README and ADR; Bump: MINOR
@@ -364,25 +381,7 @@ Acceptance criteria:
 
 ---
 
-### ✅ [DONE] F33: Clearer tab labels, key hint wording and prefix highlight
-
-> - **Note:** 2026-12-27, Review passed: tab labels, hint words and key-segment prefix highlight verified; tests, build check ok
-
-Wish: make the tmux status bar easier to read. Affects `src/tmuxctl.py` (`TAB_FORMAT`, `TAB_STYLE`, `key_hint`, `_hint`, `prefix_conditional`, the prefix style constants), `src/ctl.py` help text if it repeats the hint, `README.md`, and tests.
-
-Required:
-- Tab labels read `[0] agent` and `[1] run` (index in brackets); the state suffix stays after the name.
-- Inactive tabs get more readable text (lighter foreground than the current grey on grey); the active tab keeps its current look.
-- Key hint drops the parentheses and shows whole words with the first letter highlighted as now, e.g. `Ctrl+b, then pause help menu quit`; keys that are not the first letter of the label keep the `key:label` form.
-- While the prefix is held, only the part of the status line with the key choices is highlighted, not the whole bar; the rest of the bar keeps its normal colors. The `PREFIX` label stays.
-
-Acceptance criteria:
-- Tests check the tab format, the new hint text (letter keys and non-letter keys), and that the held-prefix style applies only to the key-choice segment.
-- README, `--help` rows and the key help popup show the same wording where they quote the hint.
-- `python3 build.py`, `python3 build.py --check`, and `sh install.sh --yes >/dev/null` pass.
-
----
-
+- ✅ [DONE] F33: Clearer tab labels, key hint wording and prefix highlight — *2026-12-27, Review passed: tab labels, hint words and key-segment prefix highlight verified; tests, build check ok*
 - ✅ [DONE] F28: Session activity indication and goto key instead of automatic focus switching — *2026-12-27, review passed: window states, bells, goto key, focus setting and startup attention verified; 221 tests pass* · depends: `F26`
 - ✅ [DONE] F26: Interactive session menu: checkmarks, inline help, per-session changes, hideable entries — *2026-12-27, review passed: check marks, inline help, per-session state, menu_items verified; follow-up F32 recorded. Bump: MINOR* · depends: `F24`
 - ✅ [DONE] L2: Remove the tool-agnostic content section from AGENTS.md — *2026-12-27, Review passed: section removed, no denylist or naming-ban mentions, other sections unchanged; tests and todo --check pass. No release: AGENTS.md is not a shipped deliverable.*
