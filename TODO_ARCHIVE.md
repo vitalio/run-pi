@@ -1,3 +1,18 @@
+### ✅ [DONE] F40: Replay the run window log when a session is bound again
+
+> - **Note:** 2026-12-28, review passed: replay of finished steps verified, tests green; released v0.21.0
+
+Problem: when a session is bound again with `-s`, the run window starts empty, so the earlier steps are not visible.
+
+Required: at start of a bound session the run window prints the log of the finished steps in step order, each as the script and its captured output taken from the existing `run --show` calls (`RunCli.show` in `src/runcli.py`), as plain text without re-rendered cards; the replay is printed before the broker waits for the next step. No change in `run-block` is required. Full re-rendered cards would need a new `run-block` feature and are out of scope here; they belong to the `run-block` backlog if wanted.
+
+Acceptance criteria:
+- A resumed session shows every finished step (script and output) in order before the first new card; a new session shows nothing extra.
+- A step without output or with a missing artifact does not abort the replay.
+- Tests with a stub `run` cover the replay order and the empty-session case; `README.md` is updated.
+
+---
+
 ### ✅ [DONE] F25: Show effective settings and their sources
 
 > - **Depends on:** `F26`, `B13`, `F48`
@@ -386,23 +401,7 @@ Acceptance criteria:
 
 ---
 
-### ✅ [DONE] F35: Compact auto-end size format (<50KB) everywhere
-
-> - **Note:** 2026-12-28, review passed: formatter, status line, menu, help, README consistent; 236 tests, build and install checks pass
-
-Problem: the auto-end limit is shown as `auto-end: up to 50000 bytes` in the status line, which is too long, and the wording differs between the status line, the menu, `--help`, `ctl help` and `README.md`.
-
-Required:
-- One function in `src/tmuxctl.py` formats a byte limit: `<50KB` for 50000, `<1MB` for 1000000; KB and MB are 1000 bytes and 1000 KB; a value that is not a whole number of KB is shown in bytes (`<1500B`); `0` stays `off`.
-- `state_text` (status line and launch hint), the `auto_end` entry of `MENU_TEXT`, `--help` in `src/cli.py`, `ctl help` in `src/ctl.py` and `README.md` use that format; the `--auto-end-bytes` flag and the `auto_end_bytes` config key keep taking plain byte counts.
-- `README.md` and `--help` change together because `tests/test_readme.py` checks them.
-
-Acceptance criteria:
-- Tests in `tests/test_tmuxctl.py` cover the formatter (off, KB, MB, non-round bytes) and the status line text for the default menu limit of 20000 (`<20KB`).
-- `python3 build.py`, `python3 build.py --check`, `sh install.sh --yes >/dev/null` and the test suite pass.
-
----
-
+- ✅ [DONE] F35: Compact auto-end size format (<50KB) everywhere — *2026-12-28, review passed: formatter, status line, menu, help, README consistent; 236 tests, build and install checks pass*
 - ✅ [DONE] B10: Tool call fails with 'cannot reach the broker' when the broker is not listening yet — *2026-12-27, review passed: retry on ENOENT/ECONNREFUSED, errno and path in errors, tests cover all three cases*
 - ✅ [DONE] F31: Print the full script with syntax highlighting before the step card — *2026-12-27, Review passed: full script printed between SCRIPT borders after window selection and before execute; optional pygmentize highlighting with plain fallbacks; tests and build pass. Release MINOR* · depends: `B7`
 - ✅ [DONE] F33: Clearer tab labels, key hint wording and prefix highlight — *2026-12-27, Review passed: tab labels, hint words and key-segment prefix highlight verified; tests, build check ok*

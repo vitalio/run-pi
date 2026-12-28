@@ -1,18 +1,3 @@
-### 🔎 [REVIEW] F40: Replay the run window log when a session is bound again
-
-> - **Note:** Run window replays finished steps (script, output, status) via run --show before the broker serves
-
-Problem: when a session is bound again with `-s`, the run window starts empty, so the earlier steps are not visible.
-
-Required: at start of a bound session the run window prints the log of the finished steps in step order, each as the script and its captured output taken from the existing `run --show` calls (`RunCli.show` in `src/runcli.py`), as plain text without re-rendered cards; the replay is printed before the broker waits for the next step. No change in `run-block` is required. Full re-rendered cards would need a new `run-block` feature and are out of scope here; they belong to the `run-block` backlog if wanted.
-
-Acceptance criteria:
-- A resumed session shows every finished step (script and output) in order before the first new card; a new session shows nothing extra.
-- A step without output or with a missing artifact does not abort the replay.
-- Tests with a stub `run` cover the replay order and the empty-session case; `README.md` is updated.
-
----
-
 ### 🎯 [NEXT] L1: Review AGENTS.md: remove implementation details
 
 > - **Depends on:** `L2`
