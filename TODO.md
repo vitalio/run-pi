@@ -1,3 +1,28 @@
+### 🎯 [NEXT] F54: Three tab states shared by both layouts and a more visible prefix bar
+
+> - **Note:** Bump: MINOR
+
+Problem: in `split` a collapsed tab (`COLLAPSED_TAB_STYLE`, `#6272a4` on `#44475a`) is hard to read, and both expanded tabs use the active style (`PANE_TAB_STYLE`), so the tab bar does not show which pane is active and does not match the pane titles (`PANE_TITLE_STYLE`). The prefix bar background (`PREFIX_BAR_BG`, `#343746` against `#282a36`) is barely visible.
+
+Agreed:
+- Three tab states, the same meaning in `split` and `tabs`:
+  - collapsed: main candidate light text `#f8f8f2` on the bar background without a tab box; fallback `#6272a4` on the bar background;
+  - expanded and inactive: `TAB_STYLE`, the same as the inactive pane title;
+  - expanded and active: `CURRENT_TAB_STYLE` (purple), the same as the active pane title.
+- `split`: the style of an expanded tab follows whether its pane is the active pane. `tabs`: the current window is active, every other window is collapsed.
+- While the prefix is held the bar background becomes `#6272a4`, and the keys that can be pressed next become bold underlined yellow `#f1fa8c` (new `DRACULA_YELLOW` constant); fallback: the current cyan. The prefix name label stays unchanged.
+- Final colors are chosen by a live check in a real tmux; the task records the chosen ones.
+
+Affected: style constants, `PANE_TAB_STYLE`, `SPLIT_TAB_FORMAT`, `look_commands` in `src/tmuxctl.py`; the status-line colors and the split tab section in `README.md`; the help popup in `src/ctl.py` and the help text in `src/cli.py` where they mention the look; `docs/adr/0001-architecture.md` where it describes the tab look; `tests/test_tmuxctl.py`.
+
+Acceptance criteria:
+- In both layouts the tab bar shows the three states as agreed; in `split` an expanded tab matches its pane title style for the active and the inactive pane.
+- The prefix bar and key styles are the agreed ones; tabs keep their styles while the prefix is held.
+- All styles come from the palette constants; tests with a stub tmux cover the emitted formats for every state in both layouts.
+- README, `--help` and the help popup agree; `python3 build.py --check` and the test suite pass.
+
+---
+
 ### 🎯 [NEXT] F53: Start a rule-only session when run-pi runs on a TTY without a bundle
 
 > - **Note:** Bump: MINOR
@@ -110,7 +135,7 @@ Acceptance criteria:
 
 ### ⚪ [NEW] F47: Make the active pane title more noticeable in the split layout
 
-> - **Depends on:** `F27`
+> - **Depends on:** `F27`, `F54`
 
 Wish: in `split` it is not clear enough which pane is active; only the title style (`PANE_TITLE_STYLE` in `src/tmuxctl.py`) marks it.
 
