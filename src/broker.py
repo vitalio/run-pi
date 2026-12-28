@@ -180,8 +180,8 @@ class Broker:
             self.ring(window)
 
     def _focus(self, window):
-        """Switch the visible window only in focus=auto."""
-        if self.settings["focus"] == "auto":
+        """Switch the visible window or pane while the live focus setting is auto."""
+        if effective_settings(self.settings, self._hold_dir())["focus"] == "auto":
             self.select_window(window)
 
     def notify_state(self, request):

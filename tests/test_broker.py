@@ -302,6 +302,15 @@ class BrokerAttentionTest(BrokerCase):
         self.assertEqual(self.windows, [])
         self.assertIn(("run", "confirm"), self.states)
 
+    def test_live_focus_value_wins_over_launch_value(self):
+        self.start(focus="auto")
+        runcli.write_option(self.hold_dir, "focus", "manual")
+        self.assertTrue(self.call()["ok"])
+        self.assertEqual(self.windows, [])
+        runcli.write_option(self.hold_dir, "focus", "auto")
+        self.assertTrue(self.call()["ok"])
+        self.assertEqual(self.windows, ["run", "agent"])
+
     def test_step_states_in_order_and_cleared(self):
         self.start()
         self.call()

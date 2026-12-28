@@ -262,11 +262,11 @@ class TmuxUiTest(unittest.TestCase):
 
     def test_menu_entries_have_marks_and_explanations(self):
         entries = self.menu_entries({"hold_all": True, "auto_end": True})
-        self.assertEqual([e[1] for e in entries], ["p", "g", "o", "s", "e", "r", "h", "q"])
+        self.assertEqual([e[1] for e in entries], ["p", "g", "o", "s", "e", "r", "f", "h", "q"])
         for label, _, _ in entries:
             self.assertIn(" - ", label)
         marked = [e[0].startswith("\u2713 ") for e in entries]
-        self.assertEqual(marked, [False, False, True, False, True, False, False, False])
+        self.assertEqual(marked, [False, False, True, False, True, False, False, False, False])
         self.assertTrue(all(e[0].startswith("  ") for e, m in zip(entries, marked) if not m))
         self.assertIn("is <20KB", entries[4][0])
         entries = self.menu_entries(auto_end_bytes=500)
@@ -275,7 +275,7 @@ class TmuxUiTest(unittest.TestCase):
 
     def test_menu_commands_never_write_to_a_pane(self):
         entries = self.menu_entries()
-        for label, _, command in entries[:6]:
+        for label, _, command in entries[:7]:
             with self.subTest(entry=label):
                 words = shlex.split(command)
                 self.assertEqual(command.count("run-shell"), 1)
@@ -289,18 +289,27 @@ class TmuxUiTest(unittest.TestCase):
         self.assertIn(" hold 2>&1", entries[0][2])
         self.assertIn(" goto --tmux tmux 2>&1", entries[1][2])
         self.assertIn("sticky toggle", entries[2][2])
-        self.assertTrue(entries[6][2].startswith("display-popup -E "))
-        self.assertIn("ctl -s S1 help", entries[6][2])
-        self.assertTrue(entries[7][2].startswith("confirm-before"))
+        self.assertTrue(entries[7][2].startswith("display-popup -E "))
+        self.assertIn("ctl -s S1 help", entries[7][2])
+        self.assertTrue(entries[8][2].startswith("confirm-before"))
 
     def test_switches_reopen_the_menu(self):
-        for label, _, command in self.menu_entries()[2:6]:
+        for label, _, command in self.menu_entries()[2:7]:
             with self.subTest(entry=label):
                 inner = shlex.split(command)[2]
                 first, second = inner.split(" && ")
                 self.assertIn(" ctl -s S1 ", first)
                 self.assertIn(" menu --prefix C-b ", second)
                 self.assertIn("--auto-end-bytes 0", second)
+
+    def test_focus_entry_passes_the_launch_value(self):
+        (entry,) = [e for e in self.menu_entries({"focus": True}, focus="manual") if e[1] == "f"]
+        self.assertTrue(entry[0].startswith("\u2713 Auto-focus - "))
+        first, second = shlex.split(entry[2])[2].split(" && ")
+        self.assertIn(" set focus toggle ", first)
+        self.assertEqual((first.count("--focus manual"), second.count("--focus manual")), (1, 1))
+        unset = [e for e in self.menu_entries() if e[1] == "f"][0][2]
+        self.assertNotIn("--focus", unset)
 
     def test_hidden_entries_are_not_in_the_menu(self):
         entries = self.menu_entries(menu_items=["auto_end", "quit"])
@@ -399,14 +408,14 @@ class SessionMenuTest(CtlCase):
         self.assertEqual(self.ctl("-s", "S1", "menu", *self.flags)[0], 0)
         self.assertEqual(self.opened()[:3], ["-L", "run-pi-S1", "display-menu"])
         marks = [label.startswith("\u2713") for label in self.labels()]
-        self.assertEqual(marks, [False, False, False, False, True, False, False, False])
+        self.assertEqual(marks, [False, False, False, False, True, False, False, False, False])
         self.ctl("-s", "S1", "hold")
         self.ctl("-s", "S1", "sticky", "on")
         self.ctl("-s", "S1", "set", "auto_end", "on")
         self.ctl("-s", "S1", "set", "auto_reopen", "on")
         self.ctl("-s", "S1", "menu", *self.flags)
         marks = [label.startswith("\u2713") for label in self.labels()]
-        self.assertEqual(marks, [True, False, True, False, True, True, False, False])
+        self.assertEqual(marks, [True, False, True, False, True, True, False, False, False])
         self.assertIn("is <700B", self.labels()[4])
 
     def test_set_is_per_session_and_never_touches_the_config(self):
@@ -424,6 +433,20 @@ class SessionMenuTest(CtlCase):
         self.ctl("-s", "S1", "set", "auto_end", "on")
         env = runcli.RunCli(s, {}, runcli.hold_path(self.hold_dir)).env
         self.assertEqual(env["RUN_BLOCK_AUTO_CONFIRM_END_BYTES"], "700")
+        self.assertEqual(self.read(self.cfg), before)
+
+    def test_focus_switch_is_live_per_session(self):
+        before = self.read(self.cfg)
+        self.assertEqual(self.ctl("-s", "S1", "set", "focus")[0], 2)
+        self.assertEqual(self.ctl("-s", "S1", "set", "focus", "--focus", "auto"),
+                         (0, "focus off\n"))
+        launch = dict(defaults(), focus="auto")
+        self.assertEqual(runcli.effective_settings(launch, self.hold_dir)["focus"], "manual")
+        self.assertEqual(self.ctl("-s", "S1", "set", "focus"), (0, "focus on\n"))
+        self.ctl("-s", "S1", "menu", "--focus", "manual", *self.flags)
+        self.assertTrue(self.labels()[6].startswith("\u2713 Auto-focus"))
+        self.assertEqual(self.ctl("-s", "S1", "set", "focus", "off"), (0, "focus off\n"))
+        self.assertEqual(runcli.effective_settings(launch, self.hold_dir)["focus"], "manual")
         self.assertEqual(self.read(self.cfg), before)
 
     def test_auto_end_uses_documented_default_without_config_value(self):

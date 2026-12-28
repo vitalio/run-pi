@@ -309,6 +309,7 @@ class SplitLayoutTest(LauncherCase):
         self.assertEqual([c for c in cmds if "-P" in c or c[0] == "split-window"], [])
         handoff = [e for e in self.log() if "handoff" in e][0]["handoff"]
         self.assertIsNone(handoff["agent_pane"])
+        self.assertEqual(handoff["settings"]["focus"], "auto")
 
     def test_split_starts_both_panes_in_one_window(self):
         self.settings.update(layout="split", split_ratio=60)
@@ -319,6 +320,7 @@ class SplitLayoutTest(LauncherCase):
         self.assertEqual(split[:5], ["split-window", "-h", "-d", "-l", "40%"])
         handoff = [e for e in self.log() if "handoff" in e][0]
         self.assertEqual(handoff["handoff"]["agent_pane"], "%0")
+        self.assertEqual(handoff["handoff"]["settings"]["focus"], "manual")
         self.assertEqual(handoff["handoff_mode"], "0o600")
         self.assertIn(["set-option", "-p", "-t", "%0", "@runpi_name", "agent"], cmds)
         self.assertIn(["set-option", "-p", "-t", "%1", "@runpi_name", "run"], cmds)
@@ -345,6 +347,17 @@ class SplitLayoutTest(LauncherCase):
                 self.assertEqual(text.count("new-window -d"), int(not split))
                 self.assertEqual("--panes" in text and "<agent-pane>,<run-pane>" in text, split)
         self.assertFalse(os.path.exists(self.state))
+
+    def test_focus_default_by_layout_and_explicit_override(self):
+        cases = ((None, 160, "manual"), (None, 80, "auto"),
+                 ("auto", 160, "auto"), ("manual", 80, "manual"))
+        for focus, columns, want in cases:
+            with self.subTest(focus=focus, columns=columns), mock.patch.object(
+                    launcher, "terminal_columns", return_value=columns):
+                self.settings["focus"] = focus
+                text = self.dry()
+                self.assertGreater(text.count("--focus %s" % want), 0)
+                self.assertEqual(text.count("--focus %s" % ({"auto", "manual"} - {want}).pop()), 0)
 
     def test_terminal_columns_without_terminal(self):
         with mock.patch.object(launcher.os, "get_terminal_size", side_effect=OSError):

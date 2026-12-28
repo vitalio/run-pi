@@ -1,6 +1,6 @@
-### 🎯 [NEXT] F45: Live focus switch in the menu and a layout-dependent focus default
+### 🔎 [REVIEW] F45: Live focus switch in the menu and a layout-dependent focus default
 
-> - **Note:** Bump: MINOR
+> - **Note:** Focus is a live per-session menu switch; unset focus defaults to manual in split and auto in tabs
 
 Problem: the broker switches the visible window (tabs) or pane (split) on its own while `focus = auto`. In the split layout both panes are visible, and the automatic switching takes the keyboard away from the pane the operator works in. The setting `focus` exists but is read only at launch and is not in the session menu, unlike the auto-confirm switches.
 
@@ -152,3 +152,11 @@ Acceptance criteria:
 - Verify whether `run --show --json` exposes the step `outcome`; otherwise read `meta.json` through the supported interface only and note it.
 - A pending `proposed` step is shown again with its card and its result reaches the agent; with no pending step nothing changes.
 - Tests with a stub `run` cover pending and no-pending cases; `README.md` is updated.
+
+---
+
+### ⚪ [NEW] B13: Session menu overrides survive a relaunch
+
+Problem: per-session option files (`opt-*` in the host hold directory) written by the menu and `ctl set` are never removed, so a relaunch of the same session keeps them, while README says a restart returns to the config values.
+
+Impact: after a restart the auto-confirm switches and focus may silently differ from the flags and config; either clear the overrides at launch or correct the documentation.

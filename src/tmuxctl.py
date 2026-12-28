@@ -103,13 +103,16 @@ MENU_TEXT = {
     "auto_start": ("Auto-start", "skip Enter on a START STEP without findings"),
     "auto_end": ("Auto-end", "confirm END STEP when the output is %s"),
     "auto_reopen": ("Auto-reopen", "reopen a completed session without asking"),
+    "focus": ("Auto-focus", "show the window or pane that needs input"),
     "help": ("Help", "key bindings and settings"),
     "quit": ("Quit", "stop the agent and close the session"),
 }
 MENU_SHORTCUTS = {"hold_all": "o", "auto_start": "s", "auto_end": "e",
-                  "auto_reopen": "r", "quit": "q"}
+                  "auto_reopen": "r", "focus": "f", "quit": "q"}
 AUTO_FLAGS = (("--auto-start", "auto_start"), ("--auto-end-bytes", "auto_end_bytes"),
               ("--auto-reopen", "auto_reopen"))
+# Launch values of every setting the menu can switch for the session.
+SWITCH_FLAGS = AUTO_FLAGS + (("--focus", "focus"),)
 # Launch values `ctl status` merges with the session overrides.
 STATUS_FLAGS = AUTO_FLAGS + (("--auto-max-steps", "auto_max_steps"),)
 
@@ -201,9 +204,10 @@ def key_flags(settings):
     return flags
 
 
-def auto_flags(settings):
-    """Launch values of the approval settings the menu can switch for the session."""
-    return [x for flag, key in AUTO_FLAGS for x in (flag, str(settings[key]))]
+def switch_flags(settings):
+    """Launch values of the settings the menu can switch (unset ones are omitted)."""
+    return [x for flag, key in SWITCH_FLAGS if settings[key] is not None
+            for x in (flag, str(settings[key]))]
 
 
 def status_flags(settings):
@@ -372,7 +376,7 @@ class Tmux:
     def menu_flags(self, settings, ctl):
         """Flags that let `ctl menu` rebuild the same menu (host-only, internal)."""
         return (key_flags(settings) + ["--menu-items", ",".join(settings["menu_items"])]
-                + auto_flags(settings) + self.tmux_flags() + ["--ctl-cmd", shlex.join(ctl)])
+                + switch_flags(settings) + self.tmux_flags() + ["--ctl-cmd", shlex.join(ctl)])
 
     def menu_command(self, settings, ctl, state=None):
         """The `display-menu` argv for the entries in `menu_items`.
@@ -385,7 +389,7 @@ class Tmux:
 
         def sh(*extra):
             return shlex.join(list(ctl) + list(extra))
-        auto = auto_flags(settings)
+        launch = switch_flags(settings)
         reopen = sh("menu", *self.menu_flags(settings, ctl))
 
         def switch(*cmd):
@@ -398,9 +402,10 @@ class Tmux:
             "hold": _chain(hold, quoted=True),
             "goto": shlex.join(["run-shell", "-b", self._quiet([goto])]),
             "hold_all": switch("sticky", "toggle"),
-            "auto_start": switch("set", "auto_start", "toggle", *auto),
-            "auto_end": switch("set", "auto_end", "toggle", *auto),
-            "auto_reopen": switch("set", "auto_reopen", "toggle", *auto),
+            "auto_start": switch("set", "auto_start", "toggle", *launch),
+            "auto_end": switch("set", "auto_end", "toggle", *launch),
+            "auto_reopen": switch("set", "auto_reopen", "toggle", *launch),
+            "focus": switch("set", "focus", "toggle", *launch),
             "help": shlex.join(("display-popup", "-E", popup)),
             "quit": shlex.join(quit_command(self)),
         }

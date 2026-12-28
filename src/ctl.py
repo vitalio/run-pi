@@ -12,10 +12,12 @@ from runcli import read_auto, touch, write_auto  # build: local
 from runcli import effective_settings, write_option  # build: local
 
 COMMANDS = ("hold", "goto", "sticky", "set", "menu", "help", "status")
-SWITCHES = ("auto_start", "auto_end", "auto_reopen")
+SWITCHES = ("auto_start", "auto_end", "auto_reopen", "focus")
 AUTO_KEYS = ("auto_start", "auto_end_bytes", "auto_reopen")
 STATUS_KEYS = AUTO_KEYS + ("auto_max_steps",)
-MENU_KEYS = KEY_NAMES + ("menu_items",) + AUTO_KEYS
+# Launch values of the switchable settings, passed by the menu to `set`.
+SWITCH_KEYS = AUTO_KEYS + ("focus",)
+MENU_KEYS = KEY_NAMES + ("menu_items",) + SWITCH_KEYS
 USAGE = ("usage: run-pi ctl -s SESSION hold | goto | sticky [on|off|toggle] | "
          "set NAME [on|off|toggle] | menu | help [--prefix K ...] | status\n")
 
@@ -65,11 +67,16 @@ def switch_state(hold_dir, settings):
             "hold_all": os.path.exists(sticky_path(hold_dir)),
             "auto_start": eff["auto_start"] != "off",
             "auto_end": eff["auto_end_bytes"] > 0,
-            "auto_reopen": eff["auto_reopen"] == "on"}
+            "auto_reopen": eff["auto_reopen"] == "on",
+            "focus": eff["focus"] == "auto"}
 
 
 def set_switch(hold_dir, settings, name, mode):
-    """Switch an approval setting on/off for this session only; return the new state."""
+    """Switch a menu setting on/off for this session only; return the new state."""
+    if name == "focus" and mode == "toggle" and \
+            effective_settings(settings, hold_dir)["focus"] is None:
+        raise CtlError("focus toggle needs the launch value: pass on, off "
+                       "or --focus manual|auto")
     current = switch_state(hold_dir, settings)[name]
     on = (not current) if mode == "toggle" else mode == "on"
     if name == "auto_start":
@@ -77,6 +84,8 @@ def set_switch(hold_dir, settings, name, mode):
     elif name == "auto_end":
         limit = settings["auto_end_bytes"] or DEFAULT_AUTO_END_BYTES
         write_option(hold_dir, "auto_end_bytes", limit if on else 0)
+    elif name == "focus":
+        write_option(hold_dir, "focus", "auto" if on else "manual")
     else:
         write_option(hold_dir, "auto_reopen", "on" if on else "off")
     return on
@@ -146,8 +155,10 @@ def ctl_help_text(settings):
               "is held.",
               "Tab labels and the status line show [running], [confirm] (the run window "
               "waits for you) or [reply] (the model waits for you in the chat); "
-              "config keys bell_confirm and bell_reply ring the tab, and focus = auto "
-              "(the default) switches windows by itself.",
+              "config keys bell_confirm and bell_reply ring the tab.",
+              "Auto-focus (config key focus, menu entry, ctl set focus) shows the run "
+              "window or pane while a card needs input and the agent afterwards; "
+              "default on in tabs, off in split.",
               "While the prefix is held the prefix name, the keys that can be pressed next "
               "and the whole status bar are highlighted."]
     return "\n".join(lines) + "\n"
@@ -173,7 +184,7 @@ def _set_command(session, rest, env, out):
     mode = rest[1] if explicit else "toggle"
     if mode not in ("on", "off", "toggle"):
         raise CtlError("set expects on, off, or toggle")
-    flags = _flags(rest[2 if explicit else 1:], AUTO_KEYS)
+    flags = _flags(rest[2 if explicit else 1:], SWITCH_KEYS)
     settings = load_settings(env, flags)
     on = set_switch(_hold_dir(env, session), settings, rest[0], mode)
     out.write("%s %s\n" % (rest[0].replace("_", "-"), "on" if on else "off"))

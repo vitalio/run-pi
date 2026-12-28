@@ -211,8 +211,13 @@ Starting a session with a card and a machine-readable result needs
 - Attention without focus switching: the broker writes a display state
   (`running`, `confirm`, `reply`) to the window option `@runpi_state`; tab and
   status formats read it, `goto` selects the waiting window (confirm first),
-  and `focus = auto` (the default) switches windows automatically,
-  `focus = manual` never does. The extension reports
+  and `focus = auto` switches the window or pane automatically,
+  `focus = manual` never does. Unset, `focus` is `manual` in `split`
+  (both panes are visible, so switching would steal the keyboard) and
+  `auto` in `tabs`. The value is a live host-side session option like
+  the auto-confirm switches: the menu and `ctl set focus` write it to the
+  host state directory and the broker reads it before every switch, so
+  the socket protocol still carries no settings. The extension reports
   only the fixed display states `reply` and `idle` through the `state` socket
   action (token-authenticated, strict key list); it carries no settings. The
   broker cannot tell an interactive card from an auto-confirmed one, so

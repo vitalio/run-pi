@@ -13,7 +13,7 @@ AUTO_NAME = "auto-count"
 DONE_NAME = "completed"
 OPTION_PREFIX = "opt-"
 # Settings the session menu may change for the running session only.
-SESSION_OPTIONS = ("auto_start", "auto_end_bytes", "auto_reopen")
+SESSION_OPTIONS = ("auto_start", "auto_end_bytes", "auto_reopen", "focus")
 _STRIP_EXACT = ("RUN_BLOCK_HEADLESS", "RUN_BLOCK_LABEL")
 _STRIP_PREFIX = ("RUN_BLOCK_PARENT_",)
 
