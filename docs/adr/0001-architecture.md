@@ -308,9 +308,12 @@ than in an easy-to-miss line color. `--dry-run` prints placeholder ids.
 In `split` the window list draws one tab per named pane
 (`#{W:#{P:...}}`) instead of the single window tab, so both layouts show
 the same `agent` and `run` tabs, without window indexes. Both layouts share
-three tab states built from two styles and a one-cell state mark (`▣`
-expanded, `▁` collapsed like a minimized window; one cell each in a live
-tmux, so the bar stays aligned): active (the current window, or the active
+three tab states built from two styles and a one-cell mark on collapsed
+tabs only (`▁`, like a minimized window, one cell in a live tmux, so the
+bar stays aligned; an expanded-tab mark was dropped as visual noise), with
+a thin `│` separator between neighboring tabs (the window separator in
+`tabs`, part of every pane tab after the first in `split`, where one
+window entry draws all tabs): active (the current window, or the active
 pane of the agent window, styled like the active pane title), expanded
 inactive, and collapsed. The last two share the inactive style, like minimized
 windows that differ only by their mark, so the tab bar always agrees with the
