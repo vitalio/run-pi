@@ -39,9 +39,9 @@ if cmd[0] == "new-session":
     if os.environ.get("FAKE_TMUX_FAIL"):
         print("duplicate session: x", file=sys.stderr)
         sys.exit(1)
-    subprocess.run(["sh", "-c", cmd[-1]], check=False)
+    subprocess.run(["sh", "-c", cmd[-1]], check=False, stdin=subprocess.DEVNULL)
 if cmd[:2] == ["new-window", "-d"] and cmd[4:6] in (["-n", "shell"], ["-n", "collapsed"]):
-    subprocess.run(["sh", "-c", cmd[-1]], check=False)
+    subprocess.run(["sh", "-c", cmd[-1]], check=False, stdin=subprocess.DEVNULL)
 if "-P" in cmd:
     print({"split-window": "%%1", "new-window": "%%2"}.get(cmd[0], "%%0"))
 '''
@@ -91,7 +91,7 @@ class LauncherCase(TmpDirCase):
                     "FAKE_TMUX_LOG": self.tmux_log, "TMUX": "/tmp/outer,1,0",
                     "RUN_PI_MODEL": "stale", "WRAPPER_LOG": os.path.join(self.tmp, "w.json")}
         self.settings = defaults()
-        self.settings.update(state_dir=self.state, config_path="x")
+        self.settings.update(state_dir=self.state, config_path="x", shell="off")
         self.tty = None
         patcher = mock.patch.object(launcher, "open_tty", side_effect=self.fake_tty)
         self.open_tty = patcher.start()
@@ -756,6 +756,7 @@ class ShellWindowTest(LauncherCase):
                 and ("shell" in e["argv"] or "collapsed" in e["argv"])]
 
     def test_shell_off_leaves_session_unchanged(self):
+        self.settings["shell"] = "off"
         self.assertEqual(self.launch(), 0)
         self.assertEqual(self.shell_windows(), [])
         self.assertFalse(os.path.exists(self.shell_log))
@@ -775,6 +776,12 @@ class ShellWindowTest(LauncherCase):
         self.assertEqual(argv[2:-2:2], list(launcher.CONTRACT_KEYS))
         cmds = [e["argv"][2:] for e in self.log()]
         self.assertGreater([c[0] for c in cmds].index("select-window"), cmds.index(window))
+
+    def test_default_settings_start_shell_tab(self):
+        self.settings["shell"] = defaults()["shell"]
+        self.assertEqual(self.launch(), 0)
+        self.assertEqual([w[3:6] for w in self.shell_windows()],
+                         [["run-pi-S1:2", "-n", "shell"]])
 
     def test_shell_environment_has_no_token_or_socket(self):
         self.settings["shell"] = "on"

@@ -311,18 +311,18 @@ zoomed on the other pane. Expanding is `select-pane -Z`, so a collapsed tab
 takes the zoomed view and the holder collapses, while an expanded tab only
 gets the focus. Free placement of any tab on any pane is out of scope.
 
-With `shell = on` the shell is a third named pane. Collapsed panes wait in a
-hidden holding window (`collapsed`, created before the run pane so the
-handoff also carries the shell pane id). The tab bar loops over the panes of
-every window in the fixed order agent, run, shell and is drawn only in the
-list entry of the agent window. Expanding the shell swaps it with run into
-the right place (`swap-pane -d`); agent and run then share the left place and
-swap with each other; collapsing swaps back to agent left and run right, so
-the shell process survives. Each operation is a tmux-side
-`if-shell -F -t <pane>` test on the window of a pane, so clicks need no host
-process. Broker focus uses the same commands without `select-pane` while the
-shell is expanded: `swap-pane -d` keeps the active position, so an active
-shell keeps the keyboard and a selected left place follows the swap.
+With `shell = on` (the default; `off` drops it) the shell is a third named
+pane. Collapsed panes wait in a hidden holding window (`collapsed`, created
+before the run pane so the handoff also carries the shell pane id). The tab
+bar loops over the panes of every window in the fixed order agent, run, shell
+and is drawn only in the list entry of the agent window. Expanding the shell
+swaps it with run into the right place (`swap-pane -d`); agent and run then
+share the left place and swap with each other; collapsing swaps back to agent
+left and run right, so the shell process survives. Each operation is a
+tmux-side `if-shell -F -t <pane>` test on the window of a pane, so clicks need
+no host process. Broker focus uses the same commands without `select-pane`
+while the shell is expanded: `swap-pane -d` keeps the active position, so an
+active shell keeps the keyboard and a selected left place follows the swap.
 Rejected: tracking the placement in a tmux option (drifts when the operator
 moves panes by hand) and a `ctl` round trip per click (a host process per
 click).

@@ -71,7 +71,7 @@ _OPTIONS = [
      "launch, else tabs (config: layout; default auto)."),
     ("--shell on|off", "on adds a third tab, shell: the operator login shell on the host, "
      "started in the session workdir without the RUN_PI_* contract; it is not part of "
-     "the session steps (config: shell; default off). In split a click on its tab (or "
+     "the session steps (config: shell; default on). In split a click on its tab (or "
      "shell_key) expands its pane in the right place and a second one collapses it."),
     ("--menu-items LIST", "Comma list of menu entries to show: %s "
      "(config: menu_items; default all)." % ", ".join(MENU_ITEMS)),

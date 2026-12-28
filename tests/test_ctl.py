@@ -158,7 +158,8 @@ class TmuxUiTest(unittest.TestCase):
     CTL = ["env", "RUN_PI_STATE_DIR=/st", "run-pi", "ctl", "-s", "S1"]
 
     def cmds(self, **over):
-        settings = dict(defaults(), **over)
+        settings = dict(defaults(), shell="off")
+        settings.update(over)
         return tmuxctl.Tmux("S1").ui_commands(settings, self.CTL)
 
     def find(self, cmds, verb, key=None):

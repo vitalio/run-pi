@@ -96,7 +96,7 @@ run-pi --update --check
 | `--auto-max-steps N` | After N auto-confirmed steps in a row, hold every step until 'ctl sticky off' (config: auto_max_steps; default 0 = no limit). |
 | `--focus manual\|auto` | manual never switches the visible window or pane; auto shows the run window while a card needs input and the agent window afterwards (config: focus; default auto in both layouts; the menu switches it per session). |
 | `--layout tabs\|split\|auto` | tabs: agent and run windows as tabs; split: one window with the agent pane left (split_ratio percent, default 50) and the run pane right; auto: split when the terminal has at least split_min_cols columns (default 160) at launch, else tabs (config: layout; default auto). |
-| `--shell on\|off` | on adds a third tab, shell: the operator login shell on the host, started in the session workdir without the RUN_PI_* contract; it is not part of the session steps (config: shell; default off). In split a click on its tab (or shell_key) expands its pane in the right place and a second one collapses it. |
+| `--shell on\|off` | on adds a third tab, shell: the operator login shell on the host, started in the session workdir without the RUN_PI_* contract; it is not part of the session steps (config: shell; default on). In split a click on its tab (or shell_key) expands its pane in the right place and a second one collapses it. |
 | `--menu-items LIST` | Comma list of menu entries to show: hold, goto, hold_all, auto_start, auto_end, auto_reopen, focus, settings, help, quit (config: menu_items; default all). |
 | `-n, --dry-run` | Print the env contract, the resolved run and runner paths, the window PATH, and tmux commands; change nothing. |
 | `--check` | With --update: report only; exit 10 when a newer version exists. |
@@ -152,7 +152,7 @@ auto_allow = docs, tests
 | `layout` | `auto` | `tabs`: windows `0:agent` and `1:run`; `split`: one window, agent pane left (focused at start), run pane right; `auto`: `split` when the terminal is at least `split_min_cols` columns wide at launch, else `tabs`. |
 | `split_ratio` | `50` | Percent of the width taken by the agent pane in `split` (10-90), applied once at launch. |
 | `split_min_cols` | `160` | Terminal columns at launch from which `auto` picks `split`. |
-| `shell` | `off` | `on` adds the tab `[2] shell` (a third window in `tabs`, a pane expanded in the right place or collapsed in `split`): the operator login shell on the host, started in the session workdir. |
+| `shell` | `on` | `on` adds the tab `[2] shell` (a third window in `tabs`, a pane expanded in the right place or collapsed in `split`): the operator login shell on the host, started in the session workdir. |
 | `bell_confirm` | `off` | `on` rings the tmux bell on the run window when it waits for you (`[confirm]`). |
 | `bell_reply` | `off` | `on` rings the tmux bell on the agent window when the model waits for you (`[reply]`). |
 | `prefix` | `C-b` | tmux prefix key. |
@@ -235,11 +235,11 @@ whatever the focus. Focus switching, the hold key and goto select panes by
 their tmux pane ids instead of windows. The width for
 `layout = auto` is checked once at launch; a later resize keeps the layout.
 
-With `shell = on` a third tab `[2] shell` runs the operator login shell
-(`SHELL`, else the account shell, started with `-l`) on the host in the
-session workdir: a third window in `tabs`, a pane in `split`. It never goes
-through the broker: commands typed there never become steps, the window
-shows no state and goto never selects it, and
+With `shell = on` (the default) a third tab `[2] shell` runs the operator
+login shell (`SHELL`, else the account shell, started with `-l`) on the
+host in the session workdir: a third window in `tabs`, a pane in `split`.
+It never goes through the broker: commands typed there never become steps,
+the window shows no state and goto never selects it, and
 `env -u` drops every `RUN_PI_*` contract variable (socket and session paths)
 from its environment; the token is never in any environment.
 

@@ -1,6 +1,6 @@
-### 🔵 [WIP] F55: Enable the host shell tab by default
+### 🔎 [REVIEW] F55: Enable the host shell tab by default
 
-> - **Note:** Bump: MINOR
+> - **Note:** Shell tab defaults to on; launcher tests pin shell off and fake tmux never reads the TTY
 
 Wish: the host shell tab is on by default, like `auto_reopen` since F51; today `shell` defaults to `off` (`src/config.py`, `run-pi config` shows `shell default off`), so the tab stays hidden unless a flag or config line enables it.
 

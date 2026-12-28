@@ -66,8 +66,8 @@ class LoadSettingsTest(TmpDirCase):
             self.settings("[default]\nmouse = maybe\n")
 
     def test_shell_values(self):
-        self.assertEqual(self.settings("")["shell"], "off")
-        self.assertEqual(self.settings("[default]\nshell = on\n")["shell"], "on")
+        self.assertEqual(self.settings("")["shell"], "on")
+        self.assertEqual(self.settings("[default]\nshell = off\n")["shell"], "off")
         with self.assertRaises(config.ConfigError):
             self.settings("[default]\nshell = yes\n")
 

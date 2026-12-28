@@ -117,7 +117,7 @@ SCHEMA = {
     "layout": ("auto", _choice(LAYOUTS)),
     "split_ratio": (50, _int(10, 90)),
     "split_min_cols": (160, _int(1)),
-    "shell": ("off", _choice(("off", "on"))),
+    "shell": ("on", _choice(("off", "on"))),
     "bell_confirm": ("off", _choice(("on", "off"))),
     "bell_reply": ("off", _choice(("on", "off"))),
     "prefix": ("C-b", _tmux_key),
@@ -2844,7 +2844,7 @@ _OPTIONS = [
      "launch, else tabs (config: layout; default auto)."),
     ("--shell on|off", "on adds a third tab, shell: the operator login shell on the host, "
      "started in the session workdir without the RUN_PI_* contract; it is not part of "
-     "the session steps (config: shell; default off). In split a click on its tab (or "
+     "the session steps (config: shell; default on). In split a click on its tab (or "
      "shell_key) expands its pane in the right place and a second one collapses it."),
     ("--menu-items LIST", "Comma list of menu entries to show: %s "
      "(config: menu_items; default all)." % ", ".join(MENU_ITEMS)),

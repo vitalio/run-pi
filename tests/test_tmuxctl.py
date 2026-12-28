@@ -105,7 +105,7 @@ class AttentionTest(helpers.TmpDirCase):
         self.assertTrue(tmuxctl.TAB_FORMAT.startswith(" [#I] #W"))
 
     def test_key_hint_words(self):
-        s = defaults()
+        s = dict(defaults(), shell="off")
         self.assertEqual(tmuxctl.key_hint(s), "Ctrl+b, then p(ause) Tab:goto h(elp) m(enu) q(uit)")
         self.assertEqual(tmuxctl.key_hint(dict(s, hold_key="x", menu_chord="F6"), "<%s>", "[%s]"),
                          "[Ctrl+b], then <x>:pause <Tab>:goto <h>(elp) <m>(enu) <q>(uit) | F6:menu")
@@ -126,11 +126,12 @@ class StatusFormatTest(unittest.TestCase):
     STATE = " #(x)"
 
     def test_normal_format_is_plain_text(self):
-        text = render(tmuxctl.status_format(defaults(), "x"), False)
+        text = render(tmuxctl.status_format(dict(defaults(), shell="off"), "x"), False)
         self.assertEqual(text, "Ctrl+b, then p(ause) Tab:goto h(elp) m(enu) q(uit)" + self.STATE)
 
     def test_prefix_held_format_highlights_prefix_and_keys(self):
-        text = render(tmuxctl.status_format(dict(defaults(), quit_chord="F12"), "x"), True)
+        text = render(tmuxctl.status_format(dict(defaults(), quit_chord="F12", shell="off"), "x"),
+                      True)
         key = "#[%s]%%s#[default]" % tmuxctl.PREFIX_KEY_STYLE
         self.assertEqual(text, "#[%s] Ctrl+b #[default], then " % tmuxctl.PREFIX_NAME_STYLE
                          + "%s(ause) %s:goto %s(elp) %s(enu) %s(uit) | F12:quit" % (
@@ -310,7 +311,8 @@ class SplitLayoutTest(helpers.TmpDirCase):
         self.assertFalse(hasattr(tmuxctl, "PANE_ACTIVE_BORDER_STYLE"))
         tabs = tmuxctl.Tmux("S1").look_commands(defaults())
         self.assertEqual([c for c in tabs if any("pane-" in a for a in c)], [])
-        (status,) = [c for c in tmux.ui_commands(defaults(), ["ctl"]) if "status-right" in c]
+        ui = tmux.ui_commands(dict(defaults(), shell="off"), ["ctl"])
+        (status,) = [c for c in ui if "status-right" in c]
         self.assertTrue(status[-1].startswith(tmuxctl.PANE_STATE_LINE))
 
     def test_pane_title_style_follows_pane_active(self):
@@ -326,7 +328,8 @@ class SplitLayoutTest(helpers.TmpDirCase):
 
     def test_split_hold_and_goto_pass_pane_ids(self):
         tmux = tmuxctl.Tmux("S1", panes=self.PANES)
-        (hold,) = [c for c in tmux.ui_commands(defaults(), ["ctl"]) if c[3:5] == ["bind-key", "p"]]
+        ui = tmux.ui_commands(dict(defaults(), shell="off"), ["ctl"])
+        (hold,) = [c for c in ui if c[3:5] == ["bind-key", "p"]]
         self.assertEqual(hold.count("select-pane"), 1)
         self.assertEqual(hold[hold.index("select-pane") + 1:hold.index("select-pane") + 4],
                          ["-Z", "-t", "%4"])
@@ -510,10 +513,11 @@ class ShellPaneTest(helpers.TmpDirCase):
                 ui = [c[3:] for c in tmuxctl.Tmux("S1", panes=panes).ui_commands(on, ["ctl"])]
                 self.assertEqual([c for c in ui if c[:2] == ["bind-key", "s"]],
                                  [["bind-key", "s"] + want])
-        off = tmuxctl.Tmux("S1").ui_commands(defaults(), ["ctl"])
+        off = dict(defaults(), shell="off")
+        off = tmuxctl.Tmux("S1").ui_commands(off, ["ctl"])
         self.assertEqual([c for c in off if c[3:5] == ["bind-key", "s"]], [])
         self.assertEqual(tmuxctl.key_hint(on).count("s(hell)"), 1)
-        self.assertEqual(tmuxctl.key_hint(defaults()).count("s(hell)"), 0)
+        self.assertEqual(tmuxctl.key_hint(dict(defaults(), shell="off")).count("s(hell)"), 0)
 
 
 if __name__ == "__main__":
