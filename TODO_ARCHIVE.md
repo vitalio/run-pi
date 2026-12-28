@@ -1,3 +1,32 @@
+### ✅ [DONE] F56: Interrupt a running step from a host tmux key
+
+> - **Note:** 2026-12-28, review passed: tests, build check, docs and help consistent; released as a MINOR bump
+
+Design: `docs/adr/0002-step-interrupt.md`.
+
+- Bump: MINOR
+
+Scope:
+- `src/runcli.py`: `RunCli.execute` starts `run` with `subprocess.Popen` and reports the child pid before waiting; helpers to write, read and remove `step-pid` (pid and start time from `/proc/<pid>/stat`, atomic write) in the hold dir.
+- `src/broker.py`: write `step-pid` before the step `run` call and remove it when the call returns, also on error.
+- `src/launcher.py`: `serve_pane` ignores SIGINT; SIGHUP and SIGTERM still shut the broker down.
+- `src/ctl.py`: new command `interrupt`: without `step-pid` print `no running step` via tmux `display-message` and exit 0; with a stale or mismatching start time send nothing; else send SIGINT to that pid only.
+- `src/config.py`, `src/tmuxctl.py`: action `interrupt` in `BINDINGS`, keys `interrupt_key` (default `i`) and `interrupt_chord` (default none), duplicate checks, hint `i(nterrupt)`, `confirm-before` prompt `Interrupt the running step? (y/n)`, then `ctl interrupt`, `INTERRUPT` message and run window expand like hold; menu entry `interrupt` after `goto` in `MENU_ITEMS` with the shortcut from `interrupt_key` (fallback `i`) and the same confirmation.
+- `ctl help`, `--help`, README tables and ADR 0001 key list updated together.
+
+Acceptance criteria:
+- Tests: `step-pid` exists exactly while the step `run` child runs and is gone after success, failure and exceptions.
+- Tests: `ctl interrupt` sends SIGINT to the recorded pid, sends nothing without the file or on a start-time mismatch, and exits 0 in both no-op cases.
+- Tests: SIGINT delivered to the serve-pane process does not stop the broker; SIGTERM does.
+- Tests: binding, chord, menu entry and hint for `interrupt`; `interrupt_key` clashing with another key is rejected; `menu_items` accepts `interrupt`.
+- The broker returns `outcome` and `output` from `--json-out` unchanged after an interrupt; without the document the existing `NOT RUN` path applies.
+- `python3 build.py`, `python3 build.py --check`, `sh install.sh --yes >/dev/null` and the test suite pass; README tables match `--help`.
+
+Requires `run` 0.79.0 or newer (SIGINT handling of a running step, see `docs/adr/0002-step-interrupt.md`); state this minimum in the README and the ADR 0001 consequences.
+Manual check after the implementation, in a live session: a step `sleep 300`, then the interrupt key (or `run-pi ctl interrupt`) stops it, END STEP shows and the model gets `interrupted`; also Ctrl+Z in the run pane and then the key stops the stopped step; Ctrl+C in the run pane no longer closes the pane.
+
+---
+
 ### ✅ [DONE] D6: Design: tmux key that interrupts a running step
 
 > - **Note:** 2026-12-28, Design recorded in docs/adr/0002-step-interrupt.md; implementation in F56; run-block SIGINT contract listed in the ADR
@@ -407,22 +436,7 @@ Clarification: `auto` is an indicator label — bold dark text (`DRACULA_BACKGRO
 
 ---
 
-### ✅ [DONE] F32: Status line shows launch settings after session menu changes
-
-> - **Depends on:** `F34`
-> - **Note:** 2026-12-28, review pass: live status via ctl status verified; tests green; release PATCH
-
-Problem: the approval settings text in the status line (`auto-start`, `auto-end`, `auto-reopen`, `auto-max`) is built once at launch in `status_format` (`src/tmuxctl.py`), so after a per-session change from the menu it no longer matches the live state until restart.
-
-Required: the live approval state text is printed by the `status` command of `src/ctl.py` from the hold directory state (the single source of truth, `switch_state`), which the status line already runs every second; `status_format` keeps only the key hints. The text format stays the one produced by `state_text`, built from the live values instead of the launch values.
-
-Acceptance criteria:
-- After toggling `auto-start`, `auto-end` or `auto-reopen` from the menu or `ctl set`, the status line shows the new value within one refresh without a restart.
-- No second copy of the state is stored (no tmux user option).
-- Tests in `tests/test_ctl.py` and `tests/test_tmuxctl.py` cover the live text and the launch-time status-right format; `README.md` and `--help` rows stay consistent.
-
----
-
+- ✅ [DONE] F32: Status line shows launch settings after session menu changes — *2026-12-28, review pass: live status via ctl status verified; tests green; release PATCH* · depends: `F34`
 - ✅ [DONE] F38: Dracula palette for the status line and the script preview — *2026-12-28, Review passed: palette constants only, dracula preview style with fallback, tests and README updated. Bump: PATCH*
 - ✅ [DONE] F39: Cancel threshold auto-compaction from the run-pi extension — *2026-12-28, Review passed: handler, tests, README and real-pi check verified; suite and build check pass*
 - ✅ [DONE] D2: Restore run window history and the pending card when resuming a session — *2026-12-28, Design agreed: plain-text log replay and re-issue of the pending step, split into F40 and F41*
