@@ -1,3 +1,19 @@
+### 🎯 [NEXT] F51: Enable auto_reopen by default
+
+> - **Note:** Bump: MINOR
+
+Wish: a completed or archived session bound with `-s` is reopened without asking by default; turning auto-reopen on must not light the `auto` indicator in the tmux status line.
+
+Affected: the `auto_reopen` default in `src/config.py`, the `--auto-reopen` help row in `src/cli.py`, the flag and config rows in `README.md`, the default in `docs/adr/0001-architecture.md` if it states one, tests in `tests/test_config.py` and `tests/test_cli.py`.
+
+Acceptance criteria:
+- With no flag and no config value, `auto_reopen` is `on`: a completed or archived session bound with `-s` is reopened without asking.
+- `--auto-reopen off` and `auto_reopen = off` in the config still turn it off.
+- With only `auto_reopen = on` (other auto settings off) the `auto` indicator stays off; a test covers it.
+- `--help`, README and the ADR agree; the repository verification commands and `todo --check` pass.
+
+---
+
 ### 🎯 [NEXT] F49: Host shell tab in the session workdir
 
 > - **Depends on:** `F23`, `F44`, `F46`
