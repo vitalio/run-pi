@@ -12,6 +12,12 @@ from config import DEFAULT_AUTO_END_BYTES, defaults
 
 
 class HintLineTest(unittest.TestCase):
+    def test_hint_line_keeps_detailed_settings(self):
+        s = dict(defaults(), auto_start="clean", auto_reopen="on")
+        self.assertIn("auto-start: clean | auto-end: off | auto-reopen: on",
+                      tmuxctl.hint_line(s))
+        self.assertNotIn("#[", tmuxctl.hint_line(s))
+
     def test_hint_line_shows_limit_only_when_set(self):
         self.assertNotIn("auto-max", tmuxctl.hint_line(defaults()))
         s = defaults()
@@ -112,7 +118,7 @@ def render(text, prefix):
 
 
 class StatusFormatTest(unittest.TestCase):
-    STATE = " | #(x)"
+    STATE = " #(x)"
 
     def test_normal_format_is_plain_text(self):
         text = render(tmuxctl.status_format(defaults(), "x"), False)
@@ -156,6 +162,8 @@ class StatusFormatTest(unittest.TestCase):
         self.assertEqual(tmuxctl.CURRENT_TAB_STYLE, "fg=#282a36,bg=#bd93f9,bold")
         self.assertEqual(tmuxctl.PREFIX_NAME_STYLE, "fg=#282a36 bg=#50fa7b bold")
         self.assertEqual(tmuxctl.PREFIX_KEY_STYLE, "fg=#8be9fd bold underscore")
+        self.assertEqual(tmuxctl.AUTO_STYLE, "fg=#ffb86c,bold")
+        self.assertEqual(tmuxctl.AUTO_MARK, "#[fg=#ffb86c,bold]auto#[default]")
 
     def test_color_literals_only_in_palette_constants(self):
         with open(tmuxctl.__file__, encoding="utf-8") as handle:
@@ -163,7 +171,7 @@ class StatusFormatTest(unittest.TestCase):
         color = re.compile(r"#[0-9a-fA-F]{6}\b|colour\d+")
         palette = re.compile(r'DRACULA_[A-Z_]+ = "#[0-9a-f]{6}"')
         found = [l for l in lines if color.search(l)]
-        self.assertEqual(len(found), 7)
+        self.assertEqual(len(found), 8)
         for line in found:
             with self.subTest(line=line):
                 self.assertTrue(palette.fullmatch(line))

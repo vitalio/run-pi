@@ -31,29 +31,46 @@ class CtlCase(TmpDirCase):
 
 
 class CtlStateTest(CtlCase):
-    STATE = "auto-start: off | auto-end: off | auto-reopen: off"
     LAUNCH = ("--auto-start", "off", "--auto-end-bytes", "0", "--auto-reopen", "off",
               "--auto-max-steps", "5")
+    AUTO = tmuxctl.AUTO_MARK
 
-    def status(self):
-        return self.ctl("-s", "S1", "status", *self.LAUNCH)[1]
+    def status(self, *launch):
+        return self.ctl("-s", "S1", "status", *(launch or self.LAUNCH))[1]
 
-    def test_status_shows_live_session_switches(self):
-        self.assertEqual(self.status(), self.STATE + " | auto-max: 5 steps\n")
-        for name in ("auto_start", "auto_end", "auto_reopen"):
-            self.ctl("-s", "S1", "set", name, *self.LAUNCH[:6])
-        self.assertEqual(self.status(), "auto-start: clean | auto-end: <20KB | "
-                         "auto-reopen: on | auto-max: 5 steps\n")
-        self.ctl("-s", "S1", "set", "auto_end", "off")
+    def switch(self, name, mode):
+        self.ctl("-s", "S1", "set", name, mode, *self.LAUNCH[:6])
+
+    def test_status_without_auto_shows_no_marker(self):
+        self.assertEqual(self.status(), "\n")
+        self.switch("auto_reopen", "on")
+        self.assertEqual(self.status(), "\n")
+
+    def test_status_marks_auto_from_live_session_switches(self):
+        self.switch("auto_start", "on")
+        self.assertEqual(self.status(), self.AUTO + "\n")
+        self.switch("auto_start", "off")
+        self.switch("auto_end", "on")
+        self.assertEqual(self.status(), self.AUTO + "\n")
+        self.switch("auto_end", "off")
+        self.assertEqual(self.status(), "\n")
+
+    def test_status_marks_auto_from_launch_values(self):
+        cases = {("--auto-start", "clean"): self.AUTO + "\n",
+                 ("--auto-end-bytes", "1500"): self.AUTO + "\n",
+                 ("--auto-reopen", "on"): "\n"}
+        for launch, text in cases.items():
+            with self.subTest(launch=launch):
+                self.assertEqual(self.ctl("-s", "S1", "status", *launch), (0, text))
+
+    def test_status_combines_auto_with_hold_and_remaining(self):
+        launch = ("--auto-start", "clean")
         self.ctl("-s", "S1", "hold")
-        self.assertEqual(self.status(), "auto-start: clean | auto-end: off | "
-                         "auto-reopen: on | auto-max: 5 steps HOLD\n")
-
-    def test_status_uses_launch_values_without_overrides(self):
-        code, out = self.ctl("-s", "S1", "status", "--auto-start", "clean",
-                             "--auto-end-bytes", "1500", "--auto-reopen", "on")
-        self.assertEqual((code, out),
-                         (0, "auto-start: clean | auto-end: <1500B | auto-reopen: on\n"))
+        self.assertEqual(self.status(*launch), self.AUTO + " HOLD\n")
+        runcli.write_auto(self.hold_dir, 1, 4)
+        self.assertEqual(self.status(*launch), self.AUTO + " HOLD | auto 3 left\n")
+        self.ctl("-s", "S1", "sticky", "on")
+        self.assertEqual(self.status(*launch), self.AUTO + " HOLD all\n")
 
     def test_status_rejects_bad_flags(self):
         for args in (["x"], ["--bogus", "1"], ["--auto-start", "maybe"],
@@ -67,30 +84,30 @@ class CtlStateTest(CtlCase):
         for name in ("sticky", "sticky-limit"):
             open(os.path.join(self.hold_dir, name), "w").close()
         self.assertEqual(self.ctl("-s", "S1", "status")[1],
-                         self.STATE + " HOLD all (auto limit reached)\n")
+                         "HOLD all (auto limit reached)\n")
         self.ctl("-s", "S1", "sticky", "off")
         self.assertFalse(os.path.exists(runcli.limit_path(self.hold_dir)))
         self.assertEqual(runcli.read_auto(self.hold_dir), (0, 3))
-        self.assertEqual(self.ctl("-s", "S1", "status")[1], self.STATE + " auto 3 left\n")
+        self.assertEqual(self.ctl("-s", "S1", "status")[1], "auto 3 left\n")
 
     def test_status_shows_remaining_with_hold(self):
         runcli.write_auto(self.hold_dir, 1, 4)
         self.ctl("-s", "S1", "hold")
-        self.assertEqual(self.ctl("-s", "S1", "status")[1], self.STATE + " HOLD | auto 3 left\n")
+        self.assertEqual(self.ctl("-s", "S1", "status")[1], "HOLD | auto 3 left\n")
 
     def test_hold_creates_one_shot_file_only_in_hold_dir(self):
         self.assertEqual(self.ctl("-s", "S1", "hold")[0], 0)
         self.assertEqual(os.listdir(self.hold_dir), ["hold"])
-        self.assertEqual(self.ctl("-s", "S1", "status")[1], self.STATE + " HOLD\n")
+        self.assertEqual(self.ctl("-s", "S1", "status")[1], "HOLD\n")
 
     def test_sticky_on_off_toggle(self):
         self.assertEqual(self.ctl("-s", "S1", "sticky", "on"), (0, "sticky on\n"))
         self.assertTrue(os.path.exists(self.sticky))
-        self.assertEqual(self.ctl("-s", "S1", "status")[1], self.STATE + " HOLD all\n")
+        self.assertEqual(self.ctl("-s", "S1", "status")[1], "HOLD all\n")
         self.assertEqual(self.ctl("-s", "S1", "sticky")[1], "sticky off\n")
         self.assertFalse(os.path.exists(self.sticky))
         self.assertEqual(self.ctl("-s", "S1", "sticky", "off")[1], "sticky off\n")
-        self.assertEqual(self.ctl("-s", "S1", "status")[1], self.STATE + "\n")
+        self.assertEqual(self.ctl("-s", "S1", "status")[1], "\n")
 
     def test_help_lists_keys_and_none_disables(self):
         text = self.ctl("-s", "S1", "help")[1]
@@ -174,7 +191,7 @@ class TmuxUiTest(unittest.TestCase):
         live = shlex.join(self.CTL + ["status", "--auto-start", "off", "--auto-end-bytes",
                                       "0", "--auto-reopen", "off", "--auto-max-steps", "0"])
         self.assertEqual(status[-1], tmuxctl.STATE_LINE + tmuxctl.PREFIX_NAME_MARK % "Ctrl+b"
-                         + ", then " + hint + " | #(%s)" % live)
+                         + ", then " + hint + " #(%s)" % live)
         options = [c[c.index("set-option") + 1:] for c in self.find(cmds, "set-option")]
         self.assertEqual([o for o in options if any(a.startswith("@") for a in o)], [])
 
@@ -232,7 +249,7 @@ class TmuxUiTest(unittest.TestCase):
         (status,) = self.find(cmds, "set-option", "status-right")
         self.assertIn(tmuxctl.PREFIX_NAME_MARK % "Ctrl+a" + ", then "
                       + tmuxctl.PREFIX_KEY_MARK % "x" + ":pause ", status[-1])
-        self.assertIn(" | F6:menu | ", status[-1])
+        self.assertIn(" | F6:menu #(", status[-1])
         self.assertNotIn("Ctrl+b", status[-1])
         (prefix,) = self.find(cmds, "set-option", "prefix")
         self.assertEqual(prefix[-1], "C-a")

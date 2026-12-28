@@ -54,6 +54,7 @@ DRACULA_FOREGROUND = "#f8f8f2"
 DRACULA_PURPLE = "#bd93f9"
 DRACULA_GREEN = "#50fa7b"
 DRACULA_CYAN = "#8be9fd"
+DRACULA_ORANGE = "#ffb86c"
 BAR_BG = DRACULA_BACKGROUND
 PREFIX_BAR_BG = DRACULA_PREFIX_BACKGROUND
 STATUS_STYLE = "fg=%s,bg=#{?client_prefix,%s,%s}" % (DRACULA_FOREGROUND, PREFIX_BAR_BG, BAR_BG)
@@ -63,6 +64,9 @@ CURRENT_TAB_STYLE = "fg=%s,bg=%s,bold" % (DRACULA_BACKGROUND, DRACULA_PURPLE)
 # a comma would end the conditional branch. Keys keep the bar background.
 PREFIX_NAME_STYLE = "fg=%s bg=%s bold" % (DRACULA_BACKGROUND, DRACULA_GREEN)
 PREFIX_KEY_STYLE = "fg=%s bold underscore" % DRACULA_CYAN
+# Status line marker while auto-start or auto-end confirms steps by itself.
+AUTO_STYLE = "fg=%s,bold" % DRACULA_ORANGE
+AUTO_MARK = "#[%s]auto#[default]" % AUTO_STYLE
 
 
 def _prefix_mark(style, pad=""):
@@ -92,7 +96,7 @@ MENU_SHORTCUTS = {"hold_all": "o", "auto_start": "s", "auto_end": "e",
                   "auto_reopen": "r", "quit": "q"}
 AUTO_FLAGS = (("--auto-start", "auto_start"), ("--auto-end-bytes", "auto_end_bytes"),
               ("--auto-reopen", "auto_reopen"))
-# Launch values `ctl status` needs to print the live approval settings.
+# Launch values `ctl status` merges with the session overrides.
 STATUS_FLAGS = AUTO_FLAGS + (("--auto-max-steps", "auto_max_steps"),)
 
 
@@ -167,11 +171,12 @@ def status_format(settings, status_cmd):
     """status-right text: key hints, then the live state printed by `status_cmd`.
 
     The prefix name and keys are highlighted while the prefix is held. The
-    approval settings come from `status_cmd` on every refresh, so session
-    changes from the menu show up without a restart.
+    auto marker and hold state come from `status_cmd` on every refresh, so
+    session changes from the menu show up without a restart; a space (not
+    `|`) separates them so an empty state leaves no dangling separator.
     """
     keys = key_hint(settings, PREFIX_KEY_MARK, PREFIX_NAME_MARK)
-    return "%s | #(%s)" % (keys, status_cmd) if keys else "#(%s)" % status_cmd
+    return "%s #(%s)" % (keys, status_cmd) if keys else "#(%s)" % status_cmd
 
 
 def key_flags(settings):

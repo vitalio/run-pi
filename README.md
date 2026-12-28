@@ -154,16 +154,18 @@ auto_allow = docs, tests
 Keys inside the tmux session are pressed after the prefix. `none` disables a
 key. The status line shows the prefix as `Ctrl+b`, the keys as `p(ause)`,
 `Tab:goto`, `h(elp)`, `m(enu)`, `q(uit)` (the letter before the parenthesis
-is the key), and the effective approval settings in words:
+is the key). After the keys a bold orange (`#ffb86c`) `auto` appears while
+auto-start or auto-end is on (`auto_start` is not `off` or `auto_end_bytes`
+is above 0; auto-reopen does not count); with both off no marker is shown.
+HOLD appears while a hold is set, and with `auto_max_steps` the remaining
+auto-confirmed steps (or HOLD all when the limit caused it). The menu shows
+the live settings, and the launch hint prints them in words:
 `auto-start: off|clean` (`auto_start` modes: `off` asks at every START STEP,
 `clean` skips Enter when there are no findings), `auto-end: off` or a
 limit such as `auto-end: <50KB` (`auto_end_bytes`; KB is 1000 bytes, MB is
 1000 KB, other sizes are shown in bytes such as `<1500B`),
-`auto-reopen: off|on`, and
-`auto-max: N steps` with `auto_max_steps`. HOLD appears while a hold is set,
-and with `auto_max_steps` the remaining auto-confirmed steps (or HOLD all
-when the limit caused it). Quit asks `(y/n)`; any other answer changes
-nothing.
+`auto-reopen: off|on`, and `auto-max: N steps` with `auto_max_steps`. Quit
+asks `(y/n)`; any other answer changes nothing.
 
 The menu (`menu_key`) is built when it opens from the live state: an
 on/off entry carries a check mark while it is on, every entry has a short

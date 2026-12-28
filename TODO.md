@@ -1,6 +1,6 @@
-### 🎯 [NEXT] F42: Show a single accented auto marker in the status line instead of the full approval settings
+### 🔎 [REVIEW] F42: Show a single accented auto marker in the status line instead of the full approval settings
 
-> - **Note:** Bump: MINOR
+> - **Note:** Status line shows a bold orange auto marker instead of the full approval settings; launch hint keeps details
 
 Problem: the status line always shows the full approval settings (`auto-start: … | auto-end: … | auto-reopen: …`, plus `auto-max: N steps`), which takes too much space.
 

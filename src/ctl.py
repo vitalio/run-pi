@@ -5,7 +5,7 @@ import sys
 
 from config import ConfigError, load_settings, state_dir  # build: local
 from config import BINDINGS, DEFAULT_AUTO_END_BYTES, KEY_NAMES  # build: local
-from tmuxctl import Tmux, TmuxError, readable_key, state_text  # build: local
+from tmuxctl import AUTO_MARK, Tmux, TmuxError, readable_key  # build: local
 from launcher import Layout, LauncherError  # build: local
 from runcli import hold_path, limit_path, sticky_path  # build: local
 from runcli import read_auto, touch, write_auto  # build: local
@@ -101,10 +101,14 @@ def status_text(hold_dir):
 
 
 def live_status_text(hold_dir, settings):
-    """Status line text: live approval settings, then the hold state."""
-    hold = status_text(hold_dir)
-    text = state_text(effective_settings(settings, hold_dir))
-    return "%s %s" % (text, hold) if hold else text
+    """Status line text: `auto` while auto-start or auto-end is on, then the hold state.
+
+    auto-reopen only reopens sessions, so it never shows the marker; the
+    detailed settings are in the launch hint and the menu.
+    """
+    state = switch_state(hold_dir, settings)
+    auto = AUTO_MARK if state["auto_start"] or state["auto_end"] else ""
+    return " ".join(t for t in (auto, status_text(hold_dir)) if t)
 
 
 def ctl_help_text(settings):
@@ -128,7 +132,10 @@ def ctl_help_text(settings):
               "quit_key and hold_chord, help_chord, menu_chord, quit_chord "
               "('none' disables). menu_items lists the menu entries to show.",
               "",
-              "Status line settings (config keys):",
+              "The status line shows a bold orange auto while auto-start or "
+              "auto-end is on; the menu shows the live settings.",
+              "",
+              "Approval settings (config keys, printed at launch):",
               "  auto-start: off | clean   off asks at every START STEP; clean skips "
               "Enter when there are no findings.",
               "  auto-end: off | <50KB   END STEP is confirmed automatically "
