@@ -185,8 +185,9 @@ Wish: in `split` it is not clear enough which pane is active; only the title sty
 Tried and rejected:
 - Background change (dim the inactive pane or tint the active one): a fixed color can conflict with the terminal palette (light themes, other dark themes).
 - Accent border lines: tmux colors border cells next to the active pane, so the shared junction at the top lights up a part of the other pane's line.
+- A marker before the name of the active pane (checked live): not liked.
 
-Candidate (not agreed, deferred): a marker before the name of the active pane in `PANE_BORDER_FORMAT` (`src/tmuxctl.py`), for example a triangle, with spaces of the same width for the inactive pane; the symbol is not chosen. Pane backgrounds and border lines stay unchanged.
+Candidate (to check live first): the accent title bar of the active pane spans the full width of its top border line (`PANE_BORDER_FORMAT` in `src/tmuxctl.py`), the inactive title stays as it is; pane backgrounds and border lines stay unchanged. If it does not work in tmux or is not liked, cancel this task and keep the current title.
 
 ---
 
