@@ -1,3 +1,15 @@
+### ✅ [DONE] F62: Show the hint letter underlined and bold without a background in both prefix states
+
+> - **Note:** 2026-12-29, review passed: hint letter bold+underlined, no colors, same in both prefix states; tests and build check pass; PATCH release
+
+Wish: the hint letter keeps the word text color, is bold and underlined, and has no background, whether the prefix is held or not; only the bar and the prefix name label change while it is held.
+Acceptance criteria:
+- One hint key style with `underscore bold` and no `fg`/`bg`, used in both states; `PREFIX_KEY_STYLE` is removed.
+- README, `--help` and comments describe the new look.
+- Verification commands and the test suite pass.
+
+---
+
 ### ✅ [DONE] F61: Keep the hint letter text color when the prefix is held, change only its background
 
 > - **Note:** 2026-12-29, review passed: hint letter keeps text color, bg #282a36 differs from held-prefix bar; tests and build check pass
@@ -430,22 +442,7 @@ Acceptance criteria:
 
 ---
 
-### ✅ [DONE] F46: Default focus auto in both layouts
-
-> - **Note:** 2026-12-28, review passed: single focus default auto verified by tests, help, README and ADR; Bump: MINOR
-
-Problem: in the split layout the focus default is `manual` (`DEFAULT_FOCUS` in `src/config.py`), so a card waiting for input does not take the keyboard; the operator wants the same automatic switching between run and agent as in `tabs`.
-
-Required: `focus` defaults to `auto` in both layouts as a single default in the config table (`SCHEMA` in `src/config.py`); remove the layout-dependent default (`DEFAULT_FOCUS`, `resolve_focus` and its call in `src/launcher.py`). An explicit `--focus manual`, the config key, the menu entry and `ctl set focus` keep working. Check whether the `ctl` rule "focus toggle needs the launch value" (`src/ctl.py`) is still needed once the value is never unset, and drop it if not.
-
-Acceptance criteria:
-- Without a flag or config value, focus is `auto` in `split` and `tabs`; `manual` from a flag or the config still disables switching in both.
-- `ctl set focus toggle` works without passing the launch value, or the rule is kept with the reason recorded in this task.
-- The `--focus` rows of `--help` (`src/cli.py`), the help popup (`src/ctl.py`), `README.md` and the focus paragraph of `docs/adr/0001-architecture.md` describe the single default; README tests pass.
-- `tests/test_config.py` and the affected ctl and launcher tests cover the new default.
-
----
-
+- ✅ [DONE] F46: Default focus auto in both layouts — *2026-12-28, review passed: single focus default auto verified by tests, help, README and ADR; Bump: MINOR*
 - ✅ [DONE] B14: Run the run binary and the runner resolved at launch inside the tmux windows — *2026-12-28, review passed: run and the runner resolved once and passed by absolute path; tests, build check pass*
 - ✅ [DONE] F44: Drawn tabs with expanded/collapsed state in the split layout — *2026-12-28, review passed: split tabs, range click binding and shared expand operation verified by tests and a real tmux format check*
 - ✅ [DONE] F45: Live focus switch in the menu and a layout-dependent focus default — *2026-12-28, review passed: live focus switch and layout default verified; follow-up B13 recorded*
