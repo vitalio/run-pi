@@ -103,21 +103,6 @@ Outcome: an ADR in `docs/adr/` with the agreed protocol, and follow-up tasks for
 
 ---
 
-### 🎯 [NEXT] F25: Show effective settings and their sources
-
-> - **Depends on:** `F26`
-> - **Note:** Bump: MINOR
-
-Problem: the operator cannot see where run-pi settings come from (flag, config file, built-in default) or which config file is in use.
-
-Required: a menu entry and a host command (for example "run-pi config") print every effective setting with its source and the config file path; secrets never appear.
-
-Acceptance criteria:
-- Output lists all keys of the config table with value and source.
-- Tests cover flag, config and default sources.
-
----
-
 ### 🎯 [NEXT] F27: Host shell tab in the session workdir with collapse and expand, and pane zoom
 
 > - **Depends on:** `F23`, `F44`, `F46`
@@ -151,6 +136,21 @@ Independence: the shell is not part of the session steps or the broker; commands
 
 ---
 
+### 🎯 [NEXT] F25: Show effective settings and their sources
+
+> - **Depends on:** `F26`, `B13`, `F48`
+> - **Note:** Bump: MINOR
+
+Problem: the operator cannot see where run-pi settings come from (flag, config file, built-in default) or which config file is in use.
+
+Required: a menu entry and a host command (for example "run-pi config") print every effective setting with its source and the config file path; secrets never appear.
+
+Acceptance criteria:
+- Output lists all keys of the config table with value and source.
+- Tests cover flag, config and default sources.
+
+---
+
 ### 🎯 [NEXT] F41: Re-issue a pending step confirmation when a session is bound again
 
 > - **Depends on:** `F40`
@@ -169,6 +169,8 @@ Acceptance criteria:
 ---
 
 ### ⚪ [NEW] F47: Make the active pane title more noticeable in the split layout
+
+> - **Depends on:** `F27`
 
 Wish: in `split` it is not clear enough which pane is active; only the title style (`PANE_TITLE_STYLE` in `src/tmuxctl.py`) marks it.
 
