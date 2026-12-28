@@ -1,3 +1,42 @@
+### ✅ [DONE] F54: Three tab states shared by both layouts and a more visible prefix bar
+
+> - **Depends on:** `F27`
+> - **Note:** 2026-12-28, Review passed: tests green, build check clean, docs and help agree; released as a minor bump
+
+Problem: in `split` a collapsed tab (`COLLAPSED_TAB_STYLE`, `#6272a4` on `#44475a`) is hard to read, and both expanded tabs use the active style (`PANE_TAB_STYLE`), so the tab bar does not show which pane is active and does not match the pane titles (`PANE_TITLE_STYLE`). The prefix bar background (`PREFIX_BAR_BG`, `#343746` against `#282a36`) is barely visible.
+
+Agreed:
+- Three tab states, the same meaning in `split` and `tabs`, with two styles and a state glyph:
+  - expanded and active: `CURRENT_TAB_STYLE` (purple), the same as the active pane title;
+  - expanded and inactive: `TAB_STYLE`, the same as the inactive pane title;
+  - collapsed: the same `TAB_STYLE` as expanded and inactive, told apart only by a glyph before the label (like minimized windows of a desktop OS). Every tab carries the glyph of its state; main candidate pair `▾` expanded / `▸` collapsed, fallback an ASCII pair (for example `-` / `+`) when the glyphs render wider than one cell. `COLLAPSED_TAB_STYLE` goes away.
+- `split`: the style of an expanded tab follows whether its pane is the active pane. `tabs`: the current window is active, every other window is collapsed.
+- While the prefix is held the bar background becomes `#6272a4`, and the keys that can be pressed next become bold underlined yellow `#f1fa8c` (new `DRACULA_YELLOW` constant); fallback: the current cyan. The prefix name label stays unchanged.
+- The glyph pair and the key color are chosen by a live check in a real tmux; the task records the chosen ones.
+
+Affected: style constants, `_TAB_LABEL`, `TAB_FORMAT`, `PANE_TAB_STYLE`, `SPLIT_TAB_FORMAT`, `look_commands` in `src/tmuxctl.py`; the status-line look and the split tab section in `README.md`; the help popup in `src/ctl.py` and the help text in `src/cli.py` where they mention the look; `docs/adr/0001-architecture.md` where it describes the tab look; `tests/test_tmuxctl.py`.
+
+Acceptance criteria:
+- In both layouts the tab bar shows the three states as agreed: active purple, inactive and collapsed in one style, collapsed told apart by its glyph; in `split` an expanded tab matches its pane title style for the active and the inactive pane.
+- The glyphs keep the tab bar aligned (one cell each) in the live check.
+- The prefix bar and key styles are the agreed ones; tabs keep their styles while the prefix is held.
+- All styles come from the palette constants; tests with a stub tmux cover the emitted formats for every state in both layouts.
+- README, `--help` and the help popup agree; `python3 build.py --check` and the test suite pass.
+
+Live check (tmux 3.4, en_US.UTF-8): chosen glyphs `▾` (U+25BE) expanded and `▸` (U+25B8) collapsed, one cell each in tmux (`#{w:}`) and wcwidth, East Asian Width `N`; key color `#f1fa8c` (`DRACULA_YELLOW`), contrast 4.21 on `#6272a4` against 3.4 for the cyan fallback.
+
+Rework (operator decision): disclosure triangles `▾`/`▸` read as directions in a tab bar and confuse; a collapsed tab now starts with `_` (like a minimized window) and an expanded tab keeps a one-cell blank in its place, so labels stay aligned.
+
+Rework 2 (operator decision): tabs drop the `[N]` window index and read `▣ agent` / `▁ run` (`▣` U+25A3 expanded, `▁` U+2581 collapsed like a minimized window; one cell each in tmux 3.4 and wcwidth, East Asian Width `A`). A click on an expanded but inactive shell tab only selects the shell pane; only a click on the active shell collapses it; the shell key keeps toggling.
+
+Rework 3 (operator decision): the key hint reads `Ctrl+b: pause goto interrupt help menu quit zoom` with the first letter of each word as the key (a key that is not that letter shows as `x:pause`); `shell` is named only with `mouse = off`, the key stays bound. The default `goto_key` becomes `g` so its word matches the key. The prefix name label changes from green to pink `#ff79c6` (`DRACULA_PINK`), replacing the earlier agreed unchanged label.
+
+Rework 4 (operator decision): hint keys stay underlined without the prefix (no accent color); while the prefix is held the colon after the prefix name disappears.
+
+Rework 5 (operator decision): hint keys are bold instead of underlined, in both states; while the prefix is held they are also yellow.
+
+---
+
 ### ✅ [DONE] F27: Pane zoom in the split layout with the host shell tab
 
 > - **Depends on:** `F50`, `F56`
@@ -408,30 +447,7 @@ Acceptance criteria:
 
 ---
 
-### ✅ [DONE] F23: Optional side-by-side layout: agent pane left, run pane right
-
-> - **Depends on:** `F28`, `F38`
-> - **Note:** 2026-12-28, Review pass: split/auto layouts verified; 273 tests pass; Bump: MINOR released
-
-Today the session has two windows (`0:agent`, `1:run`) and only one is visible, so the run card is hidden unless the user switches tabs. Add a config key `layout` (`tabs` default, `split`, `auto`): with `split`, one window holds the agent pane on the left and the run pane on the right (vertical divider, `split-window -h`), the agent pane focused at start. With `auto`, `split` is used when the terminal is at least `split_min_cols` columns wide at launch, otherwise `tabs`; the width is checked once at start (no re-layout on resize; a dynamic switch via a `client-resized` hook is a separate later task).
-
-Decisions:
-- `split_ratio`: config key, percent of the width taken by the agent pane, default 50, range 10-90; applied once at launch (`split-window -h -l <N>%` for the run pane).
-- `split_min_cols`: config key, terminal columns at launch, default 160.
-- Focus: at launch the tmux pane ids (`%N`, from `split-window -P -F "#{pane_id}"`) of the agent and run panes are recorded; in `tabs` the focus calls (HOLD, broker) keep `select-window`, in `split` they use `select-pane -t <id>`. Ids follow the pane content, which the later shell-window task relies on.
-- Look in `split`: `pane-border-status top` with pane titles `agent` and `run`, carrying the same state labels (`[running]`, `[confirm]`) as the tab labels do in `tabs`; border colors come from the shared palette constants.
-- Not verified yet: where the pane ids are stored for the broker and how the tab labels are updated today; settle both during implementation.
-
-Acceptance criteria:
-- `layout=tabs` behaves exactly as now.
-- `layout=split` starts both panes in one window, agent left and focused at `split_ratio`; HOLD and the broker focus calls work with pane ids; pane titles show the state labels.
-- `layout=auto` picks `split` or `tabs` by the launch width against `split_min_cols`; tests cover both sides of the threshold.
-- `--dry-run`, README config table, `--help` rows and tests updated together.
-
-- Settled: the handoff is written after `new-session` and carries the agent pane id; the broker reads its own pane id from `TMUX_PANE`; bindings and the menu pass both ids to ctl as `--panes AGENT,RUN`. State labels use the pane option `@runpi_state`, border titles the pane option `@runpi_name` (not overwritable by programs, unlike the pane title).
-
----
-
+- ✅ [DONE] F23: Optional side-by-side layout: agent pane left, run pane right — *2026-12-28, Review pass: split/auto layouts verified; 273 tests pass; Bump: MINOR released* · depends: `F28`, `F38`
 - ✅ [DONE] F42: Show a single accented auto marker in the status line instead of the full approval settings — *2026-12-28, review passed: auto indicator label in status line, launch hint keeps details; tests, build check and todo check pass*
 - ✅ [DONE] F32: Status line shows launch settings after session menu changes — *2026-12-28, review pass: live status via ctl status verified; tests green; release PATCH* · depends: `F34`
 - ✅ [DONE] F38: Dracula palette for the status line and the script preview — *2026-12-28, Review passed: palette constants only, dracula preview style with fallback, tests and README updated. Bump: PATCH*
