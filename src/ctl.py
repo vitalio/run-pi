@@ -126,7 +126,9 @@ def ctl_help_text(settings):
              "goto": "goto: select the window that needs attention (confirm, then reply)",
              "help": "help: this screen",
              "quit": "quit: ask to confirm, then stop the agent and close the session",
-             "menu": "menu: settings with check marks (this session only), help, quit"}
+             "menu": "menu: settings with check marks (this session only), help, quit",
+             "shell": "shell: expand or collapse the shell tab in split, select the shell "
+                      "window in tabs (shell = on)"}
     for action, key_name, chord_name in BINDINGS:
         key = settings[key_name]
         lines.append("  %s %s" % (readable_key(key) if key else "disabled", descr[action]))
@@ -136,7 +138,8 @@ def ctl_help_text(settings):
     lines += ["",
               "Pause makes run-block wait for Enter even when auto-confirm applies.",
               "Keys are set by config keys prefix, hold_key, help_key, menu_key, "
-              "quit_key and hold_chord, help_chord, menu_chord, quit_chord "
+              "quit_key, shell_key and hold_chord, help_chord, menu_chord, quit_chord, "
+              "shell_chord "
               "('none' disables). menu_items lists the menu entries to show.",
               "",
               "The status line lights an orange auto indicator while auto-start or "
@@ -154,13 +157,18 @@ def ctl_help_text(settings):
               "Tab labels and the status line show [running], [confirm] (the run window "
               "waits for you) or [reply] (the model waits for you in the chat); "
               "config keys bell_confirm and bell_reply ring the tab.",
-              "In split the status line draws a tab per pane ([0] agent, [1] run): an "
+              "In split the status line draws a tab per pane ([0] agent, [1] run, [2] shell "
+              "with shell = on): an "
               "expanded tab (shown in a pane) is styled like the active tab, a collapsed "
               "one (hidden while the window is zoomed on the other pane) is dimmed; a "
               "click on a tab shows its pane in its place, as focus, hold and goto do.",
               "With config key shell = on a third tab [2] shell runs the operator login "
-              "shell on the host in the session workdir (a separate window in split); "
-              "it is not part of the session steps and shows no state.",
+              "shell on the host in the session workdir; it is not part of the session "
+              "steps and shows no state. In split a click on its tab (or shell_key) "
+              "expands the shell pane in the right place and selects it; agent and run "
+              "then share the left place, focus switches only that place while the "
+              "shell is active, and a second click collapses the shell (its process "
+              "keeps running).",
               "Auto-focus (config key focus, menu entry, ctl set focus) shows the run "
               "window or pane while a card needs input and the agent afterwards; "
               "default on in both layouts.",

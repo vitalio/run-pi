@@ -40,10 +40,10 @@ if cmd[0] == "new-session":
         print("duplicate session: x", file=sys.stderr)
         sys.exit(1)
     subprocess.run(["sh", "-c", cmd[-1]], check=False)
-if cmd[:2] == ["new-window", "-d"] and cmd[4:6] == ["-n", "shell"]:
+if cmd[:2] == ["new-window", "-d"] and cmd[4:6] in (["-n", "shell"], ["-n", "collapsed"]):
     subprocess.run(["sh", "-c", cmd[-1]], check=False)
 if "-P" in cmd:
-    print("%%1" if cmd[0] == "split-window" else "%%0")
+    print({"split-window": "%%1", "new-window": "%%2"}.get(cmd[0], "%%0"))
 '''
 
 WRAPPER = '''#!%(py)s
@@ -752,7 +752,8 @@ class ShellWindowTest(LauncherCase):
 
     def shell_windows(self):
         return [e["argv"][2:] for e in self.log()
-                if e["argv"][2:3] == ["new-window"] and "shell" in e["argv"]]
+                if e["argv"][2:3] == ["new-window"]
+                and ("shell" in e["argv"] or "collapsed" in e["argv"])]
 
     def test_shell_off_leaves_session_unchanged(self):
         self.assertEqual(self.launch(), 0)
@@ -786,14 +787,18 @@ class ShellWindowTest(LauncherCase):
             with self.subTest(secret=secret):
                 self.assertEqual([k for k, v in env.items() if secret in v], [])
 
-    def test_split_keeps_shell_as_separate_window(self):
+    def test_split_starts_shell_in_holding_window(self):
         self.settings.update(shell="on", layout="split")
         self.assertEqual(self.launch(), 0)
         (window,) = self.shell_windows()
-        self.assertEqual(window[3], "run-pi-S1:1")
-        cmds = [e["argv"][2:] for e in self.log()]
-        self.assertIn(["set-option", "-w", "-t", "run-pi-S1:shell", "pane-border-status", "off"],
-                      cmds)
+        self.assertEqual(window[3:6], ["run-pi-S1:1", "-n", "collapsed"])
+        entries = self.log()
+        (handoff,) = [e["handoff"] for e in entries if "handoff" in e]
+        self.assertEqual((handoff["agent_pane"], handoff["shell_pane"]), ("%0", "%2"))
+        cmds = [e["argv"][2:] for e in entries]
+        self.assertLess(cmds.index(window), [c[0] for c in cmds].index("split-window"))
+        self.assertEqual(cmds.count(["set-option", "-p", "-t", "%2", "@runpi_name", "shell"]), 1)
+        self.assertTrue([c for c in cmds if any("--panes %0,%1,%2" in a for a in c)])
 
     def test_missing_login_shell_fails_before_state(self):
         self.settings["shell"] = "on"

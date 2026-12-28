@@ -27,6 +27,7 @@ CONTRACT_KEYS = (
     "RUN_PI_MODEL", "RUN_PI_THINKING", "RUN_PI_SESSION_DIR", "RUN_PI_RESUME")
 # Placeholder pane ids shown by --dry-run for the split layout (real ids exist only at launch).
 DRY_PANES = {"agent": "<agent-pane>", "run": "<run-pane>"}
+DRY_SHELL_PANE = {"shell": "<shell-pane>"}
 
 
 class LauncherError(Exception):
@@ -353,9 +354,10 @@ def _launch_bound(settings, session, cmd, env, dry_run, run_bin, pi_bin, tmux_bi
         return (bound.key_commands(version) + bound.look_commands(settings, xclip)
                 + bound.ui_commands(settings, ctl) + [bound.attach()])
     if dry_run:
+        dry = dict(DRY_PANES, **(DRY_SHELL_PANE if shell else {}))
         out.write(_format_plan(layout, contract, run_bin, runner,
                                _child_env(env, contract).get("PATH"),
-                               start + finish(DRY_PANES if split else None)))
+                               start + finish(dry if split else None)))
         return 0
     try:
         with session_lock(layout):
@@ -370,8 +372,9 @@ def _run_locked(layout, settings, runcli, env, contract, plan, tmux, run_bin,
     """Start tmux and attach; `plan` is (start commands, finish(panes), split).
 
     Menu and `ctl set` overrides of an earlier launch are cleared first.
-    The handoff is written after the agent pane exists, so it can carry the
-    agent pane id; the broker in the run pane reads its own id from TMUX_PANE.
+    The handoff is written after the agent pane (and the shell pane) exist,
+    so it can carry their pane ids; the broker in the run pane reads its own
+    id from TMUX_PANE.
     """
     start, finish, split = plan
     token = secrets.token_hex(32)
@@ -385,13 +388,15 @@ def _run_locked(layout, settings, runcli, env, contract, plan, tmux, run_bin,
     child = _child_env(env, contract)
     try:
         try:
-            agent = tmux.execute(start[0], child).strip()
-            handoff["agent_pane"] = agent if split else None
+            # In split every command before the run pane prints a pane id: the
+            # agent pane, then the shell pane with shell = on.
+            heads = [tmux.execute(argv, child).strip() for argv in start[:-2]]
+            handoff["agent_pane"] = heads[0] if split else None
+            handoff["shell_pane"] = heads[1] if split and len(heads) > 1 else None
             _write_private(layout.handoff, json.dumps(handoff), 0o600)
-            run = tmux.execute(start[1], child).strip()
-            for argv in start[2:]:
-                tmux.execute(argv, child)
-            commands = finish(panes_from(agent, run) if split else None)
+            run = tmux.execute(start[-2], child).strip()
+            tmux.execute(start[-1], child)
+            commands = finish(panes_from(heads[0], run, *heads[1:]) if split else None)
             for argv in commands[:-1]:
                 tmux.execute(argv, child)
         except TmuxError as exc:
@@ -413,7 +418,8 @@ def serve_pane(handoff_path, base_env):
         run_bin = doc["run"]
         layout = Layout(settings, session)
         agent = doc.get("agent_pane")
-        panes = panes_from(agent, base_env.get("TMUX_PANE", "")) if agent else None
+        panes = (panes_from(agent, base_env.get("TMUX_PANE", ""), doc.get("shell_pane"))
+                 if agent else None)
     except (OSError, ValueError, KeyError, LauncherError, TmuxError):
         print("run-pi: error: cannot read launch state", file=sys.stderr)
         return 1

@@ -287,18 +287,20 @@ run pane off the agent window with `split-window -h -d -l <100-ratio>%`.
 Focus, hold, goto, state labels and bells then target tmux pane ids (`%N`),
 which follow the pane content, instead of window names. The ids exist only
 at launch: `new-session` and `split-window` print them (`-P -F '#{pane_id}'`).
-The launcher writes the handoff after `new-session`, so it carries the agent
-pane id; the broker reads its own (run) pane id from `TMUX_PANE`. Key
-bindings and the menu are created after both panes exist and pass the ids to
-`ctl` as `--panes AGENT,RUN`. `@runpi_state` becomes a pane option, and the
+The launcher writes the handoff after `new-session` (and the shell window),
+so it carries the agent (and shell) pane id; the broker reads its own (run)
+pane id from `TMUX_PANE`. Key bindings and the menu are created after all
+panes exist and pass the ids to `ctl` as `--panes AGENT,RUN[,SHELL]`.
+`@runpi_state` becomes a pane option, and the
 pane option `@runpi_name` names the pane in the border title (programs in
 the pane cannot overwrite it, unlike the pane title). The border format picks
 the title style by `#{?pane_active,...}` (the active and inactive tab styles)
 while both border lines share one color, so focus shows in the title rather
 than in an easy-to-miss line color. `--dry-run` prints placeholder ids.
 
-In `split` the window list draws one tab per named pane (`#{P:...}`) instead
-of the single window tab, so both layouts show `[0] agent` and `[1] run`.
+In `split` the window list draws one tab per named pane
+(`#{W:#{P:...}}`) instead of the single window tab, so both layouts show
+`[0] agent` and `[1] run`.
 Each tab is a user range (`#[range=user|NAME]`, tmux 3.2+); a root
 `MouseDown1Status` binding matches `mouse_status_range` and runs the same
 expand operation as focus, hold, goto and the broker; clicks outside a tab
@@ -306,8 +308,23 @@ keep the default `select-window`. Every tab has a fixed place (agent left,
 run right): it is expanded while shown and collapsed while the window is
 zoomed on the other pane. Expanding is `select-pane -Z`, so a collapsed tab
 takes the zoomed view and the holder collapses, while an expanded tab only
-gets the focus. Free placement of any tab on any pane is out of scope: two
-fixed places cover both panes.
+gets the focus. Free placement of any tab on any pane is out of scope.
+
+With `shell = on` the shell is a third named pane. Collapsed panes wait in a
+hidden holding window (`collapsed`, created before the run pane so the
+handoff also carries the shell pane id). The tab bar loops over the panes of
+every window in the fixed order agent, run, shell and is drawn only in the
+list entry of the agent window. Expanding the shell swaps it with run into
+the right place (`swap-pane -d`); agent and run then share the left place and
+swap with each other; collapsing swaps back to agent left and run right, so
+the shell process survives. Each operation is a tmux-side
+`if-shell -F -t <pane>` test on the window of a pane, so clicks need no host
+process. Broker focus uses the same commands without `select-pane` while the
+shell is expanded: `swap-pane -d` keeps the active position, so an active
+shell keeps the keyboard and a selected left place follows the swap.
+Rejected: tracking the placement in a tmux option (drifts when the operator
+moves panes by hand) and a `ctl` round trip per click (a host process per
+click).
 
 ### Security invariants
 

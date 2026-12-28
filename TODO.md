@@ -1,3 +1,30 @@
+### 🔎 [REVIEW] F50: Expand and collapse the shell pane in the split layout
+
+> - **Depends on:** `F49`
+> - **Note:** Shell tab expands in the right place of split and collapses back; agent and run share the left place; broker focus keeps an active shell; shell_key/shell_chord added
+
+Wish: in the `split` layout the shell tab from `F49` is expanded and collapsed like the other drawn tabs. Second stage of `F27`.
+
+Design (agreed): panes are expanded or collapsed (see the drawn tabs task). In `split` the shell pane, when expanded, always takes the right place; agent and run share the left place and the operator switches them by clicking their tabs (a click expands the tab in its place and collapses the one that held it). Collapsing the shell keeps its tab and its process; agent (left) and run (right) are shown again. While the shell is expanded the left place works like the single window of the `tabs` layout: `confirm` expands run and `reply` expands agent in the left place.
+
+Focus with the shell expanded (agreed):
+- Expanding the shell tab selects the shell pane.
+- While the shell pane is the active pane, broker focus calls (`focus = auto`, `_focus` in `src/broker.py`) only switch which of agent and run is shown in the left place; the active pane stays the shell.
+- Once the operator selects the left pane (tab click or tmux keys), focus calls move the focus again as usual.
+- State labels, bells and goto keep working; goto is an explicit operator action and moves the focus.
+
+Notes:
+- Collapsed panes live in a hidden holding window and are moved with swap-pane or join-pane (`src/tmuxctl.py`); broker focus calls follow the moved panes by pane id.
+- Config: key for the shell tab toggle (`src/config.py`).
+
+Acceptance criteria:
+- In `split` a click on the shell tab expands it in the right place and selects it, and a second click collapses it; agent and run return to their places; the shell process survives collapsing.
+- With the shell expanded, clicks on agent and run switch the left place.
+- With the shell expanded and active, confirm and reply switch the left place only and the shell stays the active pane; after the operator selects the left pane, they move the focus as usual.
+- Tests with a stub tmux cover collapse and expand and the broker focus calls with the shell active and after the operator selects the left pane; README, `--help` rows and the help popup change together.
+
+---
+
 ### 🎯 [NEXT] L1: Review AGENTS.md: remove implementation details
 
 > - **Depends on:** `L2`
@@ -43,33 +70,6 @@ Follow-up wiring (agreed): run-pi follow-up tasks depend on `F41`, since both ch
 
 ---
 
-### 🎯 [NEXT] F50: Expand and collapse the shell pane in the split layout
-
-> - **Depends on:** `F49`
-> - **Note:** Bump: MINOR
-
-Wish: in the `split` layout the shell tab from `F49` is expanded and collapsed like the other drawn tabs. Second stage of `F27`.
-
-Design (agreed): panes are expanded or collapsed (see the drawn tabs task). In `split` the shell pane, when expanded, always takes the right place; agent and run share the left place and the operator switches them by clicking their tabs (a click expands the tab in its place and collapses the one that held it). Collapsing the shell keeps its tab and its process; agent (left) and run (right) are shown again. While the shell is expanded the left place works like the single window of the `tabs` layout: `confirm` expands run and `reply` expands agent in the left place.
-
-Focus with the shell expanded (agreed):
-- Expanding the shell tab selects the shell pane.
-- While the shell pane is the active pane, broker focus calls (`focus = auto`, `_focus` in `src/broker.py`) only switch which of agent and run is shown in the left place; the active pane stays the shell.
-- Once the operator selects the left pane (tab click or tmux keys), focus calls move the focus again as usual.
-- State labels, bells and goto keep working; goto is an explicit operator action and moves the focus.
-
-Notes:
-- Collapsed panes live in a hidden holding window and are moved with swap-pane or join-pane (`src/tmuxctl.py`); broker focus calls follow the moved panes by pane id.
-- Config: key for the shell tab toggle (`src/config.py`).
-
-Acceptance criteria:
-- In `split` a click on the shell tab expands it in the right place and selects it, and a second click collapses it; agent and run return to their places; the shell process survives collapsing.
-- With the shell expanded, clicks on agent and run switch the left place.
-- With the shell expanded and active, confirm and reply switch the left place only and the shell stays the active pane; after the operator selects the left pane, they move the focus as usual.
-- Tests with a stub tmux cover collapse and expand and the broker focus calls with the shell active and after the operator selects the left pane; README, `--help` rows and the help popup change together.
-
----
-
 ### 🎯 [NEXT] F27: Pane zoom in the split layout with the host shell tab
 
 > - **Depends on:** `F50`
@@ -108,3 +108,9 @@ Live check of the candidate: `fill=` in the active title style (`#[... fill=<acc
 Problem (not verified): README says the script view is highlighted by `pygmentize` with the `dracula` style (`src/scriptview.py`). If that style colors plain text near white (`#f8f8f2`) without a background, the text may be hard to read on a light terminal theme.
 
 Required first: check the output on a light theme; if confirmed, agree on a fix (for example a configurable style or no highlighting) before scoping.
+
+---
+
+### ⚪ [NEW] F52: Restore the split places when an expanded shell exits
+
+Problem: in the split layout with shell = on, when the operator ends the expanded shell (exit), its pane closes while the hidden pane (run or agent) stays in the holding window, so the split window shows a single pane and the shell tab disappears; a click on the hidden tab still swaps it into the left place, but agent left and run right cannot come back. Context: shell expand and collapse in src/tmuxctl.py use swap-pane with a holding window. Impact: the session stays usable but the two-pane view is lost until restart.

@@ -71,7 +71,8 @@ _OPTIONS = [
      "launch, else tabs (config: layout; default auto)."),
     ("--shell on|off", "on adds a third tab, shell: the operator login shell on the host, "
      "started in the session workdir without the RUN_PI_* contract; it is not part of "
-     "the session steps (config: shell; default off). In split it is a separate window."),
+     "the session steps (config: shell; default off). In split a click on its tab (or "
+     "shell_key) expands its pane in the right place and a second one collapses it."),
     ("--menu-items LIST", "Comma list of menu entries to show: %s "
      "(config: menu_items; default all)." % ", ".join(MENU_ITEMS)),
     ("-n, --dry-run", "Print the env contract, the resolved run and runner paths, "
@@ -97,18 +98,21 @@ _NOTES = [
     "auto_end_bytes, auto_reopen, auto_max_steps, large_output_bytes, card_frame, "
     "tool_result_max_bytes, menu_items, mouse, focus, layout, split_ratio, split_min_cols, shell, "
     "bell_confirm, bell_reply, prefix, "
-    "hold_key, goto_key, help_key, menu_key, quit_key, hold_chord, goto_chord, help_chord, "
-    "menu_chord, quit_chord.",
+    "hold_key, goto_key, help_key, menu_key, quit_key, shell_key, hold_chord, goto_chord, "
+    "help_chord, menu_chord, quit_chord, shell_chord.",
     "Keys inside the tmux session are pressed after the prefix (default C-b): "
     "hold_key (default p) holds the next step and shows the run window; goto_key (default "
     "Tab) selects the window that needs attention (confirm first, then reply); help_key "
     "(default h) opens the help popup; menu_key (default m) opens a menu that shows "
     "each setting with a check mark while it is on and changes it for this session only (" + ", ".join(MENU_ITEMS) + "; the settings entry shows every "
     "setting with its source; menu_items hides entries); quit_key (default q) asks to confirm, "
-    "then stops the agent and closes the session. 'none' disables a key. The optional "
-    "hold_chord, help_chord, menu_chord and quit_chord bind the same actions without the prefix "
+    "then stops the agent and closes the session; with shell = on shell_key (default s) "
+    "expands or collapses the shell tab in split and selects the shell window in tabs. "
+    "'none' disables a key. The optional hold_chord, help_chord, menu_chord, "
+    "quit_chord and shell_chord bind the same actions without the prefix "
     "(default none). The status line shows the prefix as Ctrl+b, the keys as p(ause) "
-    "Tab:goto h(elp) m(enu) q(uit) and the effective auto-start (off|clean) and auto-end "
+    "Tab:goto h(elp) m(enu) q(uit) (and s(hell) with shell = on) and the effective "
+    "auto-start (off|clean) and auto-end "
     "(off or a limit such as <50KB, KB = 1000 bytes) settings; "
     "while the prefix is held the prefix name, the keys that can be pressed next "
     "and the whole bar are highlighted; HOLD appears while a hold is set, and with auto_max_steps "
@@ -131,6 +135,12 @@ _NOTES = [
     "state labels as the tabs; the active pane title is styled like the active tab, the "
     "other like an inactive tab, and both border lines keep one color; focus, hold and "
     "goto select panes instead of windows. "
+    "With shell = on a third tab [2] shell is drawn: a click on it expands the shell "
+    "pane in the right place and selects it, and agent and run share the left place "
+    "(their tab clicks, focus, hold and goto switch it; the hidden one waits in a "
+    "holding window); while the shell pane is active focus switches only that place "
+    "and the shell stays active. A second click collapses the shell, whose process "
+    "keeps running, and agent and run return to their places. "
     "The width for layout = auto is checked once at launch.",
     "mouse (on|off, default on) sets the tmux mouse option: tabs are clickable and the "
     "wheel scrolls tmux history. With the mouse on, terminal text selection needs "

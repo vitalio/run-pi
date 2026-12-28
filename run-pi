@@ -126,19 +126,23 @@ SCHEMA = {
     "help_key": ("h", _tmux_key),
     "menu_key": ("m", _tmux_key),
     "quit_key": ("q", _tmux_key),
+    "shell_key": ("s", _tmux_key),
     "hold_chord": (None, _tmux_key),
     "goto_chord": (None, _tmux_key),
     "help_chord": (None, _tmux_key),
     "menu_chord": (None, _tmux_key),
     "quit_chord": (None, _tmux_key),
+    "shell_chord": (None, _tmux_key),
 }
 KEY_NAMES = ("prefix", "hold_key", "goto_key", "help_key", "menu_key", "quit_key",
-             "hold_chord", "goto_chord", "help_chord", "menu_chord", "quit_chord")
+             "shell_key", "hold_chord", "goto_chord", "help_chord", "menu_chord",
+             "quit_chord", "shell_chord")
 # Keys bound in the prefix table and root-table chords, as (action, key, chord).
 BINDINGS = (("hold", "hold_key", "hold_chord"), ("goto", "goto_key", "goto_chord"),
             ("help", "help_key", "help_chord"),
             ("menu", "menu_key", "menu_chord"),
-            ("quit", "quit_key", "quit_chord"))
+            ("quit", "quit_key", "quit_chord"),
+            ("shell", "shell_key", "shell_chord"))
 
 
 def _reject_duplicates(settings, names):
@@ -1240,6 +1244,8 @@ import subprocess
 WINDOW_PI = "agent"
 WINDOW_RUN = "run"
 WINDOW_SHELL = "shell"
+# Split with shell on: hidden window holding the collapsed panes (no tab of its own).
+WINDOW_HOLD = "collapsed"
 CSI_U_VERSION = (3, 5)
 HISTORY_LIMIT = "50000"
 STATE_OPTION = "@runpi_state"
@@ -1251,11 +1257,19 @@ TAB_FORMAT = _TAB_LABEL % ("#I", "#W")
 # Status line prefix listing every window that has a state.
 _STATE_ITEM = "#{?#{%s},#W: #{%s} | ,}" % (STATE_OPTION, STATE_OPTION)
 STATE_LINE = "#{W:%s,%s}" % (_STATE_ITEM, _STATE_ITEM)
-# Split layout: pane option naming the pane (agent, run); the pane border
+# Split layout: pane option naming the pane (agent, run, shell); the pane border
 # title, the status prefix and the split tab bar read it next to the pane state.
 PANE_NAME_OPTION = "@runpi_name"
 _PANE_STATE_ITEM = "#{?#{%s},#{%s}: #{%s} | ,}" % (STATE_OPTION, PANE_NAME_OPTION, STATE_OPTION)
-PANE_STATE_LINE = "#{P:%s,%s}" % (_PANE_STATE_ITEM, _PANE_STATE_ITEM)
+
+
+def _each_pane(item):
+    """Format looping over every pane of every window (collapsed panes included)."""
+    panes = "#{P:%s,%s}" % (item, item)
+    return "#{W:%s,%s}" % (panes, panes)
+
+
+PANE_STATE_LINE = _each_pane(_PANE_STATE_ITEM)
 PANE_ID_RE = re.compile(r"^%\d+$")
 COPY_TABLES = ("copy-mode", "copy-mode-vi")
 CLIPBOARD_COPY = "xclip -selection clipboard -in"
@@ -1318,19 +1332,31 @@ PANE_TITLE_STYLE = "#{?pane_active,%s,%s}" % (CURRENT_TAB_STYLE.replace(",", " "
 PANE_BORDER_FORMAT = "#[%s] #{%s}#{?#{%s}, [#{%s}],} #[default]" % (
     PANE_TITLE_STYLE, PANE_NAME_OPTION, STATE_OPTION, STATE_OPTION)
 PANE_BORDER_STYLE = "fg=%s" % DRACULA_CURRENT_LINE
-# Split layout tab bar: one tab per named pane, drawn in the window list with
-# the same label as a window tab. A tab is expanded while its pane is shown
-# (always, unless the window is zoomed on the other pane) and styled like the
-# active tab; a collapsed tab is dimmed. Each tab is a user range named after
-# the pane, so a click reaches `MouseDown1Status` with that name in
-# `mouse_status_range`. `default` comes first: it would also reset the range.
-PANE_EXPANDED = "#{?window_zoomed_flag,#{pane_active},1}"
+# Split layout tab bar: one tab per named pane in the fixed order agent, run,
+# shell, drawn in the window list entry of the agent window with the same label
+# as a window tab and a fixed index. A tab is expanded while its pane is shown
+# (in the agent window and, while that window is zoomed, the active pane) and
+# styled like the active tab; a collapsed tab is dimmed. Each tab is a user
+# range named after the pane, so a click reaches `MouseDown1Status` with that
+# name in `mouse_status_range`. `default` comes first: it would also reset the
+# range. Other windows (the holding window) draw no entry.
+SPLIT_TABS = (WINDOW_PI, WINDOW_RUN, WINDOW_SHELL)
+HELD_CONDITION = "#{==:#{window_name},%s}" % WINDOW_HOLD
+SHOWN_CONDITION = "#{!=:#{window_name},%s}" % WINDOW_HOLD
+PANE_ZOOM_SHOWN = "#{?window_zoomed_flag,#{pane_active},1}"
+PANE_EXPANDED = "#{?%s,0,%s}" % (HELD_CONDITION, PANE_ZOOM_SHOWN)
 PANE_TAB_STYLE = "#{?%s,%s,%s}" % (PANE_EXPANDED, CURRENT_TAB_STYLE.replace(",", " "),
                                    COLLAPSED_TAB_STYLE.replace(",", " "))
-_PANE_NAME = "#{%s}" % PANE_NAME_OPTION
-_PANE_TAB = "#{?%s,#[default]#[range=user|%s]#[%s]%s#[norange default],}" % (
-    _PANE_NAME, _PANE_NAME, PANE_TAB_STYLE, _TAB_LABEL % ("#P", _PANE_NAME))
-SPLIT_TAB_FORMAT = "#{P:%s,%s}" % (_PANE_TAB, _PANE_TAB)
+
+
+def _pane_tab(index, name):
+    """Tab of the pane named `name`; empty for every other pane."""
+    return "#{?#{==:#{%s},%s},#[default]#[range=user|%s]#[%s]%s#[norange default],}" % (
+        PANE_NAME_OPTION, name, name, PANE_TAB_STYLE, _TAB_LABEL % (index, name))
+
+
+SPLIT_TAB_FORMAT = "#{?#{==:#{window_name},%s},%s,}" % (
+    WINDOW_PI, "".join(_each_pane(_pane_tab(i, n)) for i, n in enumerate(SPLIT_TABS)))
 TAB_CLICK_KEY = "MouseDown1Status"
 TAB_RANGE_CONDITION = "#{==:#{mouse_status_range},%s}"
 
@@ -1377,7 +1403,8 @@ class TmuxError(Exception):
 
 # Shell tail of a popup command: keep the output until Enter.
 CLOSE_PROMPT = "; printf 'Press Enter to close'; read -r _"
-ACTION_LABELS = {"hold": "pause", "goto": "goto", "help": "help", "menu": "menu", "quit": "quit"}
+ACTION_LABELS = {"hold": "pause", "goto": "goto", "help": "help", "menu": "menu", "quit": "quit",
+                 "shell": "shell"}
 
 
 def readable_key(name):
@@ -1397,14 +1424,20 @@ def _hint(key, action, mark):
     return "%s:%s" % (mark % readable_key(key), label)
 
 
+def active_bindings(settings):
+    """BINDINGS bound for these settings: the shell key only with shell = on."""
+    return [b for b in BINDINGS if b[0] != "shell" or settings["shell"] == "on"]
+
+
 def key_hint(settings, key_mark="%s", prefix_mark="%s"):
     """Effective keys, e.g. `Ctrl+b, then p(ause) Tab:goto h(elp) m(enu) q(uit)`.
 
     `prefix_mark` wraps the prefix name and `key_mark` each key pressed after
     the prefix; chords need no prefix, stay unmarked and follow after `|`.
     """
-    prefixed = [_hint(settings[k], a, key_mark) for a, k, _ in BINDINGS if settings[k]]
-    chords = [_hint(settings[c], a, "%s") for a, _, c in BINDINGS if settings[c]]
+    bindings = active_bindings(settings)
+    prefixed = [_hint(settings[k], a, key_mark) for a, k, _ in bindings if settings[k]]
+    chords = [_hint(settings[c], a, "%s") for a, _, c in bindings if settings[c]]
     parts = []
     if prefixed:
         head = (prefix_mark % readable_key(settings["prefix"]) + ", then "
@@ -1496,25 +1529,28 @@ def resolve_layout(settings, columns):
     return "split" if wide else "tabs"
 
 
-def panes_from(agent, run):
-    """Pane id map of the split layout; ids must look like `%N`."""
-    for pane in (agent, run):
+def panes_from(agent, run, shell=None):
+    """Pane id map of the split layout (shell only with shell = on); ids must look like `%N`."""
+    panes = {WINDOW_PI: agent, WINDOW_RUN: run}
+    if shell is not None:
+        panes[WINDOW_SHELL] = shell
+    for pane in panes.values():
         if not PANE_ID_RE.match(pane):
             raise TmuxError("tmux: unexpected pane id %r" % pane[:20])
-    return {WINDOW_PI: agent, WINDOW_RUN: run}
+    return panes
 
 
 def parse_panes(text):
-    """`AGENT,RUN` pane ids (the `--panes` flag value) to a pane id map."""
+    """`AGENT,RUN[,SHELL]` pane ids (the `--panes` flag value) to a pane id map."""
     parts = text.split(",")
-    if len(parts) != 2:
-        raise TmuxError("--panes expects AGENT,RUN pane ids")
+    if len(parts) not in (2, 3):
+        raise TmuxError("--panes expects AGENT,RUN[,SHELL] pane ids")
     return panes_from(*parts)
 
 
 def pane_flags(panes):
-    """`--panes AGENT,RUN` for ctl in the split layout; empty in tabs."""
-    return ["--panes", "%s,%s" % (panes[WINDOW_PI], panes[WINDOW_RUN])] if panes else []
+    """`--panes AGENT,RUN[,SHELL]` for ctl in the split layout; empty in tabs."""
+    return ["--panes", ",".join(panes[w] for w in SPLIT_TABS if w in panes)] if panes else []
 
 
 def quit_command(tmux):
@@ -1547,8 +1583,11 @@ class Tmux:
         (percent of the width for the agent) the run pane is split off the
         agent window to the right instead, detached so the agent pane keeps
         the focus; both creating commands then print their pane id.
-        With `shell` (the argv of the operator shell) a detached `shell`
-        window follows the last window, also started in `cwd`.
+        With `shell` (the argv of the operator shell) a detached window also
+        started in `cwd` comes before the run window or pane: `shell` at index 2
+        in tabs, the holding window `collapsed` in split, which prints the
+        shell pane id, so that id is known before the broker in the run pane
+        starts.
         """
         print_id = ["-P", "-F", "#{pane_id}"] if split_ratio else []
         # history-limit must be set before the first pane exists, so it shares
@@ -1560,18 +1599,18 @@ class Tmux:
             + print_id + [self.pane_shell(runner)],
         ])
         if split_ratio:
-            second = self.argv("split-window", "-h", "-d", "-l", "%d%%" % (100 - split_ratio),
-                               "-t", self._window(WINDOW_PI), "-c", cwd, *print_id,
-                               shlex.join(serve))
+            run = self.argv("split-window", "-h", "-d", "-l", "%d%%" % (100 - split_ratio),
+                            "-t", self._window(WINDOW_PI), "-c", cwd, *print_id,
+                            shlex.join(serve))
         else:
-            second = self.argv("new-window", "-d", "-t", "%s:1" % self.name, "-n", WINDOW_RUN,
-                               "-c", cwd, shlex.join(serve))
-        cmds = [self.argv(*first), second]
+            run = self.argv("new-window", "-d", "-t", "%s:1" % self.name, "-n", WINDOW_RUN,
+                            "-c", cwd, shlex.join(serve))
+        cmds = [self.argv(*first)]
         if shell:
-            index = "%s:%d" % (self.name, 1 if split_ratio else 2)
-            cmds.append(self.argv("new-window", "-d", "-t", index, "-n", WINDOW_SHELL,
-                                  "-c", cwd, shlex.join(shell)))
-        return cmds + [self.argv("select-window", "-t", self._window(WINDOW_PI))]
+            name, index = (WINDOW_HOLD, 1) if split_ratio else (WINDOW_SHELL, 2)
+            cmds.append(self.argv("new-window", "-d", "-t", "%s:%d" % (self.name, index),
+                                  "-n", name, "-c", cwd, *print_id, shlex.join(shell)))
+        return cmds + [run, self.argv("select-window", "-t", self._window(WINDOW_PI))]
 
     def version(self, env=None):
         """Return the (major, minor) tmux version, or None when unknown."""
@@ -1626,28 +1665,15 @@ class Tmux:
                 self.argv("set-option", "-wg", "pane-border-style", PANE_BORDER_STYLE),
                 self.argv("set-option", "-wg", "pane-active-border-style", PANE_BORDER_STYLE),
             ]
-            cmds += [self.argv("set-option", "-p", "-t", self.panes[w], PANE_NAME_OPTION, w)
-                     for w in (WINDOW_PI, WINDOW_RUN)]
+            cmds += [self.argv("set-option", "-p", "-t", pane, PANE_NAME_OPTION, name)
+                     for name, pane in self.panes.items()]
             cmds.append(self.argv("bind-key", "-n", TAB_CLICK_KEY, *self.tab_click_command()))
-            if settings["shell"] == "on":
-                cmds += self.shell_look_commands()
         if xclip:
             for table in COPY_TABLES:
                 cmds.append(self.argv("bind-key", "-T", table, "MouseDragEnd1Pane",
                                       "send-keys", "-X", "copy-pipe-and-cancel",
                                       CLIPBOARD_COPY))
         return cmds
-
-    def shell_look_commands(self):
-        """Split: the shell window keeps a plain window tab and no pane border title."""
-        target = self._window(WINDOW_SHELL)
-        options = (("window-status-format", TAB_FORMAT),
-                   ("window-status-current-format", TAB_FORMAT),
-                   ("window-status-style", TAB_STYLE),
-                   ("window-status-current-style", CURRENT_TAB_STYLE),
-                   ("pane-border-status", "off"))
-        return [self.argv("set-option", "-w", "-t", target, name, value)
-                for name, value in options]
 
     def _quiet(self, commands):
         """Shell text running ctl commands with their output shown as a tmux message.
@@ -1731,7 +1757,9 @@ class Tmux:
                    "help": ["display-popup", "-E", popup],
                    "menu": ["run-shell", "-b", self._quiet([sh("menu", *self.menu_flags(settings, ctl))])],
                    "quit": quit_command(self)}
-        for action, key_name, chord_name in BINDINGS:
+        if settings["shell"] == "on":
+            actions["shell"] = list(self.shell_command())
+        for action, key_name, chord_name in active_bindings(settings):
             if settings[key_name]:
                 cmds.append(self.argv("bind-key", settings[key_name], *actions[action]))
             if settings[chord_name]:
@@ -1764,27 +1792,82 @@ class Tmux:
         return ["--tmux", self.binary] + pane_flags(self.panes)
 
     def expand_command(self, window):
-        """Expand the `agent` or `run` tab in its place; select-window in tabs.
+        """Expand the `agent` or `run` tab in its place and select it; select-window in tabs.
 
-        In split every tab owns a fixed place: agent the left pane, run the
-        right one, both expanded, so expanding only moves the focus. While the
-        window is zoomed the zoomed view is the one place shown; `-Z` keeps the
-        zoom, so a collapsed tab takes that place and the tab that held it
-        collapses, and an expanded tab stays as it is.
+        In split agent owns the left place and run the right one, both
+        expanded, so expanding only moves the focus. While the window is zoomed
+        the zoomed view is the one place shown; `-Z` keeps the zoom, so a
+        collapsed tab takes that place and the tab that held it collapses.
+        While the shell is expanded (right place) agent and run share the left
+        place: a tab held in the holding window swaps with the other one.
         """
-        if self.panes:
-            return ("select-pane", "-Z", "-t", self.panes[window])
-        return ("select-window", "-t", self._window(window))
+        return self._place_command(window, select=True)
+
+    def focus_command(self, window):
+        """Broker focus: like `expand_command`, without selecting while the shell is expanded.
+
+        Then only the left place switches between agent and run; `swap-pane
+        -d` keeps the active position, so the shell stays active while it is
+        the active pane, and the swapped-in pane becomes active once the
+        operator selected the left place.
+        """
+        return self._place_command(window, select=False)
+
+    def _place_command(self, window, select):
+        if not self.panes:
+            return ("select-window", "-t", self._window(window))
+        target = self.panes[window]
+        zoom = ["select-pane", "-Z", "-t", target]
+        if WINDOW_SHELL not in self.panes:
+            return tuple(zoom)
+        other = WINDOW_RUN if window == WINDOW_PI else WINDOW_PI
+        swap = self._swap(window, other)
+        if select:
+            held = _chain([swap, ["select-pane", "-t", target]], quoted=True)
+            shown = shlex.join(zoom)
+        else:
+            held = shlex.join(swap)
+            shown = shlex.join(["if-shell", "-F", "-t", self.panes[other], SHOWN_CONDITION,
+                                shlex.join(zoom)])
+        return ("if-shell", "-F", "-t", target, HELD_CONDITION, held, shown)
+
+    def _swap(self, source, target):
+        """Swap two named panes keeping the active position (`-d`)."""
+        return ["swap-pane", "-d", "-s", self.panes[source], "-t", self.panes[target]]
+
+    def shell_command(self):
+        """Shell tab: select-window in tabs; in split expand or collapse the shell pane.
+
+        Expanding swaps the shell into the right place (run goes to the holding
+        window) and selects it. Collapsing swaps the held pane back so agent is
+        left and run right again; the shell process keeps running in the
+        holding window.
+        """
+        if not self.panes:
+            return ("select-window", "-t", self._window(WINDOW_SHELL))
+        shell = self.panes[WINDOW_SHELL]
+        expand = _chain([self._swap(WINDOW_SHELL, WINDOW_RUN), ["select-pane", "-t", shell]],
+                        quoted=True)
+        collapse = shlex.join([
+            "if-shell", "-F", "-t", self.panes[WINDOW_RUN], HELD_CONDITION,
+            shlex.join(self._swap(WINDOW_RUN, WINDOW_SHELL)),
+            _chain([self._swap(WINDOW_PI, WINDOW_SHELL), self._swap(WINDOW_PI, WINDOW_RUN)],
+                   quoted=True)])
+        return ("if-shell", "-F", "-t", shell, HELD_CONDITION, expand, collapse)
 
     def tab_click_command(self):
         """Status-line click in split: expand the tab of the clicked user range.
 
-        Clicks outside a tab range keep the tmux default (select the window).
+        The shell tab toggles its pane. Clicks outside a tab range keep the
+        tmux default (select the window).
         """
+        tabs = [(w, self.expand_command(w)) for w in (WINDOW_RUN, WINDOW_PI)]
+        if WINDOW_SHELL in self.panes:
+            tabs.append((WINDOW_SHELL, self.shell_command()))
         command = ["select-window", "-t", "="]
-        for window in (WINDOW_RUN, WINDOW_PI):
+        for window, action in tabs:
             command = ["if-shell", "-F", TAB_RANGE_CONDITION % window,
-                       shlex.join(self.expand_command(window)), shlex.join(command)]
+                       shlex.join(action), shlex.join(command)]
         return command
 
     def set_state(self, window, state):
@@ -1832,9 +1915,9 @@ class Tmux:
         return window
 
     def select(self, window):
-        """Show `agent` or `run` (window or pane); failures are ignored (display only)."""
+        """Broker focus (`focus_command`); failures are ignored (display only)."""
         try:
-            subprocess.run(self.argv(*self.expand_command(window)), capture_output=True)
+            subprocess.run(self.argv(*self.focus_command(window)), capture_output=True)
         except OSError:
             pass
 
@@ -1864,6 +1947,7 @@ CONTRACT_KEYS = (
     "RUN_PI_MODEL", "RUN_PI_THINKING", "RUN_PI_SESSION_DIR", "RUN_PI_RESUME")
 # Placeholder pane ids shown by --dry-run for the split layout (real ids exist only at launch).
 DRY_PANES = {"agent": "<agent-pane>", "run": "<run-pane>"}
+DRY_SHELL_PANE = {"shell": "<shell-pane>"}
 
 
 class LauncherError(Exception):
@@ -2190,9 +2274,10 @@ def _launch_bound(settings, session, cmd, env, dry_run, run_bin, pi_bin, tmux_bi
         return (bound.key_commands(version) + bound.look_commands(settings, xclip)
                 + bound.ui_commands(settings, ctl) + [bound.attach()])
     if dry_run:
+        dry = dict(DRY_PANES, **(DRY_SHELL_PANE if shell else {}))
         out.write(_format_plan(layout, contract, run_bin, runner,
                                _child_env(env, contract).get("PATH"),
-                               start + finish(DRY_PANES if split else None)))
+                               start + finish(dry if split else None)))
         return 0
     try:
         with session_lock(layout):
@@ -2207,8 +2292,9 @@ def _run_locked(layout, settings, runcli, env, contract, plan, tmux, run_bin,
     """Start tmux and attach; `plan` is (start commands, finish(panes), split).
 
     Menu and `ctl set` overrides of an earlier launch are cleared first.
-    The handoff is written after the agent pane exists, so it can carry the
-    agent pane id; the broker in the run pane reads its own id from TMUX_PANE.
+    The handoff is written after the agent pane (and the shell pane) exist,
+    so it can carry their pane ids; the broker in the run pane reads its own
+    id from TMUX_PANE.
     """
     start, finish, split = plan
     token = secrets.token_hex(32)
@@ -2222,13 +2308,15 @@ def _run_locked(layout, settings, runcli, env, contract, plan, tmux, run_bin,
     child = _child_env(env, contract)
     try:
         try:
-            agent = tmux.execute(start[0], child).strip()
-            handoff["agent_pane"] = agent if split else None
+            # In split every command before the run pane prints a pane id: the
+            # agent pane, then the shell pane with shell = on.
+            heads = [tmux.execute(argv, child).strip() for argv in start[:-2]]
+            handoff["agent_pane"] = heads[0] if split else None
+            handoff["shell_pane"] = heads[1] if split and len(heads) > 1 else None
             _write_private(layout.handoff, json.dumps(handoff), 0o600)
-            run = tmux.execute(start[1], child).strip()
-            for argv in start[2:]:
-                tmux.execute(argv, child)
-            commands = finish(panes_from(agent, run) if split else None)
+            run = tmux.execute(start[-2], child).strip()
+            tmux.execute(start[-1], child)
+            commands = finish(panes_from(heads[0], run, *heads[1:]) if split else None)
             for argv in commands[:-1]:
                 tmux.execute(argv, child)
         except TmuxError as exc:
@@ -2250,7 +2338,8 @@ def serve_pane(handoff_path, base_env):
         run_bin = doc["run"]
         layout = Layout(settings, session)
         agent = doc.get("agent_pane")
-        panes = panes_from(agent, base_env.get("TMUX_PANE", "")) if agent else None
+        panes = (panes_from(agent, base_env.get("TMUX_PANE", ""), doc.get("shell_pane"))
+                 if agent else None)
     except (OSError, ValueError, KeyError, LauncherError, TmuxError):
         print("run-pi: error: cannot read launch state", file=sys.stderr)
         return 1
@@ -2396,7 +2485,9 @@ def ctl_help_text(settings):
              "goto": "goto: select the window that needs attention (confirm, then reply)",
              "help": "help: this screen",
              "quit": "quit: ask to confirm, then stop the agent and close the session",
-             "menu": "menu: settings with check marks (this session only), help, quit"}
+             "menu": "menu: settings with check marks (this session only), help, quit",
+             "shell": "shell: expand or collapse the shell tab in split, select the shell "
+                      "window in tabs (shell = on)"}
     for action, key_name, chord_name in BINDINGS:
         key = settings[key_name]
         lines.append("  %s %s" % (readable_key(key) if key else "disabled", descr[action]))
@@ -2406,7 +2497,8 @@ def ctl_help_text(settings):
     lines += ["",
               "Pause makes run-block wait for Enter even when auto-confirm applies.",
               "Keys are set by config keys prefix, hold_key, help_key, menu_key, "
-              "quit_key and hold_chord, help_chord, menu_chord, quit_chord "
+              "quit_key, shell_key and hold_chord, help_chord, menu_chord, quit_chord, "
+              "shell_chord "
               "('none' disables). menu_items lists the menu entries to show.",
               "",
               "The status line lights an orange auto indicator while auto-start or "
@@ -2424,13 +2516,18 @@ def ctl_help_text(settings):
               "Tab labels and the status line show [running], [confirm] (the run window "
               "waits for you) or [reply] (the model waits for you in the chat); "
               "config keys bell_confirm and bell_reply ring the tab.",
-              "In split the status line draws a tab per pane ([0] agent, [1] run): an "
+              "In split the status line draws a tab per pane ([0] agent, [1] run, [2] shell "
+              "with shell = on): an "
               "expanded tab (shown in a pane) is styled like the active tab, a collapsed "
               "one (hidden while the window is zoomed on the other pane) is dimmed; a "
               "click on a tab shows its pane in its place, as focus, hold and goto do.",
               "With config key shell = on a third tab [2] shell runs the operator login "
-              "shell on the host in the session workdir (a separate window in split); "
-              "it is not part of the session steps and shows no state.",
+              "shell on the host in the session workdir; it is not part of the session "
+              "steps and shows no state. In split a click on its tab (or shell_key) "
+              "expands the shell pane in the right place and selects it; agent and run "
+              "then share the left place, focus switches only that place while the "
+              "shell is active, and a second click collapses the shell (its process "
+              "keeps running).",
               "Auto-focus (config key focus, menu entry, ctl set focus) shows the run "
               "window or pane while a card needs input and the agent afterwards; "
               "default on in both layouts.",
@@ -2747,7 +2844,8 @@ _OPTIONS = [
      "launch, else tabs (config: layout; default auto)."),
     ("--shell on|off", "on adds a third tab, shell: the operator login shell on the host, "
      "started in the session workdir without the RUN_PI_* contract; it is not part of "
-     "the session steps (config: shell; default off). In split it is a separate window."),
+     "the session steps (config: shell; default off). In split a click on its tab (or "
+     "shell_key) expands its pane in the right place and a second one collapses it."),
     ("--menu-items LIST", "Comma list of menu entries to show: %s "
      "(config: menu_items; default all)." % ", ".join(MENU_ITEMS)),
     ("-n, --dry-run", "Print the env contract, the resolved run and runner paths, "
@@ -2773,18 +2871,21 @@ _NOTES = [
     "auto_end_bytes, auto_reopen, auto_max_steps, large_output_bytes, card_frame, "
     "tool_result_max_bytes, menu_items, mouse, focus, layout, split_ratio, split_min_cols, shell, "
     "bell_confirm, bell_reply, prefix, "
-    "hold_key, goto_key, help_key, menu_key, quit_key, hold_chord, goto_chord, help_chord, "
-    "menu_chord, quit_chord.",
+    "hold_key, goto_key, help_key, menu_key, quit_key, shell_key, hold_chord, goto_chord, "
+    "help_chord, menu_chord, quit_chord, shell_chord.",
     "Keys inside the tmux session are pressed after the prefix (default C-b): "
     "hold_key (default p) holds the next step and shows the run window; goto_key (default "
     "Tab) selects the window that needs attention (confirm first, then reply); help_key "
     "(default h) opens the help popup; menu_key (default m) opens a menu that shows "
     "each setting with a check mark while it is on and changes it for this session only (" + ", ".join(MENU_ITEMS) + "; the settings entry shows every "
     "setting with its source; menu_items hides entries); quit_key (default q) asks to confirm, "
-    "then stops the agent and closes the session. 'none' disables a key. The optional "
-    "hold_chord, help_chord, menu_chord and quit_chord bind the same actions without the prefix "
+    "then stops the agent and closes the session; with shell = on shell_key (default s) "
+    "expands or collapses the shell tab in split and selects the shell window in tabs. "
+    "'none' disables a key. The optional hold_chord, help_chord, menu_chord, "
+    "quit_chord and shell_chord bind the same actions without the prefix "
     "(default none). The status line shows the prefix as Ctrl+b, the keys as p(ause) "
-    "Tab:goto h(elp) m(enu) q(uit) and the effective auto-start (off|clean) and auto-end "
+    "Tab:goto h(elp) m(enu) q(uit) (and s(hell) with shell = on) and the effective "
+    "auto-start (off|clean) and auto-end "
     "(off or a limit such as <50KB, KB = 1000 bytes) settings; "
     "while the prefix is held the prefix name, the keys that can be pressed next "
     "and the whole bar are highlighted; HOLD appears while a hold is set, and with auto_max_steps "
@@ -2807,6 +2908,12 @@ _NOTES = [
     "state labels as the tabs; the active pane title is styled like the active tab, the "
     "other like an inactive tab, and both border lines keep one color; focus, hold and "
     "goto select panes instead of windows. "
+    "With shell = on a third tab [2] shell is drawn: a click on it expands the shell "
+    "pane in the right place and selects it, and agent and run share the left place "
+    "(their tab clicks, focus, hold and goto switch it; the hidden one waits in a "
+    "holding window); while the shell pane is active focus switches only that place "
+    "and the shell stays active. A second click collapses the shell, whose process "
+    "keeps running, and agent and run return to their places. "
     "The width for layout = auto is checked once at launch.",
     "mouse (on|off, default on) sets the tmux mouse option: tabs are clickable and the "
     "wheel scrolls tmux history. With the mouse on, terminal text selection needs "

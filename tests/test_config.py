@@ -83,7 +83,7 @@ class LoadSettingsTest(TmpDirCase):
     def test_default_keys(self):
         s = self.settings("")
         self.assertEqual([s[k] for k in config.KEY_NAMES],
-                         ["C-b", "p", "Tab", "h", "m", "q", None, None, None, None, None])
+                         ["C-b", "p", "Tab", "h", "m", "q", "s"] + [None] * 6)
 
     def test_focus_has_one_default_for_every_layout(self):
         self.assertEqual(config.defaults()["focus"], "auto")
