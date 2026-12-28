@@ -129,6 +129,20 @@ function lastAssistantText(messages) {
   return null;
 }
 
+// The follow-up message for a step re-issued after a resume: pi answered the
+// original tool call with a synthetic error result, so the result comes here.
+function resumeMessage(reply) {
+  const lines = [
+    "run-pi: step " + reply.step + " was still waiting for confirmation when the " +
+      "session stopped, so its tool call got no result. It was shown again after the " +
+      "resume; outcome: " + (reply.outcome || "unknown") + ".",
+    "",
+    String(reply.output || "") || "(no output)",
+  ];
+  if (typeof reply.prompt === "string" && reply.prompt) lines.push("", reply.prompt);
+  return lines.join("\n");
+}
+
 function parseDone(text, session) {
   const lines = (text || "").split("\n").map((l) => l.trim()).filter(Boolean);
   const m = lines.length ? DONE_RE.exec(lines[lines.length - 1]) : null;
@@ -142,6 +156,7 @@ function register(pi, env, dir, opts) {
   dir = dir || __dirname;
   let bridge = null;
   const getBridge = () => bridge || (bridge = loadBridge(env, dir));
+  let background = Promise.resolve();
 
   pi.registerTool({
     name: "run",
@@ -201,13 +216,31 @@ function register(pi, env, dir, opts) {
       // best effort: a missing broker must never disturb the agent
     }
   }
-  pi.on("session_start", () => notifyState("idle"));
+  // Ask the broker to re-issue a step left pending by an earlier launch. Not
+  // awaited: its card waits for the operator while pi finishes starting.
+  async function resumePending() {
+    try {
+      const b = getBridge();
+      const reply = await request(b.socket, { action: "resume", token: b.token }, limitMs);
+      if (!reply || !reply.ok || !reply.step) return;
+      pi.sendUserMessage(resumeMessage(reply), { deliverAs: "followUp" });
+    } catch (e) {
+      // best effort: a missing broker must never disturb the agent
+    }
+  }
+  pi.on("session_start", () => {
+    background = resumePending();
+    return notifyState("idle");
+  });
   pi.on("turn_start", () => notifyState("idle"));
 
   // The operator tracks the context limit, so automatic compaction at the fill
   // threshold is canceled; manual /compact and overflow recovery stay with pi.
   pi.on("session_before_compact", (event) =>
     (event && event.reason === "threshold" ? { cancel: true } : undefined));
+
+  // Lets a test harness wait for the background resume request.
+  return { background: () => background };
 }
 
 module.exports = (pi) => register(pi);

@@ -167,7 +167,8 @@ nothing extra.
 - Order: steps sort by number, each fix slot right after its base step
   (`3`, `3_1`, `3_2`, `4`); names of another form sort last.
 - Skipped: entries without a step name and steps whose `outcome` is
-  `proposed` (written by `--propose`, not run yet).
+  `proposed` (written by `--propose`, not run yet); a pending last step is
+  re-issued instead (below).
 - Per step: the script in the script preview format (Python for a step with
   `fix_target`), the captured output verbatim (nothing when empty), and a
   line `[<ref>] <status>` (the `outcome` when there is no `status`).
@@ -175,6 +176,37 @@ nothing extra.
   `[<ref>] script|output not available: <reason>` and the replay goes on; a
   failed step listing prints one warning to stderr and the broker starts
   normally. The replay never blocks the session.
+
+### Pending step re-issue on binding
+
+A session stopped on a step card keeps its last step `proposed` in
+`run-block`, while the pi process that made the tool call is gone.
+
+- pi behavior, checked in the source of pi 1.11.0 (`pi-ai`
+  `transform-messages.js`): `pi --continue` loads the tool call without a
+  result and never runs it again; when it builds the next model request it
+  inserts a synthetic `toolResult` `No result provided` with `isError`. The
+  re-issued step therefore cannot answer that tool call.
+- Trigger: on `session_start` the extension sends the `resume` socket action
+  (only `action` and `token`, no settings) without awaiting it, so pi
+  finishes starting. The broker accepts requests only after the log replay
+  and handles `resume` once per launch.
+- Selection: from `run --show SESSION --json`, the last step in step order is
+  re-issued only when its `outcome` is `proposed`; an older proposed step
+  followed by finished ones is left alone. The list carries
+  `proposed_sha256` and `fix_target`, and `run --show <ref> --script` gives
+  the script, so run-pi never reads `meta.json`.
+- Path: steps 3-5 of the step flow under the step's own number and hash (the
+  `--fix` form for a fix slot), so the same START STEP card asks the
+  operator to confirm or reject it.
+- Delivery: the reply carries `step`, `outcome`, `output`, and `prompt`; the
+  extension sends them as one follow-up user message (`deliverAs:
+  followUp`), which starts a turn when pi is idle. With nothing pending the
+  reply has an empty `step` and nothing is sent.
+- Rejected: re-issuing from the run pane before the broker serves (the
+  broker has no channel to push a result to the extension; the `resume`
+  request is that channel); answering the original tool call (pi has
+  already closed it with the synthetic result).
 
 ### Hand-off label (run-block dependency)
 

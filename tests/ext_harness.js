@@ -12,7 +12,7 @@ const pi = {
   sendUserMessage: (text, opts) => { sent.push({ text, opts }); },
 };
 const limit = process.env.HARNESS_CONNECT_LIMIT_MS;
-ext.register(pi, process.env, __dirname,
+const api = ext.register(pi, process.env, __dirname,
   limit ? { connectLimitMs: Number(limit) } : undefined);
 
 (async () => {
@@ -26,6 +26,7 @@ ext.register(pi, process.env, __dirname,
       rec.result = await tools.run.execute(step.id, step.params, undefined, undefined, ctx);
     } else if (step.kind === "event") {
       const returned = await handlers[step.name](step.event || {}, ctx);
+      await api.background();
       if (returned !== undefined) rec.returned = returned;
     } else {
       await handlers.agent_end({ messages: step.messages }, ctx);

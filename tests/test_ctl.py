@@ -480,7 +480,8 @@ class SessionMenuTest(CtlCase):
 
 class NoSettingsActionTest(unittest.TestCase):
     def test_socket_protocol_has_no_settings_action(self):
-        self.assertEqual(set(protocol.ALLOWED_KEYS), {"run", "done", "state"})
+        self.assertEqual(set(protocol.ALLOWED_KEYS), {"run", "done", "state", "resume"})
+        self.assertEqual(protocol.ALLOWED_KEYS["resume"], {"action", "token"})
         self.assertEqual(protocol.STATES, ("reply", "idle"))
         for action in ("hold", "sticky", "settings", "config", "set"):
             with self.subTest(action=action):

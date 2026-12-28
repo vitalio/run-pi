@@ -48,7 +48,7 @@ class ExtensionTest(unittest.TestCase):
              "outcome": "ok"},
             {"ok": True, "output": "plain", "prompt": None, "step": "S1/2", "outcome": "ok"},
             {"ok": False, "error": "unauthorized"},
-        ] + [{"ok": True}] * 7
+        ] + [{"ok": True}] * 8
         server = socket.socket(socket.AF_UNIX)
         server.bind(sock_path)
         server.listen(4)
@@ -134,7 +134,7 @@ class ExtensionTest(unittest.TestCase):
         self.assertEqual(len(done), 1)
         self.assertEqual(done[0]["note"], "shipped")
         self.assertEqual(done[0]["report"], "All good.\n[S1] DONE: shipped")
-        self.assertEqual(len(self.requests), 9)
+        self.assertEqual(len(self.requests), 10)
 
     def test_state_notifications(self):
         states = [r for r in self.requests if r["action"] == "state"]
@@ -144,6 +144,11 @@ class ExtensionTest(unittest.TestCase):
             self.assertEqual(sorted(req), ["action", "state", "token"])
             self.assertEqual(req["token"], self.TOKEN)
         self.assertEqual(self.requests[-1]["action"], "state")
+
+    def test_session_start_asks_for_a_pending_step(self):
+        resume = [r for r in self.requests if r["action"] == "resume"]
+        self.assertEqual(resume, [{"action": "resume", "token": self.TOKEN}])
+        self.assertEqual(self.out[4]["sent"], [])
 
     def test_threshold_compaction_is_canceled(self):
         self.assertEqual(self.out[6]["returned"], {"cancel": True})
@@ -156,6 +161,69 @@ class ExtensionTest(unittest.TestCase):
     def test_socket_has_no_timeout(self):
         with open(SOURCE, encoding="utf-8") as handle:
             self.assertEqual(handle.read().count("sock.setTimeout(0)"), 1)
+
+
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
+class ResumeTest(unittest.TestCase):
+    def start_session(self, resume_reply):
+        """Fire session_start against a broker stub; return (sent, requests)."""
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        sock_path = os.path.join(tmp.name, "s.sock")
+        bridge = os.path.join(tmp.name, "bridge.json")
+        with open(bridge, "w") as handle:
+            json.dump({"socket": sock_path, "session": "S1", "token": "t"}, handle)
+        server = socket.socket(socket.AF_UNIX)
+        self.addCleanup(server.close)
+        server.bind(sock_path)
+        server.listen(4)
+        server.settimeout(10)
+        seen = []
+
+        def serve():
+            for _ in range(2):
+                try:
+                    conn, _ = server.accept()
+                except OSError:
+                    return
+                with conn:
+                    data = b""
+                    while b"\n" not in data:
+                        data += conn.recv(65536)
+                    req = json.loads(data)
+                    seen.append(req)
+                    reply = resume_reply if req["action"] == "resume" else {"ok": True}
+                    conn.sendall(json.dumps(reply).encode() + b"\n")
+
+        thread = threading.Thread(target=serve, daemon=True)
+        thread.start()
+        steps = [{"kind": "event", "name": "session_start"}]
+        proc = subprocess.run(["node", HARNESS, json.dumps(steps)], env=harness_env(bridge),
+                              capture_output=True, text=True, timeout=60)
+        thread.join(15)
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+        return json.loads(proc.stdout)[1]["sent"], seen
+
+    def test_pending_step_result_is_a_follow_up_message(self):
+        sent, seen = self.start_session({"ok": True, "step": "S1/4", "outcome": "ok",
+                                         "output": "done", "prompt": "go on"})
+        self.assertEqual(sorted(r["action"] for r in seen), ["resume", "state"])
+        self.assertEqual(len(sent), 1)
+        self.assertEqual(sent[0]["opts"], {"deliverAs": "followUp"})
+        message = sent[0]["text"]
+        self.assertTrue(message.startswith("run-pi: step S1/4 was still waiting"))
+        self.assertTrue(message.endswith("outcome: ok.\n\ndone\n\ngo on"))
+
+    def test_empty_output_without_prompt(self):
+        sent, _ = self.start_session({"ok": True, "step": "S1/4", "outcome": "not-run",
+                                      "output": "", "prompt": None})
+        self.assertTrue(sent[0]["text"].endswith("outcome: not-run.\n\n(no output)"))
+
+    def test_no_pending_step_or_error_sends_nothing(self):
+        for reply in ({"ok": True, "step": ""}, {"ok": False, "error": "unknown action"}):
+            with self.subTest(reply=reply):
+                sent, seen = self.start_session(reply)
+                self.assertEqual((sent, len(seen)), ([], 2))
 
 
 @unittest.skipUnless(shutil.which("node"), "node is not installed")

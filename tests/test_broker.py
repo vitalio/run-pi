@@ -259,6 +259,84 @@ class BrokerTest(BrokerCase):
         self.assertFalse(os.path.exists(marker))
 
 
+class BrokerResumeTest(BrokerCase):
+    def pending(self, steps, texts=None, mode="accept", **settings):
+        env = {"FAKE_RUN_STEPS": json.dumps(steps),
+               "FAKE_RUN_STEP_TEXT": json.dumps(texts or {})}
+        if steps and steps[-1].get("outcome") == "proposed":
+            env["FAKE_RUN_DOC_STEP"] = "S/" + steps[-1]["step"]
+        self.start(mode=mode, env=env, **settings)
+        return self.call(action="resume")
+
+    def test_pending_step_is_shown_again_and_returned(self):
+        steps = [{"step": "1", "outcome": "ok"},
+                 {"step": "2", "outcome": "proposed", "proposed_sha256": "def456",
+                  "fix_target": None}]
+        res = self.pending(steps, {"S/2/script": "echo two\n"}, focus="auto")
+        self.assertEqual(res, {"ok": True, "outcome": "ok", "step": "S/2",
+                               "output": "result of S/2", "prompt": None})
+        listing, script, execute = (row["args"] for row in self.rows())
+        self.assertEqual((listing, script), (["--show", "S", "--json"],
+                                             ["--show", "S/2", "--script"]))
+        self.assertEqual(execute, ["--expect-sha256", "def456", "--json-out", execute[3],
+                                   "S/2"])
+        self.assertEqual([s[:3] for s in self.shown], [("S/2", "echo two\n", False)])
+        self.assertEqual(self.windows, ["run", "agent"])
+        self.assertEqual(self.states, [("run", "running"), ("run", "confirm"),
+                                       ("run", "running"), ("run", "")])
+
+    def test_pending_fix_step_uses_fix_form(self):
+        steps = [{"step": "1", "outcome": "failed"},
+                 {"step": "1_1", "outcome": "proposed", "proposed_sha256": "f00",
+                  "fix_target": "1"}]
+        res = self.pending(steps, {"S/1_1/script": "text = text\n"})
+        self.assertEqual(res["step"], "S/1_1")
+        self.assertEqual(self.rows()[-1]["args"][:3], ["--fix", "--expect-sha256", "f00"])
+        self.assertEqual([s[:3] for s in self.shown], [("--fix S/1", "text = text\n", True)])
+
+    def test_pending_step_without_result_is_rejected(self):
+        steps = [{"step": "4", "outcome": "proposed", "proposed_sha256": "abc"}]
+        res = self.pending(steps, {"S/4/script": "echo\n"}, mode="missing")
+        self.assertEqual((res["outcome"], res["output"]),
+                         ("not-run", "[S/4] NOT RUN: rejected"))
+        self.assertEqual(self.rows()[-1]["args"][:2], ["--reject", "S/4"])
+
+    def check_nothing_pending(self, steps):
+        self.assertEqual(self.pending(steps), {"ok": True, "step": ""})
+        self.assertEqual([r["args"] for r in self.rows()], [["--show", "S", "--json"]])
+        self.assertEqual((self.windows, self.states, self.shown), ([], [], []))
+
+    def test_new_session_has_nothing_pending(self):
+        self.check_nothing_pending([])
+
+    def test_older_proposed_step_is_not_reissued(self):
+        self.check_nothing_pending([{"step": "1", "outcome": "proposed",
+                                     "proposed_sha256": "a"},
+                                    {"step": "2", "outcome": "ok"}])
+
+    def test_unreadable_step_list_is_nothing_pending(self):
+        self.start(env={"FAKE_RUN_MISSING": "S"})
+        self.assertEqual(self.call(action="resume"), {"ok": True, "step": ""})
+
+    def test_resume_runs_once_per_launch(self):
+        steps = [{"step": "2", "outcome": "proposed", "proposed_sha256": "abc"}]
+        self.pending(steps, {"S/2/script": "echo\n"})
+        count = len(self.rows())
+        self.assertEqual(self.call(action="resume"), {"ok": True, "step": ""})
+        self.assertEqual(len(self.rows()), count)
+
+    def test_pending_step_without_hash_is_an_error(self):
+        res = self.pending([{"step": "2", "outcome": "proposed"}], {"S/2/script": "x\n"})
+        self.assertEqual(res, {"ok": False, "error": "pending step S/2 has no proposed hash"})
+        self.assertEqual(self.shown, [])
+
+    def test_resume_takes_no_other_fields(self):
+        self.start()
+        res = self.call(action="resume", script="echo hi")
+        self.assertEqual(res, {"ok": False, "error": "forbidden field: 'script'"})
+        self.assertEqual(self.rows(), [])
+
+
 class HoldLifecycleTest(BrokerCase):
     def hold_file(self):
         return runcli.hold_path(self.hold_dir)

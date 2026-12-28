@@ -13,12 +13,14 @@ from protocol import cap_text, parse_request  # build: local
 from runcli import ReopenDeclined, RunError, done_path, sticky_path  # build: local
 from runcli import effective_settings  # build: local
 from runcli import clear_auto, limit_path, read_auto, touch, write_auto  # build: local
+from replay import pending_step  # build: local
 from scriptview import print_script  # build: local
 from tmuxctl import WINDOW_PI, WINDOW_RUN  # build: local
 
 READ_TIMEOUT = 10.0
 BELL_KEYS = {"confirm": "bell_confirm", "reply": "bell_reply"}
 NOT_RUN_NOTE = "run exited without a result"
+NOTHING_PENDING = {"ok": True, "step": ""}
 
 
 def _peer_uid(conn):
@@ -71,6 +73,7 @@ class Broker:
         self._sock = None
         self._stop = threading.Event()
         self._reopened = False
+        self._resumed = False
 
     # -- socket lifecycle -------------------------------------------------
     def bind(self):
@@ -160,6 +163,8 @@ class Broker:
                     self._mark(WINDOW_RUN, "")
             elif action == "state":
                 result = self.notify_state(request)
+            elif action == "resume":
+                result = self.resume()
             else:
                 result = self.finish(request)
         except (ProtocolError, RunError) as exc:
@@ -264,24 +269,60 @@ class Broker:
             if not step or not sha:
                 raise RunError("run returned an incomplete proposal")
             ref = step if "/" in step else "%s/%s" % (self.session, step)
-            result_path = os.path.join(tmp, "result.json")
-            doc = self._interactive(ref, sha, result_path, request["fix_target"],
-                                    request["script"])
-            if doc is None:
-                rejected = self._reject(ref)
-                return {"ok": True, "outcome": "not-run", "step": ref,
-                        "output": self._cap(rejected.get("tool_result")
-                                            or "[%s] NOT RUN: %s" % (ref, NOT_RUN_NOTE)),
-                        "prompt": None}
-            prompt = doc.get("prompt")
-            real = str(doc.get("step") or "") or ref
-            if "/" not in real:
-                real = "%s/%s" % (self.session, real)
-            return {"ok": True, "outcome": str(doc.get("outcome") or ""), "step": real,
-                    "output": self._cap(str(doc.get("output") or "")),
-                    "prompt": self._cap(prompt) if isinstance(prompt, str) and prompt else None}
+            return self._execute_step(ref, sha, request["fix_target"], request["script"],
+                                      tmp)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
+
+    def _execute_step(self, ref, sha, fix_target, script, tmp):
+        """Run a proposed step on the TTY (its card asks the operator); build the reply."""
+        doc = self._interactive(ref, sha, os.path.join(tmp, "result.json"), fix_target,
+                                script)
+        if doc is None:
+            rejected = self._reject(ref)
+            return {"ok": True, "outcome": "not-run", "step": ref,
+                    "output": self._cap(rejected.get("tool_result")
+                                        or "[%s] NOT RUN: %s" % (ref, NOT_RUN_NOTE)),
+                    "prompt": None}
+        prompt = doc.get("prompt")
+        real = str(doc.get("step") or "") or ref
+        if "/" not in real:
+            real = "%s/%s" % (self.session, real)
+        return {"ok": True, "outcome": str(doc.get("outcome") or ""), "step": real,
+                "output": self._cap(str(doc.get("output") or "")),
+                "prompt": self._cap(prompt) if isinstance(prompt, str) and prompt else None}
+
+    def resume(self):
+        """Re-issue the pending proposed step of a bound session, once per launch.
+
+        The step keeps its number, script, and proposed hash, so its card is
+        shown again; without a pending step nothing runs and the reply has an
+        empty `step`.
+        """
+        if self._resumed:
+            return dict(NOTHING_PENDING)
+        self._resumed = True
+        try:
+            entry = pending_step(self.cli.steps(self.session))
+        except RunError:
+            return dict(NOTHING_PENDING)
+        if entry is None:
+            return dict(NOTHING_PENDING)
+        ref = "%s/%s" % (self.session, entry["step"])
+        sha = entry.get("proposed_sha256")
+        if not isinstance(sha, str) or not sha:
+            raise RunError("pending step %s has no proposed hash" % ref)
+        fix = entry.get("fix_target")
+        fix = (fix if "/" in fix else "%s/%s" % (self.session, fix)) \
+            if isinstance(fix, str) and fix else None
+        script = self.cli.show(ref, "script")
+        self._mark(WINDOW_RUN, "running")
+        tmp = tempfile.mkdtemp(prefix="step-", dir=self.work_dir)
+        try:
+            return self._execute_step(ref, sha, fix, script, tmp)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+            self._mark(WINDOW_RUN, "")
 
     def _propose(self, request, reasoning_file):
         """Propose a step; reopen a completed session once and retry once."""

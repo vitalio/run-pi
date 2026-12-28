@@ -251,12 +251,27 @@ library.
 When the run window starts, it prints the log of the session's finished steps
 in step order before the broker waits for the next step. Each step shows its
 script in the script preview format, its captured output as plain text, and a
-line `[<ref>] <status>`. A proposed step that has not run yet is skipped, and
-a new session has no finished steps, so it prints nothing. The log comes from
-`run --show SESSION --json` and `run --show <ref> --script|--out`. If a script
-or output is missing, the replay prints a short note and goes on. If the step
-list cannot be read, it prints a warning and the broker starts normally. The
-`START STEP` and `END STEP` cards are not re-rendered.
+line `[<ref>] <status>`. A proposed step that has not run yet is skipped (see
+Pending step on resume), and a new session has no finished steps, so it
+prints nothing. The log comes from `run --show SESSION --json` and
+`run --show <ref> --script|--out`. If a script or output is missing, the
+replay prints a short note and goes on. If the step list cannot be read, it
+prints a warning and the broker starts normally. The `START STEP` and
+`END STEP` cards are not re-rendered.
+
+## Pending step on resume
+
+If the session stopped while a step card waited for confirmation, its last
+step stays proposed in `run-block`. When the bound session starts again, the
+pi extension asks the broker for that step, and after the log replay the run
+window shows it again with its `START STEP` card, the same script and hash,
+so you confirm or reject it then. pi answers the tool call of the earlier
+launch with an error result (`No result provided`) by itself, so the result
+of the re-issued step reaches the agent as a follow-up user message that
+names the step and its outcome. This happens once per launch and only when
+the last step is still proposed; otherwise nothing changes. The step comes
+from `run --show SESSION --json` (`outcome`, `proposed_sha256`,
+`fix_target`) and its script from `run --show <ref> --script`.
 
 ## Window states
 

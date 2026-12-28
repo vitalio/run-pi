@@ -18,12 +18,31 @@ def step_key(step):
     return (0, int(match.group(1)), int(match.group(2) or 0))
 
 
+def _named(steps):
+    """Entries that are dicts with a non-empty step name."""
+    return [entry for entry in steps
+            if isinstance(entry, dict) and isinstance(entry.get("step"), str)
+            and entry["step"]]
+
+
 def finished_steps(steps):
     """Return the finished entries with a step name, in step order."""
-    done = [entry for entry in steps
-            if isinstance(entry, dict) and isinstance(entry.get("step"), str)
-            and entry["step"] and entry.get("outcome") not in PENDING_OUTCOMES]
+    done = [entry for entry in _named(steps)
+            if entry.get("outcome") not in PENDING_OUTCOMES]
     return sorted(done, key=lambda entry: step_key(entry["step"]))
+
+
+def pending_step(steps):
+    """Return the last step in step order when it still waits to run, else None.
+
+    A session stopped on a step card leaves its last step proposed; an older
+    proposed step followed by finished ones is never offered again.
+    """
+    named = _named(steps)
+    if not named:
+        return None
+    last = max(named, key=lambda entry: step_key(entry["step"]))
+    return last if last.get("outcome") in PENDING_OUTCOMES else None
 
 
 def _step_part(cli, ref, part):

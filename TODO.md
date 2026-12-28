@@ -1,3 +1,25 @@
+### 🔎 [REVIEW] F41: Re-issue a pending step confirmation when a session is bound again
+
+> - **Depends on:** `F40`, `D5`
+> - **Note:** Pending proposed step re-issued on resume via the resume socket action; result delivered as a follow-up message; tests and docs updated
+
+Problem: if the session stopped on a card that waited for confirmation, the step stays in `run-block` with `outcome` `proposed` in its `meta.json`, but a resumed session never offers it again.
+
+Required: on binding with `-s`, after the log replay, find a step in the `proposed` state and run it through the normal broker path so the same card is shown and the operator confirms or rejects it at that point.
+
+Acceptance criteria:
+- First check with a real pi and record the result in this task: what `pi --continue` does with a tool call that never got a result, and whether the agent receives the result of the re-issued step. Adjust the implementation to that behavior.
+- Verify whether `run --show --json` exposes the step `outcome`; otherwise read `meta.json` through the supported interface only and note it.
+- A pending `proposed` step is shown again with its card and its result reaches the agent; with no pending step nothing changes.
+- Tests with a stub `run` cover pending and no-pending cases; `README.md` is updated.
+- `docs/adr/0001-architecture.md` records the re-issue of a pending `proposed` step next to the replay decision.
+
+Findings (recorded during implementation):
+- pi check: done against the source of the installed pi 1.11.0 (`pi-ai` `dist/api/transform-messages.js`), not a live model run. `pi --continue` keeps the tool call without a result and never re-executes it; when the next model request is built, pi inserts a synthetic `toolResult` "No result provided" (`isError: true`). The re-issued step's result therefore cannot reach that tool call; it is delivered as a follow-up user message (`pi.sendUserMessage(..., { deliverAs: "followUp" })`, which starts a turn when pi is idle).
+- `run --show SESSION --json` exposes `outcome`, `proposed_sha256`, and `fix_target` per step; with `run --show <ref> --script` no `meta.json` access is needed.
+
+---
+
 ### 🎯 [NEXT] F49: Host shell tab in the session workdir
 
 > - **Depends on:** `F23`, `F44`, `F46`
@@ -61,24 +83,6 @@ Open questions to settle:
 Outcome: an ADR in `docs/adr/` with the agreed protocol, and follow-up tasks for run-pi and for the run-block backlog.
 
 Follow-up wiring (agreed): run-pi follow-up tasks depend on `F41`, since both change the confirm path in `src/broker.py`; the design itself has no prerequisite.
-
----
-
-### 🎯 [NEXT] F41: Re-issue a pending step confirmation when a session is bound again
-
-> - **Depends on:** `F40`, `D5`
-> - **Note:** Bump: MINOR
-
-Problem: if the session stopped on a card that waited for confirmation, the step stays in `run-block` with `outcome` `proposed` in its `meta.json`, but a resumed session never offers it again.
-
-Required: on binding with `-s`, after the log replay, find a step in the `proposed` state and run it through the normal broker path so the same card is shown and the operator confirms or rejects it at that point.
-
-Acceptance criteria:
-- First check with a real pi and record the result in this task: what `pi --continue` does with a tool call that never got a result, and whether the agent receives the result of the re-issued step. Adjust the implementation to that behavior.
-- Verify whether `run --show --json` exposes the step `outcome`; otherwise read `meta.json` through the supported interface only and note it.
-- A pending `proposed` step is shown again with its card and its result reaches the agent; with no pending step nothing changes.
-- Tests with a stub `run` cover pending and no-pending cases; `README.md` is updated.
-- `docs/adr/0001-architecture.md` records the re-issue of a pending `proposed` step next to the replay decision.
 
 ---
 

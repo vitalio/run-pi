@@ -15,6 +15,7 @@ ALLOWED_KEYS = {
     "run": frozenset({"action", "token", "script", "fix_target", "reasoning"}),
     "done": frozenset({"action", "token", "note", "report"}),
     "state": frozenset({"action", "token", "state"}),
+    "resume": frozenset({"action", "token"}),
 }
 
 _ANSI_RE = re.compile(
@@ -106,7 +107,7 @@ def parse_request(raw, session):
         if not isinstance(value, str) or value not in STATES:
             raise ProtocolError("invalid state")
         out["state"] = value
-    else:
+    elif action == "done":
         note = _string(request, "note", MAX_NOTE_BYTES) or ""
         report = _string(request, "report", MAX_REPORT_BYTES) or ""
         out["note"] = sanitize_text(note, MAX_NOTE_BYTES)

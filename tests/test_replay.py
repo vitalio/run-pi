@@ -83,6 +83,18 @@ class ReplayTest(helpers.TmpDirCase):
         self.assertEqual(err, "run-pi: warning: cannot replay the session log: "
                               "run failed: run: no such session\n")
 
+    def test_pending_step_is_the_last_proposed_step(self):
+        cases = [([], None), ([None, {"step": ""}], None),
+                 (STEPS, STEPS[3]),
+                 ([{"step": "2_1", "outcome": "proposed"}, {"step": "2", "outcome": "ok"}],
+                  {"step": "2_1", "outcome": "proposed"}),
+                 ([{"step": "1", "outcome": "proposed"}, {"step": "2", "outcome": "ok"}],
+                  None),
+                 ([{"step": "3", "outcome": "ok"}], None)]
+        for steps, want in cases:
+            with self.subTest(steps=steps):
+                self.assertEqual(replay.pending_step(steps), want)
+
     def test_finished_steps_filter_and_order(self):
         entries = [None, {"step": ""}, {"step": 3}, {"step": "x", "outcome": "ok"},
                    {"step": "10"}, {"step": "2_10"}, {"step": "2_2"}, {"step": "2"},
