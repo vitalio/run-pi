@@ -15,24 +15,6 @@ Acceptance criteria:
 
 ---
 
-### 🔎 [REVIEW] B17: Unreachable socket test waits for the full connect retry limit
-
-> - **Note:** Unreachable socket test passes a short connect limit; the fake server stops when the harness exits (10 s -> 0.3 s)
-
-Problem: `test_ext.SocketResolutionTest.test_unreachable_relative_socket_is_error`
-takes about 10 s. The extension retries the connection up to its default limit
-(10 s) because the test passes no connect limit, and the fake server thread
-blocks in `accept()` until its own 10 s timeout before `run_step` returns.
-
-Acceptance criteria:
-- The test passes a short connect limit to the harness.
-- `run_step` stops the fake server thread as soon as the harness exits, so no
-  socket test waits for the server timeout.
-- The test still checks that the call fails and reaches no server.
-- The test suite passes.
-
----
-
 ### 🎯 [NEXT] F58: Auto-focus always switches and scrolls the target to the bottom
 
 > - **Note:** Bump: PATCH
