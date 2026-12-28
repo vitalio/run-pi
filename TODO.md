@@ -1,23 +1,3 @@
-### 🔎 [REVIEW] F44: Drawn tabs with expanded/collapsed state in the split layout
-
-> - **Note:** Split layout draws a tab per pane with expanded/collapsed styles; status-line clicks and focus, hold, goto expand a tab in its fixed place
-
-Problem: with `layout = split` the session has one window, so the status line shows a single tab `[0] agent`, while the run pane has no tab. The tab bar should look the same in both layouts and let the operator pick a pane by clicking its tab.
-
-Design (agreed): in `split` the status line draws one tab per pane (`[0] agent`, `[1] run`) as plain status text; each tab is wrapped in a tmux user range (`#[range=user|NAME]`, tmux 3.2+) and a mouse binding on the status line selects the pane for the clicked range. Each tab has a state: expanded (shown in a pane) or collapsed. Expanded tabs are styled like the active tab, collapsed ones dimmed; the pane state labels (`[running]`, `[confirm]`, `[reply]`) stay in the tab text. The `tabs` layout keeps native window tabs unchanged.
-
-Rule for places: every tab has a fixed place; clicking a collapsed tab expands it in its place and collapses the tab that held the place. Without a shell tab agent is the left place and run the right place, both expanded, so clicking changes nothing. Clicking an expanded tab is a no-op. Focus, goto and hold keys and the broker focus calls use the same "expand in its place" operation. Free placement of any tab on any pane is out of scope.
-
-Affected: `src/tmuxctl.py` (`TAB_FORMAT`, `STATE_LINE`, `PANE_STATE_LINE`, `look_commands`, the focus and select helpers), `src/ctl.py`, `README.md` (tab and split sections, key help), `docs/adr/0001-architecture.md` (Window layout).
-
-Acceptance criteria:
-- In `split` the status line shows a tab per pane with the same look as in `tabs`; expanded and collapsed tabs differ visibly.
-- A click on a status-line tab selects its pane; keyboard focus, goto and hold keep working in both layouts.
-- `tabs` layout output is unchanged.
-- Tests with a stub tmux cover the emitted status format, the range binding and the expand operation; README, --help rows and the help popup change together.
-
----
-
 ### 🎯 [NEXT] F40: Replay the run window log when a session is bound again
 
 > - **Note:** Bump: MINOR
