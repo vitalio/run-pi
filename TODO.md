@@ -128,3 +128,13 @@ Live check of the candidate: `fill=` in the active title style (`#[... fill=<acc
 Problem (not verified): README says the script view is highlighted by `pygmentize` with the `dracula` style (`src/scriptview.py`). If that style colors plain text near white (`#f8f8f2`) without a background, the text may be hard to read on a light terminal theme.
 
 Required first: check the output on a light theme; if confirmed, agree on a fix (for example a configurable style or no highlighting) before scoping.
+
+---
+
+### ⚪ [NEW] D5: Record the run window log replay decision in the architecture ADR
+
+Problem: `docs/adr/0001-architecture.md` does not describe the replay of finished steps when a session is bound again, nor the `run` calls it relies on (`run --show SESSION --json`, `run --show <ref> --script|--out`), so the ADR no longer matches the behavior in `src/replay.py`.
+
+Context: earlier features recorded their decisions in the ADR within the same change; F40 shipped the replay with README coverage only.
+
+Impact: readers of the ADR miss the data source of the replay, its step order, the skipping of `proposed` steps, the tolerance to missing scripts or output, and the rejected alternative of re-rendered cards (which would need a new `run-block` feature).
