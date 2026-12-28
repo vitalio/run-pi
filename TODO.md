@@ -1,3 +1,27 @@
+### 🎯 [NEXT] F56: Interrupt a running step from a host tmux key
+
+Design: `docs/adr/0002-step-interrupt.md`.
+
+- Bump: MINOR
+
+Scope:
+- `src/runcli.py`: `RunCli.execute` starts `run` with `subprocess.Popen` and reports the child pid before waiting; helpers to write, read and remove `step-pid` (pid and start time from `/proc/<pid>/stat`, atomic write) in the hold dir.
+- `src/broker.py`: write `step-pid` before the step `run` call and remove it when the call returns, also on error.
+- `src/launcher.py`: `serve_pane` ignores SIGINT; SIGHUP and SIGTERM still shut the broker down.
+- `src/ctl.py`: new command `interrupt`: without `step-pid` print `no running step` via tmux `display-message` and exit 0; with a stale or mismatching start time send nothing; else send SIGINT to that pid only.
+- `src/config.py`, `src/tmuxctl.py`: action `interrupt` in `BINDINGS`, keys `interrupt_key` (default `i`) and `interrupt_chord` (default none), duplicate checks, hint `i(nterrupt)`, `confirm-before` prompt `Interrupt the running step? (y/n)`, then `ctl interrupt`, `INTERRUPT` message and run window expand like hold; menu entry `interrupt` after `goto` in `MENU_ITEMS` with the shortcut from `interrupt_key` (fallback `i`) and the same confirmation.
+- `ctl help`, `--help`, README tables and ADR 0001 key list updated together.
+
+Acceptance criteria:
+- Tests: `step-pid` exists exactly while the step `run` child runs and is gone after success, failure and exceptions.
+- Tests: `ctl interrupt` sends SIGINT to the recorded pid, sends nothing without the file or on a start-time mismatch, and exits 0 in both no-op cases.
+- Tests: SIGINT delivered to the serve-pane process does not stop the broker; SIGTERM does.
+- Tests: binding, chord, menu entry and hint for `interrupt`; `interrupt_key` clashing with another key is rejected; `menu_items` accepts `interrupt`.
+- The broker returns `outcome` and `output` from `--json-out` unchanged after an interrupt; without the document the existing `NOT RUN` path applies.
+- `python3 build.py`, `python3 build.py --check`, `sh install.sh --yes >/dev/null` and the test suite pass; README tables match `--help`.
+
+---
+
 ### 🎯 [NEXT] F54: Three tab states shared by both layouts and a more visible prefix bar
 
 > - **Note:** Bump: MINOR
@@ -37,23 +61,6 @@ Acceptance criteria:
 - A piped bundle still starts a session from it; an empty piped bundle still fails with the existing error.
 - `--help`, README and the ADR describe the three start modes consistently; the README help parity tests pass.
 - `python3 build.py --check` and the test suite pass.
-
----
-
-### 🎯 [NEXT] D6: Design: tmux key that interrupts a running step
-
-Wish: a tmux key after the prefix (like the hold key) interrupts a step that hangs in the run pane; the run pane, the broker and the session stay alive and the agent can continue. Observed: Ctrl+C in the run pane closes the whole run pane (likely the SIGINT also reaches the broker that runs the step as a child; not verified).
-
-Agreed: the trigger is a host-side tmux binding through `run-pi ctl` like hold (`src/tmuxctl.py`, `src/ctl.py`); the container socket protocol gets no new action.
-
-Open questions to settle:
-- Which process gets which signal so only the step stops (the `run` child started by `RunCli.execute` in `src/runcli.py`, or the step process group), and how ctl learns its pid (for example a file in the hold dir written by `src/broker.py`).
-- What `run` does on that signal during a step (recorded as failed or interrupted, END STEP shown or not); changes needed there go to the run-block backlog.
-- What the model gets back from the interrupted call.
-- Behavior when no step runs or a card waits for confirmation.
-- Key name, default letter, chord and menu entry without clashing with existing keys (`src/config.py`).
-
-Outcome: an ADR in `docs/adr/` with the agreed design and follow-up implementation tasks.
 
 ---
 

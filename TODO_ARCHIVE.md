@@ -1,3 +1,22 @@
+### ✅ [DONE] D6: Design: tmux key that interrupts a running step
+
+> - **Note:** 2026-12-28, Design recorded in docs/adr/0002-step-interrupt.md; implementation in F56; run-block SIGINT contract listed in the ADR
+
+Wish: a tmux key after the prefix (like the hold key) interrupts a step that hangs in the run pane; the run pane, the broker and the session stay alive and the agent can continue. Observed: Ctrl+C in the run pane closes the whole run pane (likely the SIGINT also reaches the broker that runs the step as a child; not verified).
+
+Agreed: the trigger is a host-side tmux binding through `run-pi ctl` like hold (`src/tmuxctl.py`, `src/ctl.py`); the container socket protocol gets no new action.
+
+Open questions to settle:
+- Which process gets which signal so only the step stops (the `run` child started by `RunCli.execute` in `src/runcli.py`, or the step process group), and how ctl learns its pid (for example a file in the hold dir written by `src/broker.py`).
+- What `run` does on that signal during a step (recorded as failed or interrupted, END STEP shown or not); changes needed there go to the run-block backlog.
+- What the model gets back from the interrupted call.
+- Behavior when no step runs or a card waits for confirmation.
+- Key name, default letter, chord and menu entry without clashing with existing keys (`src/config.py`).
+
+Outcome: an ADR in `docs/adr/` with the agreed design and follow-up implementation tasks.
+
+---
+
 ### ✅ [DONE] F55: Enable the host shell tab by default
 
 > - **Note:** 2026-12-28, Review passed: default on in config, help, README, ADR; suite (352 tests) and build check pass with stdin from /dev/null. Released as MINOR.
@@ -404,21 +423,7 @@ Acceptance criteria:
 
 ---
 
-### ✅ [DONE] F38: Dracula palette for the status line and the script preview
-
-> - **Note:** 2026-12-28, Review passed: palette constants only, dracula preview style with fallback, tests and README updated. Bump: PATCH
-
-Problem: the prefix label has a dull olive background, the highlighted keys are black on a white block, and the script preview uses the default highlighting style.
-
-Required: take the colors from the Dracula palette. In `src/tmuxctl.py` keep the palette as named constants and build every status style from them: bar `#282a36` (`#343746` while the prefix is held), inactive tab `#44475a`, text `#f8f8f2`, active tab `#bd93f9` with bold dark text, prefix label `#50fa7b` with bold dark text, next-key hints bold `#8be9fd` with underline and no background. In `src/scriptview.py` run `pygmentize` with `-O style=dracula` (format stays `terminal256`), retry without the style option when that fails, and keep the dim border lines.
-
-Acceptance criteria:
-- Status styles in `src/tmuxctl.py` reference the palette constants only; no raw color literals elsewhere.
-- Tests cover the new styles and the highlight retry without the style option.
-- `README.md` describes the new look; `python3 build.py --check` and the test suite pass.
-
----
-
+- ✅ [DONE] F38: Dracula palette for the status line and the script preview — *2026-12-28, Review passed: palette constants only, dracula preview style with fallback, tests and README updated. Bump: PATCH*
 - ✅ [DONE] F39: Cancel threshold auto-compaction from the run-pi extension — *2026-12-28, Review passed: handler, tests, README and real-pi check verified; suite and build check pass*
 - ✅ [DONE] D2: Restore run window history and the pending card when resuming a session — *2026-12-28, Design agreed: plain-text log replay and re-issue of the pending step, split into F40 and F41*
 - ✅ [DONE] F34: Prefix-mode look of the status line: highlighted Ctrl+b, accented keys, tinted bar — *2026-12-28, review passed: p(ause) hints, prefix-held highlight of name, keys and bar, PREFIX label removed; tests, build check pass; released v0.11.0* · depends: `F35`
