@@ -229,6 +229,13 @@ the tmux attach reads the real device path of that terminal (never the
 name `/dev/tty`, which tmux rejects). Without one, `run-pi` fails before
 starting any session.
 
+## Auto-compaction
+
+The bundled pi extension cancels pi's automatic compaction when the context
+fill passes pi's threshold (`session_before_compact` with reason `threshold`),
+so the operator alone decides when to compact. A manual `/compact` and pi's
+recovery from a context overflow (reason `overflow`) are left untouched.
+
 ## Exit codes
 
 | Code | Meaning |

@@ -1,3 +1,20 @@
+### 🔵 [WIP] F39: Cancel threshold auto-compaction from the run-pi extension
+
+> - **Note:** Code done; manual real-pi check pending
+
+Problem: pi compacts the context automatically when the fill passes its threshold, but the operator tracks the context limit and wants no automatic compaction. pi has no flag for it, and the zrun wrapper builds its own pi command, so launcher flags or a settings directory would not reach it.
+
+Required: in `src/ext/run_tool.js`, which both launch paths already load, handle `session_before_compact` and cancel it when `reason` is `threshold`; leave `manual` and `overflow` untouched. Describe the behavior in `README.md`.
+
+Acceptance criteria:
+- `tests/test_ext.py` covers cancel for `threshold` and no cancel for `manual` and `overflow`.
+- Manual check with a real pi: after the threshold cancel the session continues without a compaction retry loop; the result is noted in the task.
+- `python3 build.py --check` and the test suite pass.
+
+Progress: extension handler, harness/tests and README section committed; the manual check with a real pi (threshold cancel, no compaction retry loop) is still pending and needs an operator-run pi session.
+
+---
+
 ### 🎯 [NEXT] F40: Replay the run window log when a session is bound again
 
 > - **Note:** Bump: MINOR
@@ -26,21 +43,6 @@ Acceptance criteria:
 - After toggling `auto-start`, `auto-end` or `auto-reopen` from the menu or `ctl set`, the status line shows the new value within one refresh without a restart.
 - No second copy of the state is stored (no tmux user option).
 - Tests in `tests/test_ctl.py` and `tests/test_tmuxctl.py` cover the live text and the launch-time status-right format; `README.md` and `--help` rows stay consistent.
-
----
-
-### 🎯 [NEXT] F39: Cancel threshold auto-compaction from the run-pi extension
-
-> - **Note:** Bump: MINOR
-
-Problem: pi compacts the context automatically when the fill passes its threshold, but the operator tracks the context limit and wants no automatic compaction. pi has no flag for it, and the zrun wrapper builds its own pi command, so launcher flags or a settings directory would not reach it.
-
-Required: in `src/ext/run_tool.js`, which both launch paths already load, handle `session_before_compact` and cancel it when `reason` is `threshold`; leave `manual` and `overflow` untouched. Describe the behavior in `README.md`.
-
-Acceptance criteria:
-- `tests/test_ext.py` covers cancel for `threshold` and no cancel for `manual` and `overflow`.
-- Manual check with a real pi: after the threshold cancel the session continues without a compaction retry loop; the result is noted in the task.
-- `python3 build.py --check` and the test suite pass.
 
 ---
 

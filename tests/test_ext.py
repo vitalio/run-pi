@@ -83,6 +83,12 @@ class ExtensionTest(unittest.TestCase):
             {"kind": "run", "id": "c9", "params": {"script": "echo 3"}, "branch": []},
             {"kind": "event", "name": "session_start"},
             {"kind": "event", "name": "turn_start"},
+            {"kind": "event", "name": "session_before_compact",
+             "event": {"reason": "threshold"}},
+            {"kind": "event", "name": "session_before_compact", "event": {"reason": "manual"}},
+            {"kind": "event", "name": "session_before_compact",
+             "event": {"reason": "overflow"}},
+            {"kind": "event", "name": "session_before_compact"},
             {"kind": "end", "messages": [assistant(text("working"), call("x"))["message"]]},
             {"kind": "end", "messages": [assistant(text("[S2] DONE"))["message"]]},
             {"kind": "end", "messages": [assistant(text("All good.\n[S1] DONE: shipped"))["message"]]},
@@ -138,6 +144,14 @@ class ExtensionTest(unittest.TestCase):
             self.assertEqual(sorted(req), ["action", "state", "token"])
             self.assertEqual(req["token"], self.TOKEN)
         self.assertEqual(self.requests[-1]["action"], "state")
+
+    def test_threshold_compaction_is_canceled(self):
+        self.assertEqual(self.out[6]["returned"], {"cancel": True})
+
+    def test_manual_and_overflow_compaction_proceed(self):
+        for index, reason in ((7, "manual"), (8, "overflow"), (9, None)):
+            with self.subTest(reason=reason):
+                self.assertNotIn("returned", self.out[index])
 
     def test_socket_has_no_timeout(self):
         with open(SOURCE, encoding="utf-8") as handle:

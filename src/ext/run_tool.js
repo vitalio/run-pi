@@ -203,6 +203,11 @@ function register(pi, env, dir, opts) {
   }
   pi.on("session_start", () => notifyState("idle"));
   pi.on("turn_start", () => notifyState("idle"));
+
+  // The operator tracks the context limit, so automatic compaction at the fill
+  // threshold is canceled; manual /compact and overflow recovery stay with pi.
+  pi.on("session_before_compact", (event) =>
+    (event && event.reason === "threshold" ? { cancel: true } : undefined));
 }
 
 module.exports = (pi) => register(pi);
