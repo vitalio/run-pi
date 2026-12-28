@@ -1,4 +1,4 @@
-### 🎯 [NEXT] F55: Enable the host shell tab by default
+### 🔵 [WIP] F55: Enable the host shell tab by default
 
 > - **Note:** Bump: MINOR
 
@@ -11,6 +11,12 @@ Acceptance criteria:
 - `--shell off` and `shell = off` in the config turn it off.
 - `--help`, README and the ADR state the new default; the README help parity tests pass.
 - `python3 build.py --check` and the test suite pass.
+
+Test isolation (found while working on this task): with `shell` on by default every `LauncherCase` launch in `tests/test_launcher.py` resolves the real account shell (`shell_argv` falls back to `pwd`, since `self.env` has no `SHELL`), and `FAKE_TMUX` runs the `shell` / `collapsed` window command through `subprocess.run(["sh", "-c", ...])` with the inherited stdin, so a real login shell takes over the TTY of the pane running the suite and the suite hangs.
+- `LauncherCase.setUp` pins `shell = off` (tests that need the shell set it, as `ShellWindowTest` does with its stub `SHELL`).
+- `FAKE_TMUX` runs window commands with `stdin=subprocess.DEVNULL`, so no test can read the TTY.
+- `test_shell_off_leaves_session_unchanged` sets `shell = off` explicitly instead of relying on the default.
+- Acceptance: the suite passes without starting an interactive shell and without reading the TTY (for example `python3 -m unittest discover -s tests < /dev/null` finishes).
 
 ---
 
