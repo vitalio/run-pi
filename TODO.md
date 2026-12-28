@@ -1,24 +1,3 @@
-### 🔎 [REVIEW] F45: Live focus switch in the menu and a layout-dependent focus default
-
-> - **Note:** Focus is a live per-session menu switch; unset focus defaults to manual in split and auto in tabs
-
-Problem: the broker switches the visible window (tabs) or pane (split) on its own while `focus = auto`. In the split layout both panes are visible, and the automatic switching takes the keyboard away from the pane the operator works in. The setting `focus` exists but is read only at launch and is not in the session menu, unlike the auto-confirm switches.
-
-Design (agreed): 
-- The menu gets a `focus` entry with a check mark (automatic focus on), and `run-pi ctl set focus [on|off|toggle]` changes it for the current session only, in both layouts. It is a live host-side option stored like the other menu switches, so the container socket protocol still carries no settings action.
-- The broker reads the live value on every focus call instead of the launch value.
-- When `focus` is not set by flag or config, the default depends on the resolved layout: `manual` in `split`, `auto` in `tabs`. An explicit flag or config value always wins. Document the layout-dependent default in the README and `--help`.
-
-Affected: `src/config.py` (`focus` default and validator, `MENU_ITEMS`), `src/ctl.py` (`switch_state`, `set_switch`, `MENU_KEYS`), `src/tmuxctl.py` (`MENU_TEXT`, `MENU_SHORTCUTS`, menu flags), `src/broker.py` (`_focus`), `src/cli.py` (help rows), `README.md` (settings table, focus section, menu), `docs/adr/0001-architecture.md` (attention without focus switching).
-
-Acceptance criteria:
-- With `focus` unset, `split` never switches panes automatically and `tabs` still switches windows; an explicit `focus` value overrides the default in both layouts.
-- The menu shows the `focus` entry with its live state; toggling it from the menu or `ctl set focus` changes the broker behavior of the running session without a restart.
-- `ctl set focus` and the menu change nothing outside the session; the socket protocol gains no settings action.
-- Tests cover the layout-dependent default, the live toggle and the broker focus calls; README, --help rows and the help popup change together.
-
----
-
 ### 🎯 [NEXT] F44: Drawn tabs with expanded/collapsed state in the split layout
 
 > - **Note:** Bump: MINOR

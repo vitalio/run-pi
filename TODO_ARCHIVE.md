@@ -1,3 +1,24 @@
+### ✅ [DONE] F45: Live focus switch in the menu and a layout-dependent focus default
+
+> - **Note:** 2026-12-28, review passed: live focus switch and layout default verified; follow-up B13 recorded
+
+Problem: the broker switches the visible window (tabs) or pane (split) on its own while `focus = auto`. In the split layout both panes are visible, and the automatic switching takes the keyboard away from the pane the operator works in. The setting `focus` exists but is read only at launch and is not in the session menu, unlike the auto-confirm switches.
+
+Design (agreed): 
+- The menu gets a `focus` entry with a check mark (automatic focus on), and `run-pi ctl set focus [on|off|toggle]` changes it for the current session only, in both layouts. It is a live host-side option stored like the other menu switches, so the container socket protocol still carries no settings action.
+- The broker reads the live value on every focus call instead of the launch value.
+- When `focus` is not set by flag or config, the default depends on the resolved layout: `manual` in `split`, `auto` in `tabs`. An explicit flag or config value always wins. Document the layout-dependent default in the README and `--help`.
+
+Affected: `src/config.py` (`focus` default and validator, `MENU_ITEMS`), `src/ctl.py` (`switch_state`, `set_switch`, `MENU_KEYS`), `src/tmuxctl.py` (`MENU_TEXT`, `MENU_SHORTCUTS`, menu flags), `src/broker.py` (`_focus`), `src/cli.py` (help rows), `README.md` (settings table, focus section, menu), `docs/adr/0001-architecture.md` (attention without focus switching).
+
+Acceptance criteria:
+- With `focus` unset, `split` never switches panes automatically and `tabs` still switches windows; an explicit `focus` value overrides the default in both layouts.
+- The menu shows the `focus` entry with its live state; toggling it from the menu or `ctl set focus` changes the broker behavior of the running session without a restart.
+- `ctl set focus` and the menu change nothing outside the session; the socket protocol gains no settings action.
+- Tests cover the layout-dependent default, the live toggle and the broker focus calls; README, --help rows and the help popup change together.
+
+---
+
 ### ✅ [DONE] F43: Default layout auto and highlighted active pane title instead of border color
 
 > - **Note:** 2026-12-28, Review passed: default auto layout; active pane marked by title style; border lines equal; tests, docs and build verified
@@ -363,31 +384,7 @@ Acceptance criteria:
 
 ---
 
-### ✅ [DONE] F24: Clear status line and key help: Ctrl+b, p(ause), q(uit), readable settings
-
-> - **Depends on:** `B5`
-> - **Note:** 2026-12-27, review pass: status line, quit key, prefix mode colors verified; tests, build check and tmux style validity ok
-
-Problem: the status line shows "C-b: p pause | h help | m menu | start=clean end=20000". "C-b" is unclear, and "start=clean end=20000" does not say what it means or which modes exist.
-
-Required:
-- Write the prefix as "Ctrl+b" (map tmux key names to readable form) in the status line and help.
-- Show keys as p(ause), h(elp), m(enu), q(uit).
-- Add a quit key (config quit_key, default q, plus quit_chord like the other keys) that asks for confirmation and then ends the session cleanly (stops the agent and closes the tmux session).
-- Replace "start=... end=..." with self-explanatory text, for example "auto-start: off|clean" and "auto-end: up to N bytes", and document the allowed modes in the help popup and README.
-- Menu content (labels, check marks, explanations) belongs to the interactive menu task, not here.
-
-Acceptance criteria:
-- --help rows, README tables, help popup and tests change together.
-- Quit works from the key, and an unconfirmed quit changes nothing.
-
-Additional required (mode indication, like vi):
-- While the prefix is held, the whole status bar changes color and shows a mode label (for example PREFIX), via a client_prefix conditional on status-style; it returns to normal after the key.
-- Highlight each key letter of the hint individually (the p in p(ause), and so on) instead of reversing the whole hint block.
-- Tests cover the emitted conditional format; README documents the colors.
-
----
-
+- ✅ [DONE] F24: Clear status line and key help: Ctrl+b, p(ause), q(uit), readable settings — *2026-12-27, review pass: status line, quit key, prefix mode colors verified; tests, build check and tmux style validity ok* · depends: `B5`
 - ✅ [DONE] B5: Make the active tmux window tab clearly distinct from the status bar — *2026-12-27, review passed: distinct status/tab styles, tests and build check pass; release PATCH* · depends: `B7`
 - ✅ [DONE] B7: Keep focus on the agent window and return to it after a card — *2026-12-27, Review passed: run window created detached, agent window selected explicitly, stub-tmux test covers order; 185 tests pass.* · depends: `B6`
 - ✅ [DONE] B6: Menu 'Hold all steps' blanks the agent window — *2026-12-27, Review passed: menu and hold bindings capture ctl output and report via display-message; per-entry tests; 184 tests OK*
