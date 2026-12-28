@@ -1,3 +1,19 @@
+### 🎯 [NEXT] F55: Enable the host shell tab by default
+
+> - **Note:** Bump: MINOR
+
+Wish: the host shell tab is on by default, like `auto_reopen` since F51; today `shell` defaults to `off` (`src/config.py`, `run-pi config` shows `shell default off`), so the tab stays hidden unless a flag or config line enables it.
+
+Affected: the `shell` default in `src/config.py`; the `--shell` help row in `src/cli.py` and README together; the `shell` row of the README config table; statements on the shell default in `docs/adr/0001-architecture.md`; `tests/test_config.py` and any test that expects the default off.
+
+Acceptance criteria:
+- A fresh launch without `shell` set resolves to `on` (`run-pi config` shows `shell default on`): `tabs` gets the third window `[2] shell`, `split` the collapsed shell tab.
+- `--shell off` and `shell = off` in the config turn it off.
+- `--help`, README and the ADR state the new default; the README help parity tests pass.
+- `python3 build.py --check` and the test suite pass.
+
+---
+
 ### 🎯 [NEXT] F54: Three tab states shared by both layouts and a more visible prefix bar
 
 > - **Note:** Bump: MINOR
