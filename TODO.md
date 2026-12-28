@@ -1,3 +1,24 @@
+### 🎯 [NEXT] F49: Host shell tab in the session workdir
+
+> - **Depends on:** `F23`, `F44`, `F46`
+> - **Note:** Bump: MINOR
+
+Wish: besides the agent and run tabs, a third tab with a plain host terminal started in the session workdir, so the operator can run commands without leaving the session. First stage of `F27`.
+
+Scope:
+- Config key `shell` (on/off, default off) in `src/config.py`, with the matching flag, README and `--help` rows.
+- The shell window is a normal tmux window (new-window with the workdir as start directory, `src/tmuxctl.py`) running the operator login shell on the host; it never goes through the broker and never receives tokens or socket paths in its environment.
+- The `tabs` layout keeps the shell as a plain third window. Its placement inside the `split` layout belongs to the next stage; until then `split` may keep it as a separate tmux window.
+
+Independence: the shell is not part of the session steps or the broker; commands typed there never become steps and its state is not shown by the activity indication.
+
+Acceptance criteria:
+- With shell on, a third tab starts in the workdir; with it off the session is unchanged.
+- The shell environment carries no token or socket path.
+- Tests with a stub tmux cover the emitted commands for shell on and off; README, `--help` rows and the help popup change together.
+
+---
+
 ### 🎯 [NEXT] D5: Record the run window log replay decision in the architecture ADR
 
 Problem: `docs/adr/0001-architecture.md` does not describe the replay of finished steps when a session is bound again, nor the `run` calls it relies on (`run --show SESSION --json`, `run --show <ref> --script|--out`), so the ADR no longer matches the behavior in `src/replay.py`.
@@ -56,36 +77,46 @@ Outcome: an ADR in `docs/adr/` with the agreed protocol, and follow-up tasks for
 
 ---
 
-### 🎯 [NEXT] F27: Host shell tab in the session workdir with collapse and expand, and pane zoom
+### 🎯 [NEXT] F50: Expand and collapse the shell pane in the split layout
 
-> - **Depends on:** `F23`, `F44`, `F46`
+> - **Depends on:** `F49`
 > - **Note:** Bump: MINOR
 
-Wish: besides the agent and run tabs, a third tab with a plain host terminal started in the session workdir, so the operator can run commands without leaving the session; and in the split layout, any pane can be zoomed to the full screen and back.
+Wish: in the `split` layout the shell tab from `F49` is expanded and collapsed like the other drawn tabs. Second stage of `F27`.
 
-Design (agreed): panes are expanded or collapsed (see the drawn tabs task). In `split` the shell pane, when expanded, always takes the right place; agent and run share the left place and the operator switches them by clicking their tabs (a click expands the tab in its place and collapses the one that held it). Collapsing the shell keeps its tab and its process; agent (left) and run (right) are shown again. While the shell is expanded the left place works like the single window of the `tabs` layout: `confirm` expands run and `reply` expands agent in the left place. The `tabs` layout keeps the shell as a plain third window.
+Design (agreed): panes are expanded or collapsed (see the drawn tabs task). In `split` the shell pane, when expanded, always takes the right place; agent and run share the left place and the operator switches them by clicking their tabs (a click expands the tab in its place and collapses the one that held it). Collapsing the shell keeps its tab and its process; agent (left) and run (right) are shown again. While the shell is expanded the left place works like the single window of the `tabs` layout: `confirm` expands run and `reply` expands agent in the left place.
 
 Focus with the shell expanded (agreed):
 - Expanding the shell tab selects the shell pane.
-- While the shell pane is the active pane, broker focus calls (`focus = auto`) only switch which of agent and run is shown in the left place; the active pane stays the shell.
+- While the shell pane is the active pane, broker focus calls (`focus = auto`, `_focus` in `src/broker.py`) only switch which of agent and run is shown in the left place; the active pane stays the shell.
 - Once the operator selects the left pane (tab click or tmux keys), focus calls move the focus again as usual.
 - State labels, bells and goto keep working; goto is an explicit operator action and moves the focus.
 
 Notes:
-- The shell window is a normal tmux window (new-window with the workdir as start directory) running the operator login shell on the host; it never goes through the broker and never receives tokens or socket paths in its environment.
-- Collapsed panes live in a hidden holding window and are moved with swap-pane or join-pane; broker focus calls follow the moved panes by pane id.
-- Zoom is native tmux (resize-pane -Z, default prefix + z) once panes share one window; add it to the key help and optionally a configurable key.
-- Config: key shell (on/off, default off), key for the shell tab toggle.
+- Collapsed panes live in a hidden holding window and are moved with swap-pane or join-pane (`src/tmuxctl.py`); broker focus calls follow the moved panes by pane id.
+- Config: key for the shell tab toggle (`src/config.py`).
 
 Acceptance criteria:
-- With shell on, a third tab starts in the workdir; with it off the session is unchanged.
 - In `split` a click on the shell tab expands it in the right place and selects it, and a second click collapses it; agent and run return to their places; the shell process survives collapsing.
 - With the shell expanded, clicks on agent and run switch the left place.
 - With the shell expanded and active, confirm and reply switch the left place only and the shell stays the active pane; after the operator selects the left pane, they move the focus as usual.
-- Zoom and un-zoom work in the split layout and are listed in the key help.
-- Tests with a stub tmux cover the emitted commands, collapse and expand, and the broker focus calls with the shell active and after the operator selects the left pane; README, --help rows and the help popup change together.
+- Tests with a stub tmux cover collapse and expand and the broker focus calls with the shell active and after the operator selects the left pane; README, `--help` rows and the help popup change together.
 
-Independence: the shell is not part of the session steps or the broker; commands typed there never become steps and its state is not shown by the activity indication.
+---
+
+### 🎯 [NEXT] F27: Pane zoom in the split layout with the host shell tab
+
+> - **Depends on:** `F50`
+> - **Note:** Bump: MINOR
+
+Wish: in the split layout any pane, including the host shell pane, can be zoomed to the full screen and back. Closing stage of the host shell initiative: `F49` adds the shell tab, `F50` expands and collapses it in `split`.
+
+Notes:
+- Zoom is native tmux (resize-pane -Z, default prefix + z) once panes share one window; add it to the key help and optionally a configurable key (`src/config.py`, help popup in `src/tmuxctl.py`).
+
+Acceptance criteria:
+- Zoom and un-zoom work in the split layout for agent, run and an expanded shell pane, and are listed in the key help.
+- Tests with a stub tmux cover the emitted commands; README, `--help` rows and the help popup change together.
 
 ---
 
