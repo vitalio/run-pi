@@ -78,7 +78,7 @@ DRACULA_CURRENT_LINE = "#44475a"
 DRACULA_COMMENT = "#6272a4"
 DRACULA_FOREGROUND = "#f8f8f2"
 DRACULA_PURPLE = "#bd93f9"
-DRACULA_GREEN = "#50fa7b"
+DRACULA_PINK = "#ff79c6"
 DRACULA_ORANGE = "#ffb86c"
 DRACULA_YELLOW = "#f1fa8c"
 BAR_BG = DRACULA_BACKGROUND
@@ -88,7 +88,7 @@ TAB_STYLE = "fg=%s,bg=%s" % (DRACULA_FOREGROUND, DRACULA_CURRENT_LINE)
 CURRENT_TAB_STYLE = "fg=%s,bg=%s,bold" % (DRACULA_BACKGROUND, DRACULA_PURPLE)
 # Styles used inside `#{?client_prefix,...}` separate attributes with spaces:
 # a comma would end the conditional branch. Keys keep the bar background.
-PREFIX_NAME_STYLE = "fg=%s bg=%s bold" % (DRACULA_BACKGROUND, DRACULA_GREEN)
+PREFIX_NAME_STYLE = "fg=%s bg=%s bold" % (DRACULA_BACKGROUND, DRACULA_PINK)
 PREFIX_KEY_STYLE = "fg=%s bold underscore" % DRACULA_YELLOW
 # Status line indicator label while auto-start or auto-end confirms steps by itself.
 AUTO_STYLE = "fg=%s,bg=%s,bold" % (DRACULA_BACKGROUND, DRACULA_ORANGE)
@@ -201,10 +201,10 @@ def readable_key(name):
 
 
 def _hint(key, action, mark):
-    """`p(ause)` when the key starts the label, else `Alt+x:pause`; `mark` wraps the key."""
+    """`pause` with `mark` around the first letter when it is the key, else `Alt+x:pause`."""
     label = ACTION_LABELS[action]
     if len(key) == 1 and label.startswith(key):
-        return "%s(%s)" % (mark % key, label[1:])
+        return mark % key + label[1:]
     return "%s:%s" % (mark % readable_key(key), label)
 
 
@@ -214,19 +214,29 @@ def active_bindings(settings, split=False):
             if (b[0] != "shell" or settings["shell"] == "on") and (b[0] != "zoom" or split)]
 
 
+def _hint_bindings(settings, split=False):
+    """Bindings named in the key hint: the shell key only with the mouse off.
+
+    With the mouse on a click reaches the shell tab, so the hint stays short;
+    the key itself stays bound either way.
+    """
+    return [b for b in active_bindings(settings, split)
+            if b[0] != "shell" or settings["mouse"] == "off"]
+
+
 def key_hint(settings, key_mark="%s", prefix_mark="%s", split=False):
-    """Effective keys, e.g. `Ctrl+b, then p(ause) Tab:goto h(elp) m(enu) q(uit)`.
+    """Effective keys, e.g. `Ctrl+b: pause goto interrupt help menu quit`.
 
     `prefix_mark` wraps the prefix name and `key_mark` each key pressed after
-    the prefix; chords need no prefix, stay unmarked and follow after `|`.
-    `split` adds the zoom key of the split layout.
+    the prefix (the first letter of its word); chords need no prefix, stay
+    unmarked and follow after `|`. `split` adds the zoom key of the split layout.
     """
-    bindings = active_bindings(settings, split)
+    bindings = _hint_bindings(settings, split)
     prefixed = [_hint(settings[k], a, key_mark) for a, k, _ in bindings if settings[k]]
     chords = [_hint(settings[c], a, "%s") for a, _, c in bindings if settings[c]]
     parts = []
     if prefixed:
-        head = (prefix_mark % readable_key(settings["prefix"]) + ", then "
+        head = (prefix_mark % readable_key(settings["prefix"]) + ": "
                 if settings["prefix"] else "")
         parts.append(head + " ".join(prefixed))
     parts += chords

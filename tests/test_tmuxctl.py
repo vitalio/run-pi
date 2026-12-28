@@ -118,13 +118,13 @@ class AttentionTest(helpers.TmpDirCase):
     def test_key_hint_words(self):
         s = dict(defaults(), shell="off")
         self.assertEqual(tmuxctl.key_hint(s),
-                         "Ctrl+b, then p(ause) Tab:goto i(nterrupt) h(elp) m(enu) q(uit)")
+                         "Ctrl+b: pause goto interrupt help menu quit")
         self.assertEqual(tmuxctl.key_hint(dict(s, hold_key="x", menu_chord="F6"), "<%s>", "[%s]"),
-                         "[Ctrl+b], then <x>:pause <Tab>:goto <i>(nterrupt) <h>(elp) <m>(enu) "
-                         "<q>(uit) | F6:menu")
+                         "[Ctrl+b]: <x>:pause <g>oto <i>nterrupt <h>elp <m>enu <q>uit | F6:menu")
+        self.assertEqual(tmuxctl.key_hint(dict(s, goto_key="Tab"), "<%s>"),
+                         "Ctrl+b: <p>ause <Tab>:goto <i>nterrupt <h>elp <m>enu <q>uit")
         self.assertEqual(tmuxctl.key_hint(dict(s, interrupt_key="C-x", interrupt_chord="F8")),
-                         "Ctrl+b, then p(ause) Tab:goto Ctrl+x:interrupt h(elp) m(enu) q(uit) "
-                         "| F8:interrupt")
+                         "Ctrl+b: pause goto Ctrl+x:interrupt help menu quit | F8:interrupt")
 
 
 def render_condition(text, name, truth):
@@ -157,16 +157,15 @@ class StatusFormatTest(unittest.TestCase):
 
     def test_normal_format_is_plain_text(self):
         text = render(tmuxctl.status_format(dict(defaults(), shell="off"), "x"), False)
-        self.assertEqual(text, "Ctrl+b, then p(ause) Tab:goto i(nterrupt) h(elp) m(enu) q(uit)"
-                         + self.STATE)
+        self.assertEqual(text, "Ctrl+b: pause goto interrupt help menu quit" + self.STATE)
 
     def test_prefix_held_format_highlights_prefix_and_keys(self):
         text = render(tmuxctl.status_format(dict(defaults(), quit_chord="F12", shell="off"), "x"),
                       True)
         key = "#[%s]%%s#[default]" % tmuxctl.PREFIX_KEY_STYLE
-        self.assertEqual(text, "#[%s] Ctrl+b #[default], then " % tmuxctl.PREFIX_NAME_STYLE
-                         + "%s(ause) %s:goto %s(nterrupt) %s(elp) %s(enu) %s(uit) | F12:quit" % (
-                             key % "p", key % "Tab", key % "i", key % "h", key % "m", key % "q")
+        self.assertEqual(text, "#[%s] Ctrl+b #[default]: " % tmuxctl.PREFIX_NAME_STYLE
+                         + "%sause %soto %snterrupt %selp %senu %suit | F12:quit" % (
+                             key % "p", key % "g", key % "i", key % "h", key % "m", key % "q")
                          + self.STATE)
 
     def test_format_without_keys_is_only_the_live_state(self):
@@ -197,7 +196,7 @@ class StatusFormatTest(unittest.TestCase):
         self.assertEqual(render(style, True), "fg=#f8f8f2,bg=#6272a4")
         self.assertEqual(tmuxctl.TAB_STYLE, "fg=#f8f8f2,bg=#44475a")
         self.assertEqual(tmuxctl.CURRENT_TAB_STYLE, "fg=#282a36,bg=#bd93f9,bold")
-        self.assertEqual(tmuxctl.PREFIX_NAME_STYLE, "fg=#282a36 bg=#50fa7b bold")
+        self.assertEqual(tmuxctl.PREFIX_NAME_STYLE, "fg=#282a36 bg=#ff79c6 bold")
         self.assertEqual(tmuxctl.PREFIX_KEY_STYLE, "fg=#f1fa8c bold underscore")
         self.assertFalse(hasattr(tmuxctl, "COLLAPSED_TAB_STYLE"))
         self.assertFalse(hasattr(tmuxctl, "DRACULA_PREFIX_BACKGROUND"))
@@ -597,11 +596,12 @@ class ShellPaneTest(helpers.TmpDirCase):
                 ui = [c[3:] for c in tmuxctl.Tmux("S1", panes=panes).ui_commands(on, ["ctl"])]
                 self.assertEqual([c for c in ui if c[:2] == ["bind-key", "s"]],
                                  [["bind-key", "s"] + want])
-        off = dict(defaults(), shell="off")
-        off = tmuxctl.Tmux("S1").ui_commands(off, ["ctl"])
+        off_settings = dict(defaults(), shell="off")
+        off = tmuxctl.Tmux("S1").ui_commands(off_settings, ["ctl"])
         self.assertEqual([c for c in off if c[3:5] == ["bind-key", "s"]], [])
-        self.assertEqual(tmuxctl.key_hint(on).count("s(hell)"), 1)
-        self.assertEqual(tmuxctl.key_hint(dict(defaults(), shell="off")).count("s(hell)"), 0)
+        self.assertEqual(tmuxctl.key_hint(on).count("shell"), 0)
+        self.assertEqual(tmuxctl.key_hint(dict(on, mouse="off")).count(" shell"), 1)
+        self.assertEqual(tmuxctl.key_hint(dict(off_settings, mouse="off")).count("shell"), 0)
 
     def test_zoom_key_binds_only_in_split(self):
         def binds(settings, panes):
@@ -616,15 +616,15 @@ class ShellPaneTest(helpers.TmpDirCase):
     def test_zoom_hint_only_in_split(self):
         s = dict(defaults(), shell="off")
         self.assertEqual(tmuxctl.key_hint(s, split=True),
-                         "Ctrl+b, then p(ause) Tab:goto i(nterrupt) h(elp) m(enu) q(uit) z(oom)")
+                         "Ctrl+b: pause goto interrupt help menu quit zoom")
         self.assertEqual(tmuxctl.key_hint(dict(s, zoom_chord="F9"), split=True).count("F9:zoom"), 1)
-        self.assertEqual(tmuxctl.hint_line(s).count("z(oom)"), 0)
-        self.assertEqual(tmuxctl.hint_line(s, split=True).count("z(oom)"), 1)
+        self.assertEqual(tmuxctl.hint_line(s).count("zoom"), 0)
+        self.assertEqual(tmuxctl.hint_line(s, split=True).count(" zoom "), 1)
         for panes, want in ((self.PANES, 1), (None, 0)):
             with self.subTest(split=bool(panes)):
                 ui = tmuxctl.Tmux("S1", panes=panes).ui_commands(s, ["ctl"])
                 (right,) = [c[-1] for c in ui if "status-right" in c]
-                self.assertEqual(right.count("oom)"), want)
+                self.assertEqual(render(right, False).count(" zoom "), want)
 
 
 if __name__ == "__main__":

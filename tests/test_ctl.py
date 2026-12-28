@@ -221,19 +221,19 @@ class TmuxUiTest(unittest.TestCase):
         self.assertEqual(menu[5:7], ["run-shell", "-b"])
         self.assertIn("ctl -s S1 menu ", menu[7])
         self.assertIn("--ctl-cmd", menu[7])
-        (goto,) = self.find(cmds, "bind-key", "Tab")
+        (goto,) = self.find(cmds, "bind-key", "g")
         self.assertIn("ctl -s S1 goto --tmux tmux", goto[7])
         self.assertEqual(len(self.find(cmds, "bind-key")), 6)
         for key in ("F9", "F10"):
             self.assertEqual(self.find(cmds, "bind-key", key), [])
         (status,) = self.find(cmds, "set-option", "status-right")
         k = tmuxctl.PREFIX_KEY_MARK
-        hint = "%s(ause) %s:goto %s(nterrupt) %s(elp) %s(enu) %s(uit)" % (
-            k % "p", k % "Tab", k % "i", k % "h", k % "m", k % "q")
+        hint = "%sause %soto %snterrupt %selp %senu %suit" % (
+            k % "p", k % "g", k % "i", k % "h", k % "m", k % "q")
         live = shlex.join(self.CTL + ["status", "--auto-start", "off", "--auto-end-bytes",
                                       "0", "--auto-reopen", "on", "--auto-max-steps", "0"])
         self.assertEqual(status[-1], tmuxctl.STATE_LINE + tmuxctl.PREFIX_NAME_MARK % "Ctrl+b"
-                         + ", then " + hint + " #(%s)" % live)
+                         + ": " + hint + " #(%s)" % live)
         options = [c[c.index("set-option") + 1:] for c in self.find(cmds, "set-option")]
         self.assertEqual([o for o in options if any(a.startswith("@") for a in o)], [])
 
@@ -289,7 +289,7 @@ class TmuxUiTest(unittest.TestCase):
     def test_status_text_for_custom_prefix(self):
         cmds = self.cmds(prefix="C-a", hold_key="x", help_key=None, menu_chord="F6")
         (status,) = self.find(cmds, "set-option", "status-right")
-        self.assertIn(tmuxctl.PREFIX_NAME_MARK % "Ctrl+a" + ", then "
+        self.assertIn(tmuxctl.PREFIX_NAME_MARK % "Ctrl+a" + ": "
                       + tmuxctl.PREFIX_KEY_MARK % "x" + ":pause ", status[-1])
         self.assertIn(" | F6:menu #(", status[-1])
         self.assertNotIn("Ctrl+b", status[-1])
@@ -413,13 +413,13 @@ class TmuxUiTest(unittest.TestCase):
     def test_help_popup_carries_effective_keys(self):
         cmds = self.cmds(hold_key="x", menu_key="y", prefix="C-a")
         (menu,) = self.find(cmds, "bind-key", "y")
-        self.assertIn("--prefix C-a --hold-key x --goto-key Tab --help-key h --menu-key y", menu[7])
+        self.assertIn("--prefix C-a --hold-key x --goto-key g --help-key h --menu-key y", menu[7])
         cmds = self.cmds(hold_key=None)
         (menu,) = self.find(cmds, "bind-key", "m")
         self.assertIn("--hold-key none", " ".join(menu))
         (popup,) = [e[2] for e in self.menu_entries(hold_key="x", menu_key="y", prefix="C-a")
                     if "ctl -s S1 help" in e[2]]
-        self.assertIn("--prefix C-a --hold-key x --goto-key Tab --help-key h --menu-key y", popup)
+        self.assertIn("--prefix C-a --hold-key x --goto-key g --help-key h --menu-key y", popup)
 
     def test_disabled_keys(self):
         cmds = self.cmds(hold_key=None, goto_key=None, help_key=None, menu_key=None,

@@ -117,7 +117,7 @@ SCHEMA = {
     "bell_reply": ("off", _choice(("on", "off"))),
     "prefix": ("C-b", _tmux_key),
     "hold_key": ("p", _tmux_key),
-    "goto_key": ("Tab", _tmux_key),
+    "goto_key": ("g", _tmux_key),
     "help_key": ("h", _tmux_key),
     "menu_key": ("m", _tmux_key),
     "quit_key": ("q", _tmux_key),

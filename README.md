@@ -160,7 +160,7 @@ auto_allow = docs, tests
 | `bell_reply` | `off` | `on` rings the tmux bell on the agent window when the model waits for you (`[reply]`). |
 | `prefix` | `C-b` | tmux prefix key. |
 | `hold_key` | `p` | Key after the prefix: hold the next step. |
-| `goto_key` | `Tab` | Key after the prefix: select the window that needs attention (confirm first, then reply). |
+| `goto_key` | `g` | Key after the prefix: select the window that needs attention (confirm first, then reply). |
 | `help_key` | `h` | Key after the prefix: help popup. |
 | `menu_key` | `m` | Key after the prefix: menu. |
 | `quit_key` | `q` | Key after the prefix: confirm, then stop the agent and close the session. |
@@ -177,10 +177,12 @@ auto_allow = docs, tests
 | `zoom_chord` | `none` | Prefix-less binding for zoom. |
 
 Keys inside the tmux session are pressed after the prefix. `none` disables a
-key. The status line shows the prefix as `Ctrl+b`, the keys as `p(ause)`,
-`Tab:goto`, `i(nterrupt)`, `h(elp)`, `m(enu)`, `q(uit)`, `s(hell)` with
-`shell = on`, and `z(oom)` in `split` (the letter before the parenthesis is
-the key). After the keys an `auto` indicator (bold dark text on orange
+key. The status line shows the keys as one short line,
+`Ctrl+b: pause goto interrupt help menu quit`, plus `zoom` in `split` and
+`shell` with `shell = on` and `mouse = off` (with the mouse on a click reaches
+the shell tab; the key stays bound). The first letter of each word is the key;
+a key that is not that letter shows as `x:pause`, and chords follow after `|`
+(`F6:menu`). After the keys an `auto` indicator (bold dark text on orange
 `#ffb86c`) lights up while auto-start or auto-end is on (`auto_start` is
 not `off` or `auto_end_bytes` is above 0; auto-reopen does not count); with
 both off no indicator is shown.
@@ -233,8 +235,8 @@ collapsed one with `▁` (a minimized window); each takes one cell, so labels
 stay aligned.
 In `tabs` the current window is the active tab and every other window is
 collapsed, so tabs read `▣ agent` and `▁ run`.
-While the prefix is held the prefix name turns into a bold dark label on green
-(`#50fa7b`), the keys that can be pressed next (the first letters and `Tab`)
+While the prefix is held the prefix name turns into a bold dark label on pink
+(`#ff79c6`), the keys that can be pressed next (the first letters)
 turn bold underlined yellow (`#f1fa8c`) without a background, and the whole
 bar turns to `#6272a4`; tabs keep their colors, and the highlight ends after
 the key. With the mouse on, terminal text selection needs Shift+drag.
@@ -352,7 +354,7 @@ with `layout = split`).
 
 `bell_confirm` and `bell_reply` ring the tmux bell on the matching window so
 its tab flashes; `[running]` never rings. The goto key (`goto_key`, default
-`Tab` after the prefix; `goto_chord` for a prefix-less binding; also the menu
+`g` after the prefix; `goto_chord` for a prefix-less binding; also the menu
 entry `goto` and `run-pi ctl -s SESSION goto`) selects the window that needs
 attention, confirm first, then reply, and does nothing when none waits. With
 `-- CMD...` the agent tab shows `[confirm]` from the start until the agent

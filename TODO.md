@@ -1,7 +1,7 @@
 ### 🔎 [REVIEW] F54: Three tab states shared by both layouts and a more visible prefix bar
 
 > - **Depends on:** `F27`
-> - **Note:** Tabs drop the window index and use the window and minimized-window marks; an inactive shell tab click only selects the shell
+> - **Note:** Short key hint with highlighted first letters, goto on g, shell named only with the mouse off, pink prefix label
 
 Problem: in `split` a collapsed tab (`COLLAPSED_TAB_STYLE`, `#6272a4` on `#44475a`) is hard to read, and both expanded tabs use the active style (`PANE_TAB_STYLE`), so the tab bar does not show which pane is active and does not match the pane titles (`PANE_TITLE_STYLE`). The prefix bar background (`PREFIX_BAR_BG`, `#343746` against `#282a36`) is barely visible.
 
@@ -28,6 +28,8 @@ Live check (tmux 3.4, en_US.UTF-8): chosen glyphs `▾` (U+25BE) expanded and `�
 Rework (operator decision): disclosure triangles `▾`/`▸` read as directions in a tab bar and confuse; a collapsed tab now starts with `_` (like a minimized window) and an expanded tab keeps a one-cell blank in its place, so labels stay aligned.
 
 Rework 2 (operator decision): tabs drop the `[N]` window index and read `▣ agent` / `▁ run` (`▣` U+25A3 expanded, `▁` U+2581 collapsed like a minimized window; one cell each in tmux 3.4 and wcwidth, East Asian Width `A`). A click on an expanded but inactive shell tab only selects the shell pane; only a click on the active shell collapses it; the shell key keeps toggling.
+
+Rework 3 (operator decision): the key hint reads `Ctrl+b: pause goto interrupt help menu quit zoom` with the first letter of each word as the key (a key that is not that letter shows as `x:pause`); `shell` is named only with `mouse = off`, the key stays bound. The default `goto_key` becomes `g` so its word matches the key. The prefix name label changes from green to pink `#ff79c6` (`DRACULA_PINK`), replacing the earlier agreed unchanged label.
 
 ---
 
