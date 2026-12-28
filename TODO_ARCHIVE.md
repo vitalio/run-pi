@@ -1,3 +1,21 @@
+### ✅ [DONE] B16: Reopen of a completed session still asks with auto_reopen on
+
+> - **Note:** 2026-12-28, review passed: auto_reopen exported as on/off; verified against run --config, build check and 351 tests; released as PATCH
+
+Problem: with `auto_reopen = on` (the default since F51, `run-pi config` shows `auto_reopen default on`) the operator still gets the reopen question when the agent continues a completed or archived session. Likely cause (not verified): `build_env` in `src/runcli.py` exports `RUN_BLOCK_AUTO_CONFIRM_REOPEN` as `1`/`0`, while `run -h` (run 0.78.2) documents `RUN_BLOCK_AUTO_CONFIRM_REOPEN=off|on`.
+
+Required first: confirm the cause against `run` (for example a reopen of a completed scratch session with each value); if the cause differs, record the finding in this task before fixing.
+
+Acceptance criteria:
+- With `auto_reopen = on` the broker reopen (`_reopen` in `src/broker.py`, `RunCli.reopen` in `src/runcli.py`) proceeds without the question; with `off` the question stays.
+- The exported value matches the documented `run` contract; `tests/test_runcli.py` asserts the exact values for both settings.
+- The ADR statement on the `auto_reopen` mapping in `docs/adr/0001-architecture.md` matches the code.
+- `python3 build.py --check` and the test suite pass.
+
+Finding (confirmed): `run --config` (run 0.78.2) reports `auto_confirm_reopen off (default)` for `RUN_BLOCK_AUTO_CONFIRM_REOPEN=1` and `=0`, and `on (env)` / `off (env)` for `on` / `off`; the exported `1` was ignored, so `run --reopen` always asked.
+
+---
+
 ### ✅ [DONE] F50: Expand and collapse the shell pane in the split layout
 
 > - **Depends on:** `F49`
@@ -404,16 +422,7 @@ Progress: extension handler, harness/tests and README section committed; the man
 
 ---
 
-### ✅ [DONE] D2: Restore run window history and the pending card when resuming a session
-
-> - **Note:** 2026-12-28, Design agreed: plain-text log replay and re-issue of the pending step, split into F40 and F41
-
-Wish: when a session is bound again with -s, the run window should show the earlier log with all cards, and if the session stopped on a card that needs confirmation, show that same card and wait at that point.
-
-To settle: which data the step store already keeps (cards, outputs, pending confirmation), whether the card renderer can replay a finished step, how a pending confirmation is detected and re-issued to the agent, and what changes the owning step-runner needs. Split into follow-up tasks per repository once feasibility is known.
-
----
-
+- ✅ [DONE] D2: Restore run window history and the pending card when resuming a session — *2026-12-28, Design agreed: plain-text log replay and re-issue of the pending step, split into F40 and F41*
 - ✅ [DONE] F34: Prefix-mode look of the status line: highlighted Ctrl+b, accented keys, tinted bar — *2026-12-28, review passed: p(ause) hints, prefix-held highlight of name, keys and bar, PREFIX label removed; tests, build check pass; released v0.11.0* · depends: `F35`
 - ✅ [DONE] B11: Flaky test_wrong_peer_uid: client sendall hits BrokenPipe — *2026-12-28, Review passed: broker drains the request before the forbidden-peer reply; 237 tests pass, 200/200 stable runs; released as PATCH*
 - ✅ [DONE] F36: Script view header as a full-width line of box-drawing characters — *2026-12-28, review passed: header and footer use box-drawing rule at full width, SCRIPT_MIN_WIDTH kept; tests, build and todo check pass*
