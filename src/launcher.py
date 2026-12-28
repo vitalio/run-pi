@@ -374,7 +374,8 @@ def _run_locked(layout, settings, runcli, env, contract, plan, tmux, run_bin,
     Menu and `ctl set` overrides of an earlier launch are cleared first.
     The handoff is written after the agent pane (and the shell pane) exist,
     so it can carry their pane ids; the broker in the run pane reads its own
-    id from TMUX_PANE.
+    id from TMUX_PANE. The commands after the panes exist run as one tmux
+    batch; attach stays a separate call on the terminal.
     """
     start, finish, split = plan
     token = secrets.token_hex(32)
@@ -397,8 +398,8 @@ def _run_locked(layout, settings, runcli, env, contract, plan, tmux, run_bin,
             run = tmux.execute(start[-2], child).strip()
             tmux.execute(start[-1], child)
             commands = finish(panes_from(heads[0], run, *heads[1:]) if split else None)
-            for argv in commands[:-1]:
-                tmux.execute(argv, child)
+            if len(commands) > 1:
+                tmux.execute(tmux.batch(commands[:-1]), child)
         except TmuxError as exc:
             raise LauncherError(str(exc))
         return subprocess.run(commands[-1], env=child, stdin=tty).returncode

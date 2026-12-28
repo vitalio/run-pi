@@ -648,5 +648,21 @@ class ShellPaneTest(helpers.TmpDirCase):
                 self.assertEqual(plain(right).count(" zoom "), want)
 
 
+class BatchTest(unittest.TestCase):
+    def test_batch_joins_commands_of_one_server(self):
+        from tmuxctl import Tmux
+        tmux = Tmux("S1", "tm")
+        self.assertEqual(tmux.batch([tmux.argv("a", "1"), tmux.argv("b")]),
+                         ["tm", "-L", "run-pi-S1", "a", "1", ";", "b"])
+
+    def test_batch_rejects_empty_or_foreign_commands(self):
+        from tmuxctl import Tmux
+        tmux = Tmux("S1", "tm")
+        for commands in ([], [["tm", "-L", "other", "a"]], [["a"]]):
+            with self.subTest(commands=commands):
+                with self.assertRaises(ValueError):
+                    tmux.batch(commands)
+
+
 if __name__ == "__main__":
     unittest.main()

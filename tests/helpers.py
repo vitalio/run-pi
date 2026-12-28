@@ -152,6 +152,25 @@ def make_fake_run(directory):
     return path
 
 
+def split_batch(argv):
+    """Split a logged tmux argv `-L NAME CMD ; CMD ...` into one argv per command.
+
+    The start chain (`start-server ; ... ; new-session`) stays one entry: it
+    is a single command of the launch plan, unlike a `Tmux.batch` invocation.
+    """
+    head, rest = argv[:2], argv[2:]
+    if ";" not in rest or rest[:1] == ["start-server"]:
+        return [argv]
+    out, cur = [], []
+    for arg in rest:
+        if arg == ";":
+            out.append(head + cur)
+            cur = []
+        else:
+            cur.append(arg)
+    return out + [head + cur]
+
+
 def make_stub_tmux(tmp, windows="", tty=""):
     """Executable that appends its argv as a JSON line to `<tmp>/tmux.log`.
 

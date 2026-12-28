@@ -298,6 +298,9 @@ The launcher writes the handoff after `new-session` (and the shell window),
 so it carries the agent (and shell) pane id; the broker reads its own (run)
 pane id from `TMUX_PANE`. Key bindings and the menu are created after all
 panes exist and pass the ids to `ctl` as `--panes AGENT,RUN[,SHELL]`.
+In both layouts the options and bindings after the panes exist go to tmux as
+one `;`-joined invocation (`Tmux.batch`), which stops at the first failing
+command; `attach-session` stays a separate call on the terminal.
 `@runpi_state` becomes a pane option, and the
 pane option `@runpi_name` names the pane in the border title (programs in
 the pane cannot overwrite it, unlike the pane title). The border format picks

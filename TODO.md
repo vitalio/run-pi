@@ -1,6 +1,6 @@
-### 🎯 [NEXT] B18: Launcher spawns one tmux process per command
+### 🔎 [REVIEW] B18: Launcher spawns one tmux process per command
 
-> - **Note:** Bump: PATCH
+> - **Note:** Post-pane tmux options and bindings run as one batched invocation; launch makes 5 tmux calls; test_launcher ~29s (was ~87s)
 
 Problem: `launcher.launch()` starts a separate `tmux` process for every look
 option and key binding (34 child processes per launch). In the tests each one
@@ -36,6 +36,21 @@ Acceptance criteria:
 - `python3 build.py`, `python3 build.py --check`, `sh install.sh --yes >/dev/null`
   and the full test suite pass; README/`--help` tables stay consistent.
 - `tests/test_launcher.py` runtime drops substantially.
+
+---
+
+### 🎯 [NEXT] F61: Keep the prefix hint letters in the bar text color while the prefix is held
+
+> - **Note:** Bump: PATCH
+
+Wish: while the tmux prefix is held, the hint letters (and the prefix name label) keep the same text color as the rest of the hint word; only their background is the accent, the text is not turned dark.
+
+Affected: `PREFIX_NAME_STYLE`, `PREFIX_KEY_STYLE` and the comments around them in `src/tmuxctl.py`, the README status line description, tests in `tests/test_tmuxctl.py`.
+
+Acceptance criteria:
+- `PREFIX_NAME_STYLE` and `PREFIX_KEY_STYLE` set no dark `fg`; the text inherits the bar text color, bold and the accent backgrounds stay.
+- The README and the comments describe the new look.
+- The repository verification commands and the test suite pass.
 
 ---
 

@@ -599,6 +599,17 @@ class Tmux:
     def attach(self):
         return self.argv("attach-session", "-t", self.name)
 
+    def batch(self, commands):
+        """One argv running `commands` (argv lists of this server) in order.
+
+        tmux runs the `;`-separated commands one after another and stops at
+        the first failing one, exiting non-zero with its error.
+        """
+        prefix = self.argv()
+        if not commands or any(c[:len(prefix)] != prefix for c in commands):
+            raise ValueError("batch needs argv lists of %s" % self.name)
+        return self.argv(*_chain([c[len(prefix):] for c in commands]))
+
     def execute(self, argv, env):
         try:
             proc = subprocess.run(argv, env=env, capture_output=True, text=True)

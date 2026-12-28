@@ -9,7 +9,7 @@ import sys
 import unittest
 from unittest import mock
 
-from helpers import TmpDirCase, make_fake_run
+from helpers import TmpDirCase, make_fake_run, split_batch
 import launcher
 from config import defaults
 from launcher import LauncherError
@@ -33,6 +33,9 @@ if cmd[0] in ("new-window", "split-window") and "--serve-pane" in cmd[-1]:
     entry["handoff_mode"] = oct(os.stat(path).st_mode & 0o777)
 with open(os.environ["FAKE_TMUX_LOG"], "a") as f:
     f.write(json.dumps(entry) + "\\n")
+if os.environ.get("FAKE_TMUX_FAIL_CMD") in cmd:
+    print("unknown option: x", file=sys.stderr)
+    sys.exit(1)
 if cmd[0] == "new-session":
     if os.environ.get("FAKE_TMUX_MARK"):
         open(os.environ["FAKE_TMUX_MARK"], "w").close()
@@ -107,9 +110,15 @@ class LauncherCase(TmpDirCase):
                                    pi_bin=self.pi, tmux_bin=self.tmux, serve_argv=["serve"],
                                    **kw)
 
-    def log(self):
+    def invocations(self):
+        """One entry per tmux process (a batch is one entry)."""
         with open(self.tmux_log, encoding="utf-8") as handle:
             return [json.loads(line) for line in handle]
+
+    def log(self):
+        """One entry per tmux command: batches are split back."""
+        return [dict(e, argv=argv) for e in self.invocations()
+                for argv in split_batch(e["argv"])]
 
     def layout(self):
         return launcher.Layout(self.settings, "S1")
@@ -272,6 +281,37 @@ class LaunchTest(LauncherCase):
                 self.assertEqual(self.key_argvs(), [
                     ["set-option", "-s", "extended-keys", "on"],
                     ["set-option", "-as", "terminal-features", "xterm*:extkeys"]])
+
+    def test_launch_uses_constant_tmux_invocations(self):
+        for kind in ("tabs", "split"):
+            with self.subTest(layout=kind):
+                if os.path.exists(self.tmux_log):
+                    os.unlink(self.tmux_log)
+                shutil.rmtree(self.state, ignore_errors=True)
+                self.settings["layout"] = kind
+                self.assertEqual(self.launch(), 0)
+                # kill-session comes from the agent pane shell, not the launcher.
+                calls = [e["argv"][2:] for e in self.invocations()
+                         if e["argv"][2] != "kill-session"]
+                self.assertEqual(len(calls), 5)
+                self.assertEqual(calls[-1][0], "attach-session")
+                self.assertGreater(len(self.log()), 10)
+
+    def test_batched_launch_runs_the_dry_run_plan(self):
+        self.settings["layout"] = "tabs"
+        plan = io.StringIO()
+        self.assertEqual(self.launch(dry_run=True, out=plan), 0)
+        self.assertEqual(self.launch(), 0)
+        planned = plan.getvalue().split("tmux:\n", 1)[1].splitlines()
+        self.assertEqual(planned, ["  " + shlex.join([self.tmux] + e["argv"])
+                                   for e in self.log() if e["argv"][2] != "kill-session"])
+
+    def test_failing_batched_command_aborts_launch(self):
+        self.env["FAKE_TMUX_FAIL_CMD"] = "bind-key"
+        with self.assertRaisesRegex(LauncherError, "^tmux: unknown option: x$"):
+            self.launch()
+        self.assertEqual([e for e in self.log() if "attach-session" in e["argv"]], [])
+        self.assertFalse(os.path.exists(self.layout().handoff))
 
     def test_tmux_failure_is_short_error(self):
         self.env["FAKE_TMUX_FAIL"] = "1"
