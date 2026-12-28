@@ -75,6 +75,8 @@ Open questions to settle:
 
 Outcome: an ADR in `docs/adr/` with the agreed protocol, and follow-up tasks for run-pi and for the run-block backlog.
 
+Follow-up wiring (agreed): run-pi follow-up tasks depend on `F41`, since both change the confirm path in `src/broker.py`; the design itself has no prerequisite.
+
 ---
 
 ### 🎯 [NEXT] F50: Expand and collapse the shell pane in the split layout
