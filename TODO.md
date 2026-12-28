@@ -1,6 +1,6 @@
 ### 🔎 [REVIEW] F42: Show a single accented auto marker in the status line instead of the full approval settings
 
-> - **Note:** Status line shows a bold orange auto marker instead of the full approval settings; launch hint keeps details
+> - **Note:** auto is an indicator label: bold dark text on an orange background in the status line; launch hint keeps details
 
 Problem: the status line always shows the full approval settings (`auto-start: … | auto-end: … | auto-reopen: …`, plus `auto-max: N steps`), which takes too much space.
 
@@ -15,6 +15,8 @@ Acceptance criteria:
 - Tests cover auto off, auto on via auto-start, auto on via auto-end, auto-reopen alone not showing `auto`, and the marker combined with HOLD and the remaining-steps counter.
 - The status description in `README.md` and the tests in `tests/test_ctl.py` and `tests/test_tmuxctl.py` are updated together.
 - `python3 build.py`, `python3 build.py --check`, the test suite and `todo --check` pass.
+
+Clarification: `auto` is an indicator label — bold dark text (`DRACULA_BACKGROUND`) on an orange `#ffb86c` background, padded like the highlighted prefix name.
 
 ---
 

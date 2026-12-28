@@ -154,9 +154,10 @@ auto_allow = docs, tests
 Keys inside the tmux session are pressed after the prefix. `none` disables a
 key. The status line shows the prefix as `Ctrl+b`, the keys as `p(ause)`,
 `Tab:goto`, `h(elp)`, `m(enu)`, `q(uit)` (the letter before the parenthesis
-is the key). After the keys a bold orange (`#ffb86c`) `auto` appears while
-auto-start or auto-end is on (`auto_start` is not `off` or `auto_end_bytes`
-is above 0; auto-reopen does not count); with both off no marker is shown.
+is the key). After the keys an `auto` indicator (bold dark text on orange
+`#ffb86c`) lights up while auto-start or auto-end is on (`auto_start` is
+not `off` or `auto_end_bytes` is above 0; auto-reopen does not count); with
+both off no indicator is shown.
 HOLD appears while a hold is set, and with `auto_max_steps` the remaining
 auto-confirmed steps (or HOLD all when the limit caused it). The menu shows
 the live settings, and the launch hint prints them in words:

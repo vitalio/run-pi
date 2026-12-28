@@ -162,8 +162,8 @@ class StatusFormatTest(unittest.TestCase):
         self.assertEqual(tmuxctl.CURRENT_TAB_STYLE, "fg=#282a36,bg=#bd93f9,bold")
         self.assertEqual(tmuxctl.PREFIX_NAME_STYLE, "fg=#282a36 bg=#50fa7b bold")
         self.assertEqual(tmuxctl.PREFIX_KEY_STYLE, "fg=#8be9fd bold underscore")
-        self.assertEqual(tmuxctl.AUTO_STYLE, "fg=#ffb86c,bold")
-        self.assertEqual(tmuxctl.AUTO_MARK, "#[fg=#ffb86c,bold]auto#[default]")
+        self.assertEqual(tmuxctl.AUTO_STYLE, "fg=#282a36,bg=#ffb86c,bold")
+        self.assertEqual(tmuxctl.AUTO_MARK, "#[fg=#282a36,bg=#ffb86c,bold] auto #[default]")
 
     def test_color_literals_only_in_palette_constants(self):
         with open(tmuxctl.__file__, encoding="utf-8") as handle:

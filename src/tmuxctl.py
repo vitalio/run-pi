@@ -64,9 +64,9 @@ CURRENT_TAB_STYLE = "fg=%s,bg=%s,bold" % (DRACULA_BACKGROUND, DRACULA_PURPLE)
 # a comma would end the conditional branch. Keys keep the bar background.
 PREFIX_NAME_STYLE = "fg=%s bg=%s bold" % (DRACULA_BACKGROUND, DRACULA_GREEN)
 PREFIX_KEY_STYLE = "fg=%s bold underscore" % DRACULA_CYAN
-# Status line marker while auto-start or auto-end confirms steps by itself.
-AUTO_STYLE = "fg=%s,bold" % DRACULA_ORANGE
-AUTO_MARK = "#[%s]auto#[default]" % AUTO_STYLE
+# Status line indicator label while auto-start or auto-end confirms steps by itself.
+AUTO_STYLE = "fg=%s,bg=%s,bold" % (DRACULA_BACKGROUND, DRACULA_ORANGE)
+AUTO_MARK = "#[%s] auto #[default]" % AUTO_STYLE
 
 
 def _prefix_mark(style, pad=""):

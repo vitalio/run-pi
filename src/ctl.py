@@ -132,7 +132,7 @@ def ctl_help_text(settings):
               "quit_key and hold_chord, help_chord, menu_chord, quit_chord "
               "('none' disables). menu_items lists the menu entries to show.",
               "",
-              "The status line shows a bold orange auto while auto-start or "
+              "The status line lights an orange auto indicator while auto-start or "
               "auto-end is on; the menu shows the live settings.",
               "",
               "Approval settings (config keys, printed at launch):",
