@@ -1,6 +1,6 @@
-### 🎯 [NEXT] B14: Run the run binary and the runner resolved at launch inside the tmux windows
+### 🔎 [REVIEW] B14: Run the run binary and the runner resolved at launch inside the tmux windows
 
-> - **Note:** Bump: PATCH
+> - **Note:** run and the runner are resolved once on the caller PATH and passed on by absolute path; --dry-run shows run, runner and window PATH
 
 Problem: a launcher starts `run-pi` with a pinned toolchain directory first on `PATH` so that `run-pi`, the `run` used by the broker and the runner are the pinned copies. Today only `run-pi` itself is started by absolute path; `run` and the runner are passed by name and resolved again inside the windows, where the shell started by tmux (`default-shell -c`) may change `PATH` in its startup files, so a different `run` or runner can be executed than the one checked with `shutil.which` at launch.
 

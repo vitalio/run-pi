@@ -251,13 +251,22 @@ class LaunchTest(LauncherCase):
         self.assertFalse(os.path.exists(self.layout().handoff))
 
     def test_missing_executables(self):
-        for kw in ({"tmux_bin": "/nonexistent/tmux"}, {"pi_bin": "/nonexistent/pi"}):
+        missing = ({"tmux_bin": "/nonexistent/tmux"}, {"pi_bin": "/nonexistent/pi"},
+                   {"run_bin": "/nonexistent/run"}, {"cmd": ["/nonexistent/wrap"]},
+                   {"pi_bin": "/nonexistent/pi", "dry_run": True},
+                   {"run_bin": "/nonexistent/run", "dry_run": True})
+        for kw in missing:
             with self.subTest(kw=kw):
                 args = dict(run_bin=self.run_bin, pi_bin=self.pi, tmux_bin=self.tmux,
-                            serve_argv=["serve"])
+                            serve_argv=["serve"], out=io.StringIO())
                 args.update(kw)
-                with self.assertRaises(LauncherError):
-                    launcher.launch(self.settings, "S1", None, self.env, **args)
+                cmd = args.pop("cmd", None)
+                with self.assertRaisesRegex(LauncherError,
+                                            "^cannot find executable: /nonexistent/"):
+                    launcher.launch(self.settings, "S1", cmd, self.env, **args)
+                self.assertEqual(args["out"].getvalue(), "")
+        self.assertFalse(os.path.exists(self.tmux_log))
+        self.assertFalse(os.path.exists(self.state))
 
 
 class DryRunTest(LauncherCase):
@@ -265,7 +274,7 @@ class DryRunTest(LauncherCase):
         out = io.StringIO()
         self.settings["extensions"] = []
         code = launcher.launch(self.settings, "S1", None, self.env, dry_run=True,
-                               run_bin=self.run_bin, pi_bin="pi", tmux_bin="tmux",
+                               run_bin=self.run_bin, pi_bin=self.pi, tmux_bin="tmux",
                                serve_argv=["serve"], out=out)
         text = out.getvalue()
         self.assertEqual(code, 0)
@@ -283,7 +292,7 @@ class DryRunTest(LauncherCase):
         out = io.StringIO()
         self.settings.update(extensions=[], prefix="C-a", hold_chord="F6")
         launcher.launch(self.settings, "S1", None, self.env, dry_run=True,
-                        run_bin=self.run_bin, pi_bin="pi", tmux_bin="tmux",
+                        run_bin=self.run_bin, pi_bin=self.pi, tmux_bin="tmux",
                         serve_argv=["serve"], out=out)
         text = out.getvalue()
         self.assertIn("set-option prefix C-a", text)
@@ -295,8 +304,81 @@ class DryRunTest(LauncherCase):
 
     def test_dry_run_validates_extensions(self):
         self.settings["extensions"] = [os.path.join(self.tmp, "nope.js")]
-        with self.assertRaises(LauncherError):
-            launcher.launch(self.settings, "S1", None, self.env, dry_run=True)
+        with self.assertRaisesRegex(LauncherError, "^extension not found: "):
+            launcher.launch(self.settings, "S1", None, self.env, dry_run=True,
+                            run_bin=self.run_bin, pi_bin=self.pi)
+
+
+class ResolvedBinariesTest(LauncherCase):
+    """`run` and the runner are resolved once on the caller PATH and passed on by path."""
+
+    def bin_dir(self, name):
+        path = os.path.join(self.tmp, name)
+        os.mkdir(path)
+        return path
+
+    def test_broker_calls_launch_run_even_with_other_window_path(self):
+        first, second = self.bin_dir("a"), self.bin_dir("b")
+        early = make_fake_run(first)
+        make_script(os.path.join(second, "run"), "#!/bin/sh\nexit 3\n")
+        self.env["PATH"] = os.pathsep.join([first, second, self.env["PATH"]])
+        self.run_bin = "run"
+        self.assertEqual(self.launch(), 0)
+        (entry,) = [e for e in self.log() if "handoff" in e]
+        self.assertEqual(entry["handoff"]["run"], early)
+        path = self.layout().handoff
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump(entry["handoff"], handle)
+        window_env = dict(self.env, PATH=second)
+        with mock.patch.object(launcher, "Broker") as broker, \
+                mock.patch.object(launcher.signal, "signal"), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(launcher.serve_pane(path, window_env), 0)
+        runcli = broker.call_args.args[3]
+        self.assertEqual(runcli.run_bin, early)
+        self.assertEqual(runcli.show("S1", "system").strip(), "text")
+
+    def test_agent_window_starts_runner_by_absolute_path(self):
+        bindir = self.bin_dir("bin")
+        pi = make_script(os.path.join(bindir, "pi"), WRAPPER)
+        wrap = make_script(os.path.join(bindir, "wrap"), WRAPPER)
+        self.env["PATH"] = os.pathsep.join([bindir, self.env["PATH"]])
+        for cmd, expected in ((None, pi), (["wrap", "-x"], wrap)):
+            with self.subTest(cmd=cmd):
+                if os.path.exists(self.tmux_log):
+                    os.unlink(self.tmux_log)
+                with contextlib.redirect_stdout(io.StringIO()):
+                    code = launcher.launch(self.settings, "S1", cmd, self.env,
+                                           run_bin=self.run_bin, pi_bin="pi",
+                                           tmux_bin=self.tmux, serve_argv=["serve"])
+                self.assertEqual(code, 0)
+                entries = self.log()
+                servers = {tuple(e["argv"][:2]) for e in entries}
+                self.assertEqual(servers, {("-L", "run-pi-S1")})
+                runner = shlex.split(entries[0]["argv"][-1].split(";")[0])
+                self.assertEqual(runner[0], expected)
+
+    def test_dry_run_shows_resolved_binaries_and_window_path(self):
+        bindir = self.bin_dir("bin")
+        pi = make_script(os.path.join(bindir, "pi"), WRAPPER)
+        run = make_fake_run(bindir)
+        self.env["PATH"] = bindir
+        self.settings["extensions"] = []
+        out = io.StringIO()
+        launcher.launch(self.settings, "S1", None, self.env, dry_run=True, pi_bin="pi",
+                        tmux_bin="tmux", serve_argv=["serve"], out=out)
+        lines = out.getvalue().splitlines()
+        self.assertEqual(lines.count("run: " + shlex.quote(run)), 1)
+        self.assertEqual(sum(line.startswith("runner: %s " % shlex.quote(pi))
+                             for line in lines), 1)
+        self.assertEqual([line for line in lines if line.startswith("path: ")],
+                         ["path: " + shlex.quote(bindir)])
+        tmux_lines = [line for line in lines if line.startswith("  tmux ")]
+        self.assertGreater(len(tmux_lines), 0)
+        self.assertEqual([line for line in tmux_lines
+                          if not line.startswith("  tmux -L run-pi-S1 ")], [])
+        self.assertEqual(sum("new-session" in line and pi + " --no-builtin-tools" in line
+                             for line in tmux_lines), 1)
 
 
 class SplitLayoutTest(LauncherCase):
@@ -335,7 +417,7 @@ class SplitLayoutTest(LauncherCase):
         out = io.StringIO()
         self.settings.update(extensions=[], layout="auto")
         launcher.launch(self.settings, "S1", None, self.env, dry_run=True,
-                        run_bin=self.run_bin, pi_bin="pi", tmux_bin="tmux",
+                        run_bin=self.run_bin, pi_bin=self.pi, tmux_bin="tmux",
                         serve_argv=["serve"], out=out)
         return out.getvalue()
 

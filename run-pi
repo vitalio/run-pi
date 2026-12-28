@@ -1834,12 +1834,25 @@ def _child_env(base, contract):
     return env
 
 
-def _format_plan(layout, contract, runner, commands):
+def resolve_bin(binary, env):
+    """Absolute path of `binary` on the caller PATH in `env`; fail when it is missing.
+
+    The windows get the same PATH, but their shell may change it in its startup
+    files, so run-pi passes on the path resolved here instead of the name.
+    """
+    found = shutil.which(binary, path=env.get("PATH", os.defpath))
+    if not found:
+        raise LauncherError("cannot find executable: %s" % binary)
+    return os.path.abspath(found)
+
+
+def _format_plan(layout, contract, run_bin, runner, path, commands):
     lines = ["session: %s" % layout.session, "env:"]
     lines += ["  %s=%s" % (k, shlex.quote(contract[k]) if k != "RUN_PI_EXTENSIONS"
                            else shlex.quote(contract[k].replace("\n", ":")))
               for k in CONTRACT_KEYS if k in contract]
-    lines += ["runner: " + shlex.join(runner), "tmux:"]
+    lines += ["run: " + shlex.quote(run_bin), "runner: " + shlex.join(runner),
+              "path: " + ("(unset)" if path is None else shlex.quote(path)), "tmux:"]
     lines += ["  " + shlex.join(c) for c in commands]
     return "\n".join(lines) + "\n"
 
@@ -1870,15 +1883,19 @@ def launch(settings, session, cmd, env, dry_run=False, run_bin="run", pi_bin="pi
     Without a session name, `bundle` starts a new run-block session first.
     """
     out = out or sys.stdout
+    if session is None and bundle is None:
+        raise LauncherError("no session: use -s SESSION or pipe a bundle on stdin")
+    if session is None and dry_run:
+        raise LauncherError("--dry-run needs -s SESSION")
+    if not dry_run:
+        resolve_bin(tmux_bin, env)
+    run_bin = resolve_bin(run_bin, env)
+    if cmd:
+        cmd = [resolve_bin(cmd[0], env)] + list(cmd[1:])
+    else:
+        pi_bin = resolve_bin(pi_bin, env)
     runcli = RunCli(settings, env, run_bin=run_bin)
     if session is None:
-        if bundle is None:
-            raise LauncherError("no session: use -s SESSION or pipe a bundle on stdin")
-        if dry_run:
-            raise LauncherError("--dry-run needs -s SESSION")
-        for binary in (tmux_bin, cmd[0] if cmd else pi_bin):
-            if not shutil.which(binary):
-                raise LauncherError("cannot find executable: %s" % binary)
         tty = open_tty()
         try:
             session = runcli.start(bundle)
@@ -1921,12 +1938,10 @@ def _launch_bound(settings, session, cmd, env, dry_run, run_bin, pi_bin, tmux_bi
         return (bound.key_commands(version) + bound.look_commands(settings, xclip)
                 + bound.ui_commands(settings, ctl) + [bound.attach()])
     if dry_run:
-        out.write(_format_plan(layout, contract, runner,
+        out.write(_format_plan(layout, contract, run_bin, runner,
+                               _child_env(env, contract).get("PATH"),
                                start + finish(DRY_PANES if split else None)))
         return 0
-    for binary in (tmux_bin, runner[0]):
-        if not shutil.which(binary):
-            raise LauncherError("cannot find executable: %s" % binary)
     try:
         with session_lock(layout):
             return _run_locked(layout, settings, runcli, env, contract, (start, finish, split),
@@ -1978,6 +1993,7 @@ def serve_pane(handoff_path, base_env):
             doc = json.load(handle)
         os.unlink(handoff_path)
         settings, session, token = doc["settings"], doc["session"], doc["token"]
+        run_bin = doc["run"]
         layout = Layout(settings, session)
         agent = doc.get("agent_pane")
         panes = panes_from(agent, base_env.get("TMUX_PANE", "")) if agent else None
@@ -1986,7 +2002,7 @@ def serve_pane(handoff_path, base_env):
         return 1
     tmux = Tmux(session, doc.get("tmux", "tmux"), panes)
     runcli = RunCli(settings, base_env, hold_file=hold_path(layout.hold),
-                    run_bin=doc.get("run", "run"))
+                    run_bin=run_bin)
     broker = Broker(session, token, layout.socket, runcli, settings, layout.work,
                     select_window=tmux.select, set_state=tmux.set_state, ring=tmux.ring,
                     startup_attention=bool(doc.get("wrapped")))
@@ -2461,7 +2477,8 @@ _OPTIONS = [
      "launch, else tabs (config: layout; default auto)."),
     ("--menu-items LIST", "Comma list of menu entries to show: hold, goto, hold_all, auto_start, "
      "auto_end, auto_reopen, focus, help, quit (config: menu_items; default all)."),
-    ("-n, --dry-run", "Print the env contract, runner, and tmux commands; change nothing."),
+    ("-n, --dry-run", "Print the env contract, the resolved run and runner paths, "
+     "the window PATH, and tmux commands; change nothing."),
     ("--check", "With --update: report only; exit 10 when a newer version exists."),
     ("--force", "With --update: reinstall even when the version is current."),
     ("--purge", "With --uninstall: also delete state and config."),

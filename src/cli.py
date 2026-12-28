@@ -67,7 +67,8 @@ _OPTIONS = [
      "launch, else tabs (config: layout; default auto)."),
     ("--menu-items LIST", "Comma list of menu entries to show: hold, goto, hold_all, auto_start, "
      "auto_end, auto_reopen, focus, help, quit (config: menu_items; default all)."),
-    ("-n, --dry-run", "Print the env contract, runner, and tmux commands; change nothing."),
+    ("-n, --dry-run", "Print the env contract, the resolved run and runner paths, "
+     "the window PATH, and tmux commands; change nothing."),
     ("--check", "With --update: report only; exit 10 when a newer version exists."),
     ("--force", "With --update: reinstall even when the version is current."),
     ("--purge", "With --uninstall: also delete state and config."),

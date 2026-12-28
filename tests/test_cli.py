@@ -36,6 +36,17 @@ class MainTest(TmpDirCase):
     def env(self, text=""):
         return {"RUN_PI_CONFIG": self.write_config(text)}
 
+    def stub_path(self):
+        """Directory with stub `run` and `pi` executables for --dry-run."""
+        bindir = os.path.join(self.tmp, "bin")
+        os.mkdir(bindir)
+        for name in ("run", "pi"):
+            path = os.path.join(bindir, name)
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write("#!/bin/sh\n")
+            os.chmod(path, 0o755)
+        return bindir
+
     def test_version_and_help(self):
         code, out, err = run_cli(["-V"])
         self.assertEqual((code, out.strip(), err), (0, "run-pi " + cli.VERSION, ""))
@@ -128,10 +139,12 @@ class MainTest(TmpDirCase):
 
     def test_dry_run_reaches_launcher(self):
         state = os.path.join(self.tmp, "state")
-        env = dict(self.env("[default]\nmodel = m\n"), RUN_PI_STATE_DIR=state)
+        bindir = self.stub_path()
+        env = dict(self.env("[default]\nmodel = m\n"), RUN_PI_STATE_DIR=state, PATH=bindir)
         code, out, err = run_cli(["-s", "s1", "-n"], env)
         self.assertEqual((code, err), (0, ""))
         self.assertIn("RUN_PI_MODEL=m", out)
+        self.assertEqual(out.splitlines().count("run: " + os.path.join(bindir, "run")), 1)
         self.assertFalse(os.path.exists(state))
 
     def test_cancelled_start_exit_130(self):
@@ -143,7 +156,8 @@ class MainTest(TmpDirCase):
         self.assertEqual(err, "run-pi: session start cancelled\n")
 
     def test_launcher_error_exit_1(self):
-        code, _, err = run_cli(["-s", "bad/name", "-n"], self.env())
+        env = dict(self.env(), PATH=self.stub_path())
+        code, _, err = run_cli(["-s", "bad/name", "-n"], env)
         self.assertEqual(code, 1)
         self.assertIn("invalid session name", err)
 
