@@ -1,3 +1,19 @@
+### ✅ [DONE] F51: Enable auto_reopen by default
+
+> - **Note:** 2026-12-28, review passed: default on, off via flag/config, auto indicator unaffected, help/README/ADR/tests agree
+
+Wish: a completed or archived session bound with `-s` is reopened without asking by default; turning auto-reopen on must not light the `auto` indicator in the tmux status line.
+
+Affected: the `auto_reopen` default in `src/config.py`, the `--auto-reopen` help row in `src/cli.py`, the flag and config rows in `README.md`, the default in `docs/adr/0001-architecture.md` if it states one, tests in `tests/test_config.py` and `tests/test_cli.py`.
+
+Acceptance criteria:
+- With no flag and no config value, `auto_reopen` is `on`: a completed or archived session bound with `-s` is reopened without asking.
+- `--auto-reopen off` and `auto_reopen = off` in the config still turn it off.
+- With only `auto_reopen = on` (other auto settings off) the `auto` indicator stays off; a test covers it.
+- `--help`, README and the ADR agree; the repository verification commands and `todo --check` pass.
+
+---
+
 ### ✅ [DONE] F40: Replay the run window log when a session is bound again
 
 > - **Note:** 2026-12-28, review passed: replay of finished steps verified, tests green; released v0.21.0
@@ -386,21 +402,7 @@ Problem: `test_broker.BrokerTest.test_wrong_peer_uid` sometimes fails in the ful
 
 ---
 
-### ✅ [DONE] F37: Default focus mode is auto
-
-> - **Note:** 2026-12-28, review passed: focus defaults to auto; docs, help and tests consistent; build and 236 tests pass
-
-Problem: with the default `focus = manual` the broker never switches the visible window, so the operator has to switch to the run window by hand.
-
-Required: the built-in default of `focus` becomes `auto` (run window while a card needs input, agent window afterwards); `manual` stays selectable.
-
-Acceptance criteria:
-- Default in `src/config.py` is `auto`; `--help` (`src/cli.py`), `ctl help` (`src/ctl.py`) and `README.md` (flag row, config table, focus section) describe `auto` as the default and change together because `tests/test_readme.py` checks the README against `--help`.
-- Tests in `tests/test_config.py` and related broker/launcher tests reflect the new default.
-- `python3 build.py`, `python3 build.py --check`, `sh install.sh --yes >/dev/null` and the test suite pass.
-
----
-
+- ✅ [DONE] F37: Default focus mode is auto — *2026-12-28, review passed: focus defaults to auto; docs, help and tests consistent; build and 236 tests pass*
 - ✅ [DONE] F35: Compact auto-end size format (<50KB) everywhere — *2026-12-28, review passed: formatter, status line, menu, help, README consistent; 236 tests, build and install checks pass*
 - ✅ [DONE] B10: Tool call fails with 'cannot reach the broker' when the broker is not listening yet — *2026-12-27, review passed: retry on ENOENT/ECONNREFUSED, errno and path in errors, tests cover all three cases*
 - ✅ [DONE] F31: Print the full script with syntax highlighting before the step card — *2026-12-27, Review passed: full script printed between SCRIPT borders after window selection and before execute; optional pygmentize highlighting with plain fallbacks; tests and build pass. Release MINOR* · depends: `B7`
