@@ -1,3 +1,30 @@
+### ✅ [DONE] F50: Expand and collapse the shell pane in the split layout
+
+> - **Depends on:** `F49`
+> - **Note:** 2026-12-28, review passed: shell expand/collapse in split verified by stub-tmux pane model, focus keeps active shell, docs and help in sync; follow-up F52 recorded
+
+Wish: in the `split` layout the shell tab from `F49` is expanded and collapsed like the other drawn tabs. Second stage of `F27`.
+
+Design (agreed): panes are expanded or collapsed (see the drawn tabs task). In `split` the shell pane, when expanded, always takes the right place; agent and run share the left place and the operator switches them by clicking their tabs (a click expands the tab in its place and collapses the one that held it). Collapsing the shell keeps its tab and its process; agent (left) and run (right) are shown again. While the shell is expanded the left place works like the single window of the `tabs` layout: `confirm` expands run and `reply` expands agent in the left place.
+
+Focus with the shell expanded (agreed):
+- Expanding the shell tab selects the shell pane.
+- While the shell pane is the active pane, broker focus calls (`focus = auto`, `_focus` in `src/broker.py`) only switch which of agent and run is shown in the left place; the active pane stays the shell.
+- Once the operator selects the left pane (tab click or tmux keys), focus calls move the focus again as usual.
+- State labels, bells and goto keep working; goto is an explicit operator action and moves the focus.
+
+Notes:
+- Collapsed panes live in a hidden holding window and are moved with swap-pane or join-pane (`src/tmuxctl.py`); broker focus calls follow the moved panes by pane id.
+- Config: key for the shell tab toggle (`src/config.py`).
+
+Acceptance criteria:
+- In `split` a click on the shell tab expands it in the right place and selects it, and a second click collapses it; agent and run return to their places; the shell process survives collapsing.
+- With the shell expanded, clicks on agent and run switch the left place.
+- With the shell expanded and active, confirm and reply switch the left place only and the shell stays the active pane; after the operator selects the left pane, they move the focus as usual.
+- Tests with a stub tmux cover collapse and expand and the broker focus calls with the shell active and after the operator selects the left pane; README, `--help` rows and the help popup change together.
+
+---
+
 ### ✅ [DONE] F49: Host shell tab in the session workdir
 
 > - **Depends on:** `F23`, `F44`, `F46`
@@ -387,26 +414,7 @@ To settle: which data the step store already keeps (cards, outputs, pending conf
 
 ---
 
-### ✅ [DONE] F34: Prefix-mode look of the status line: highlighted Ctrl+b, accented keys, tinted bar
-
-> - **Depends on:** `F35`
-> - **Note:** 2026-12-28, review passed: p(ause) hints, prefix-held highlight of name, keys and bar, PREFIX label removed; tests, build check pass; released v0.11.0
-
-Problem: while the tmux prefix is held, the status line looks unpleasant: everything except the key letters turns reddish, the key letters are inverted against the rest, and a PREFIX label appears in front of the tabs. Without the prefix the hints lost the `p(ause)` form and read worse.
-
-Required (colors live only in constants of `src/tmuxctl.py`; the active tab styles `TAB_STYLE` and `CURRENT_TAB_STYLE` stay unchanged):
-- Without the prefix: hints in the `p(ause) h(elp) m(enu) q(uit)` form plus `Tab:goto`, no per-letter highlight; the `Ctrl+b, then` text stays plain.
-- While the prefix is held: ` Ctrl+b ` (with a space on each side, like a tab) is white on a muted gruvbox-style green; the whole status bar background becomes slightly lighter; the keys that can be pressed (first letters and `Tab`) are black on white.
-- The `PREFIX` label in `status-left` and the orange `PREFIX_KEYS_STYLE` are removed.
-- `--help` (`src/cli.py`), `ctl help` (`src/ctl.py`) and `README.md` describe the behavior in words without naming colors, and change together because `tests/test_readme.py` checks the README against `--help`.
-
-Acceptance criteria:
-- `status_format` output carries the prefix-conditional styles for `Ctrl+b`, the keys and the bar; no `PREFIX` text remains in `look_commands`.
-- Tests in `tests/test_tmuxctl.py` cover the normal and prefix-held formats and the removal of the label.
-- `python3 build.py`, `python3 build.py --check`, `sh install.sh --yes >/dev/null` and the test suite pass.
-
----
-
+- ✅ [DONE] F34: Prefix-mode look of the status line: highlighted Ctrl+b, accented keys, tinted bar — *2026-12-28, review passed: p(ause) hints, prefix-held highlight of name, keys and bar, PREFIX label removed; tests, build check pass; released v0.11.0* · depends: `F35`
 - ✅ [DONE] B11: Flaky test_wrong_peer_uid: client sendall hits BrokenPipe — *2026-12-28, Review passed: broker drains the request before the forbidden-peer reply; 237 tests pass, 200/200 stable runs; released as PATCH*
 - ✅ [DONE] F36: Script view header as a full-width line of box-drawing characters — *2026-12-28, review passed: header and footer use box-drawing rule at full width, SCRIPT_MIN_WIDTH kept; tests, build and todo check pass*
 - ❌ [CANCELED] B12: Intermittent BrokenPipeError in broker wrong-peer-uid test — *2026-12-28, Duplicate of B11*

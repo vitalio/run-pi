@@ -1,30 +1,3 @@
-### 🔎 [REVIEW] F50: Expand and collapse the shell pane in the split layout
-
-> - **Depends on:** `F49`
-> - **Note:** Shell tab expands in the right place of split and collapses back; agent and run share the left place; broker focus keeps an active shell; shell_key/shell_chord added
-
-Wish: in the `split` layout the shell tab from `F49` is expanded and collapsed like the other drawn tabs. Second stage of `F27`.
-
-Design (agreed): panes are expanded or collapsed (see the drawn tabs task). In `split` the shell pane, when expanded, always takes the right place; agent and run share the left place and the operator switches them by clicking their tabs (a click expands the tab in its place and collapses the one that held it). Collapsing the shell keeps its tab and its process; agent (left) and run (right) are shown again. While the shell is expanded the left place works like the single window of the `tabs` layout: `confirm` expands run and `reply` expands agent in the left place.
-
-Focus with the shell expanded (agreed):
-- Expanding the shell tab selects the shell pane.
-- While the shell pane is the active pane, broker focus calls (`focus = auto`, `_focus` in `src/broker.py`) only switch which of agent and run is shown in the left place; the active pane stays the shell.
-- Once the operator selects the left pane (tab click or tmux keys), focus calls move the focus again as usual.
-- State labels, bells and goto keep working; goto is an explicit operator action and moves the focus.
-
-Notes:
-- Collapsed panes live in a hidden holding window and are moved with swap-pane or join-pane (`src/tmuxctl.py`); broker focus calls follow the moved panes by pane id.
-- Config: key for the shell tab toggle (`src/config.py`).
-
-Acceptance criteria:
-- In `split` a click on the shell tab expands it in the right place and selects it, and a second click collapses it; agent and run return to their places; the shell process survives collapsing.
-- With the shell expanded, clicks on agent and run switch the left place.
-- With the shell expanded and active, confirm and reply switch the left place only and the shell stays the active pane; after the operator selects the left pane, they move the focus as usual.
-- Tests with a stub tmux cover collapse and expand and the broker focus calls with the shell active and after the operator selects the left pane; README, `--help` rows and the help popup change together.
-
----
-
 ### 🎯 [NEXT] L1: Review AGENTS.md: remove implementation details
 
 > - **Depends on:** `L2`
