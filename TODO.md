@@ -1,3 +1,21 @@
+### 🔎 [REVIEW] F27: Pane zoom in the split layout with the host shell tab
+
+> - **Depends on:** `F50`, `F56`
+> - **Note:** zoom_key (default z) and zoom_chord bind resize-pane -Z in split; hints, help popup, --help and README updated; tests cover bindings, hints and config/flags
+
+Wish: in the split layout any pane, including the host shell pane, can be zoomed to the full screen and back. Closing stage of the host shell initiative: `F49` adds the shell tab, `F50` expands and collapses it in `split`.
+
+Notes:
+- Zoom is native tmux (`resize-pane -Z`, default prefix + `z`) once panes share one window.
+- Add a configurable key following the existing pattern: `zoom_key` (default `z`, after the prefix) and `zoom_chord` (default `none`, prefix-less) in `src/config.py` (`KEY_NAMES`, key bindings table), bound in `src/tmuxctl.py`, listed in the help popup.
+
+Acceptance criteria:
+- Zoom and un-zoom work in the split layout for agent, run and an expanded shell pane through `zoom_key` and `zoom_chord`, and are listed in the key help.
+- `zoom_key` and `zoom_chord` can be changed or disabled (`none`) via flags and config like the other keys.
+- Tests with a stub tmux cover the emitted commands; README key tables, `--help` rows and the help popup change together.
+
+---
+
 ### 🎯 [NEXT] F53: Start a rule-only session when run-pi runs on a TTY without a bundle
 
 > - **Note:** Bump: MINOR
@@ -56,22 +74,6 @@ Open questions to settle:
 Outcome: an ADR in `docs/adr/` with the agreed protocol, and follow-up tasks for run-pi and for the run-block backlog.
 
 Follow-up wiring (agreed): run-pi follow-up tasks depend on `F41`, since both change the confirm path in `src/broker.py`; the design itself has no prerequisite.
-
----
-
-### 🎯 [NEXT] F27: Pane zoom in the split layout with the host shell tab
-
-> - **Depends on:** `F50`, `F56`
-> - **Note:** Bump: MINOR
-
-Wish: in the split layout any pane, including the host shell pane, can be zoomed to the full screen and back. Closing stage of the host shell initiative: `F49` adds the shell tab, `F50` expands and collapses it in `split`.
-
-Notes:
-- Zoom is native tmux (resize-pane -Z, default prefix + z) once panes share one window; add it to the key help and optionally a configurable key (`src/config.py`, help popup in `src/tmuxctl.py`).
-
-Acceptance criteria:
-- Zoom and un-zoom work in the split layout for agent, run and an expanded shell pane, and are listed in the key help.
-- Tests with a stub tmux cover the emitted commands; README, `--help` rows and the help popup change together.
 
 ---
 

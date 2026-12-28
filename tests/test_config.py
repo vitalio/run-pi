@@ -83,7 +83,7 @@ class LoadSettingsTest(TmpDirCase):
     def test_default_keys(self):
         s = self.settings("")
         self.assertEqual([s[k] for k in config.KEY_NAMES],
-                         ["C-b", "p", "Tab", "h", "m", "q", "s", "i"] + [None] * 7)
+                         ["C-b", "p", "Tab", "h", "m", "q", "s", "i", "z"] + [None] * 8)
 
     def test_focus_has_one_default_for_every_layout(self):
         self.assertEqual(config.defaults()["focus"], "auto")
@@ -180,11 +180,25 @@ class LoadSettingsTest(TmpDirCase):
     def test_duplicate_keys_rejected(self):
         for text in ("hold_key = x\nmenu_key = x\n", "hold_key = h\n",
                      "hold_chord = F5\nmenu_chord = F5\n", "interrupt_key = p\n",
-                     "hold_key = i\n", "interrupt_chord = F5\nquit_chord = F5\n"):
+                     "hold_key = i\n", "interrupt_chord = F5\nquit_chord = F5\n",
+                     "zoom_key = h\n", "zoom_chord = F5\nhold_chord = F5\n"):
             with self.subTest(text=text):
                 with self.assertRaises(ConfigError) as cm:
                     self.settings("[default]\n" + text)
                 self.assertIn("must differ", str(cm.exception))
+
+    def test_zoom_keys_from_config_and_flags(self):
+        s = self.settings("[default]\nzoom_key = none\nzoom_chord = M-z\n")
+        self.assertEqual((s["zoom_key"], s["zoom_chord"]), (None, "M-z"))
+        self.assertEqual(s["sources"]["zoom_key"], "config")
+        path = os.path.join(self.tmp, "zoom.cfg")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write("[default]\nzoom_key = x\n")
+        s = config.load_settings({"RUN_PI_CONFIG": path}, {"zoom_key": "Z", "zoom_chord": "none"})
+        self.assertEqual((s["zoom_key"], s["zoom_chord"]), ("Z", None))
+        self.assertEqual(s["sources"]["zoom_key"], "flag")
+        with self.assertRaises(ConfigError):
+            config.parse_value("zoom_key", "a b")
 
     def test_disabled_duplicates_allowed(self):
         s = self.settings("[default]\nhold_key = none\nhelp_key = none\nmenu_key = none\n")

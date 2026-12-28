@@ -128,6 +128,7 @@ SCHEMA = {
     "quit_key": ("q", _tmux_key),
     "shell_key": ("s", _tmux_key),
     "interrupt_key": ("i", _tmux_key),
+    "zoom_key": ("z", _tmux_key),
     "hold_chord": (None, _tmux_key),
     "goto_chord": (None, _tmux_key),
     "help_chord": (None, _tmux_key),
@@ -135,17 +136,20 @@ SCHEMA = {
     "quit_chord": (None, _tmux_key),
     "shell_chord": (None, _tmux_key),
     "interrupt_chord": (None, _tmux_key),
+    "zoom_chord": (None, _tmux_key),
 }
 KEY_NAMES = ("prefix", "hold_key", "goto_key", "help_key", "menu_key", "quit_key",
-             "shell_key", "interrupt_key", "hold_chord", "goto_chord", "help_chord",
-             "menu_chord", "quit_chord", "shell_chord", "interrupt_chord")
+             "shell_key", "interrupt_key", "zoom_key", "hold_chord", "goto_chord",
+             "help_chord", "menu_chord", "quit_chord", "shell_chord", "interrupt_chord",
+             "zoom_chord")
 # Keys bound in the prefix table and root-table chords, as (action, key, chord).
 BINDINGS = (("hold", "hold_key", "hold_chord"), ("goto", "goto_key", "goto_chord"),
             ("interrupt", "interrupt_key", "interrupt_chord"),
             ("help", "help_key", "help_chord"),
             ("menu", "menu_key", "menu_chord"),
             ("quit", "quit_key", "quit_chord"),
-            ("shell", "shell_key", "shell_chord"))
+            ("shell", "shell_key", "shell_chord"),
+            ("zoom", "zoom_key", "zoom_chord"))
 
 
 def _reject_duplicates(settings, names):
@@ -1474,7 +1478,7 @@ class TmuxError(Exception):
 # Shell tail of a popup command: keep the output until Enter.
 CLOSE_PROMPT = "; printf 'Press Enter to close'; read -r _"
 ACTION_LABELS = {"hold": "pause", "goto": "goto", "interrupt": "interrupt", "help": "help",
-                 "menu": "menu", "quit": "quit", "shell": "shell"}
+                 "menu": "menu", "quit": "quit", "shell": "shell", "zoom": "zoom"}
 INTERRUPT_PROMPT = "Interrupt the running step? (y/n)"
 
 
@@ -1495,18 +1499,20 @@ def _hint(key, action, mark):
     return "%s:%s" % (mark % readable_key(key), label)
 
 
-def active_bindings(settings):
-    """BINDINGS bound for these settings: the shell key only with shell = on."""
-    return [b for b in BINDINGS if b[0] != "shell" or settings["shell"] == "on"]
+def active_bindings(settings, split=False):
+    """BINDINGS bound for these settings: shell only with shell = on, zoom only in split."""
+    return [b for b in BINDINGS
+            if (b[0] != "shell" or settings["shell"] == "on") and (b[0] != "zoom" or split)]
 
 
-def key_hint(settings, key_mark="%s", prefix_mark="%s"):
+def key_hint(settings, key_mark="%s", prefix_mark="%s", split=False):
     """Effective keys, e.g. `Ctrl+b, then p(ause) Tab:goto h(elp) m(enu) q(uit)`.
 
     `prefix_mark` wraps the prefix name and `key_mark` each key pressed after
     the prefix; chords need no prefix, stay unmarked and follow after `|`.
+    `split` adds the zoom key of the split layout.
     """
-    bindings = active_bindings(settings)
+    bindings = active_bindings(settings, split)
     prefixed = [_hint(settings[k], a, key_mark) for a, k, _ in bindings if settings[k]]
     chords = [_hint(settings[c], a, "%s") for a, _, c in bindings if settings[c]]
     parts = []
@@ -1538,13 +1544,13 @@ def state_text(settings):
     return " | ".join(parts)
 
 
-def hint_line(settings):
+def hint_line(settings, split=False):
     """Plain-text key hints and approval settings (printed at launch)."""
-    keys = key_hint(settings)
+    keys = key_hint(settings, split=split)
     return "%s | %s" % (keys, state_text(settings)) if keys else state_text(settings)
 
 
-def status_format(settings, status_cmd):
+def status_format(settings, status_cmd, split=False):
     """status-right text: key hints, then the live state printed by `status_cmd`.
 
     The prefix name and keys are highlighted while the prefix is held. The
@@ -1552,7 +1558,7 @@ def status_format(settings, status_cmd):
     session changes from the menu show up without a restart; a space (not
     `|`) separates them so an empty state leaves no dangling separator.
     """
-    keys = key_hint(settings, PREFIX_KEY_MARK, PREFIX_NAME_MARK)
+    keys = key_hint(settings, PREFIX_KEY_MARK, PREFIX_NAME_MARK, split)
     return "%s #(%s)" % (keys, status_cmd) if keys else "#(%s)" % status_cmd
 
 
@@ -1831,7 +1837,8 @@ class Tmux:
             self.argv("set-option", "status-right-length", "200"),
             self.argv("set-option", "status-right",
                       (PANE_STATE_LINE if self.panes else STATE_LINE)
-                      + status_format(settings, sh("status", *status_flags(settings)))),
+                      + status_format(settings, sh("status", *status_flags(settings)),
+                                      bool(self.panes))),
         ]
         if settings["prefix"]:
             cmds.append(self.argv("set-option", "prefix", settings["prefix"]))
@@ -1844,7 +1851,9 @@ class Tmux:
                    "quit": quit_command(self)}
         if settings["shell"] == "on":
             actions["shell"] = list(self.shell_command())
-        for action, key_name, chord_name in active_bindings(settings):
+        if self.panes:
+            actions["zoom"] = ["resize-pane", "-Z"]
+        for action, key_name, chord_name in active_bindings(settings, bool(self.panes)):
             if settings[key_name]:
                 cmds.append(self.argv("bind-key", settings[key_name], *actions[action]))
             if settings[chord_name]:
@@ -2434,7 +2443,7 @@ def serve_pane(handoff_path, base_env):
     broker = Broker(session, token, layout.socket, runcli, settings, layout.work,
                     select_window=tmux.select, set_state=tmux.set_state, ring=tmux.ring,
                     startup_attention=bool(doc.get("wrapped")))
-    print(hint_line(settings), flush=True)
+    print(hint_line(settings, split=panes is not None), flush=True)
     try:
         broker.bind()
     except (OSError, RunError) as exc:
@@ -2596,7 +2605,9 @@ def ctl_help_text(settings):
              "quit": "quit: ask to confirm, then stop the agent and close the session",
              "menu": "menu: settings with check marks (this session only), help, quit",
              "shell": "shell: expand or collapse the shell tab in split, select the shell "
-                      "window in tabs (shell = on)"}
+                      "window in tabs (shell = on)",
+             "zoom": "zoom: zoom the active pane (agent, run or the expanded shell) to "
+                     "the whole window and back (split only)"}
     for action, key_name, chord_name in BINDINGS:
         key = settings[key_name]
         lines.append("  %s %s" % (readable_key(key) if key else "disabled", descr[action]))
@@ -2609,8 +2620,8 @@ def ctl_help_text(settings):
               "or newer stops the step); Ctrl+C in the run pane does the same and no "
               "longer closes the pane.",
               "Keys are set by config keys prefix, hold_key, goto_key, interrupt_key, "
-              "help_key, menu_key, quit_key, shell_key and hold_chord, goto_chord, "
-              "interrupt_chord, help_chord, menu_chord, quit_chord, shell_chord "
+              "help_key, menu_key, quit_key, shell_key, zoom_key and hold_chord, goto_chord, "
+              "interrupt_chord, help_chord, menu_chord, quit_chord, shell_chord, zoom_chord "
               "('none' disables). menu_items lists the menu entries to show.",
               "",
               "The status line lights an orange auto indicator while auto-start or "
@@ -2989,8 +3000,9 @@ _NOTES = [
     "auto_end_bytes, auto_reopen, auto_max_steps, large_output_bytes, card_frame, "
     "tool_result_max_bytes, menu_items, mouse, focus, layout, split_ratio, split_min_cols, shell, "
     "bell_confirm, bell_reply, prefix, "
-    "hold_key, goto_key, help_key, menu_key, quit_key, shell_key, interrupt_key, hold_chord, "
-    "goto_chord, help_chord, menu_chord, quit_chord, shell_chord, interrupt_chord.",
+    "hold_key, goto_key, help_key, menu_key, quit_key, shell_key, interrupt_key, zoom_key, "
+    "hold_chord, goto_chord, help_chord, menu_chord, quit_chord, shell_chord, interrupt_chord, "
+    "zoom_chord.",
     "Keys inside the tmux session are pressed after the prefix (default C-b): "
     "hold_key (default p) holds the next step and shows the run window; goto_key (default "
     "Tab) selects the window that needs attention (confirm first, then reply); "
@@ -3001,12 +3013,14 @@ _NOTES = [
     "each setting with a check mark while it is on and changes it for this session only (" + ", ".join(MENU_ITEMS) + "; the settings entry shows every "
     "setting with its source; menu_items hides entries); quit_key (default q) asks to confirm, "
     "then stops the agent and closes the session; with shell = on shell_key (default s) "
-    "expands or collapses the shell tab in split and selects the shell window in tabs. "
+    "expands or collapses the shell tab in split and selects the shell window in tabs; "
+    "in split zoom_key (default z) zooms the active pane to the whole window and back. "
     "'none' disables a key. The optional hold_chord, goto_chord, interrupt_chord, "
     "help_chord, menu_chord, "
-    "quit_chord and shell_chord bind the same actions without the prefix "
+    "quit_chord, shell_chord and zoom_chord bind the same actions without the prefix "
     "(default none). The status line shows the prefix as Ctrl+b, the keys as p(ause) "
-    "Tab:goto i(nterrupt) h(elp) m(enu) q(uit) (and s(hell) with shell = on) and the effective "
+    "Tab:goto i(nterrupt) h(elp) m(enu) q(uit) (s(hell) with shell = on, z(oom) in split) "
+    "and the effective "
     "auto-start (off|clean) and auto-end "
     "(off or a limit such as <50KB, KB = 1000 bytes) settings; "
     "while the prefix is held the prefix name, the keys that can be pressed next "

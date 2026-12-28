@@ -527,6 +527,29 @@ class ShellPaneTest(helpers.TmpDirCase):
         self.assertEqual(tmuxctl.key_hint(on).count("s(hell)"), 1)
         self.assertEqual(tmuxctl.key_hint(dict(defaults(), shell="off")).count("s(hell)"), 0)
 
+    def test_zoom_key_binds_only_in_split(self):
+        def binds(settings, panes):
+            ui = [c[3:] for c in tmuxctl.Tmux("S1", panes=panes).ui_commands(settings, ["ctl"])]
+            return [c for c in ui if c[-2:] == ["resize-pane", "-Z"]]
+        self.assertEqual(binds(defaults(), self.PANES), [["bind-key", "z", "resize-pane", "-Z"]])
+        self.assertEqual(binds(dict(defaults(), zoom_key=None, zoom_chord="M-z"), self.PANES),
+                         [["bind-key", "-n", "M-z", "resize-pane", "-Z"]])
+        self.assertEqual(binds(dict(defaults(), zoom_key=None), self.PANES), [])
+        self.assertEqual(binds(defaults(), None), [])
+
+    def test_zoom_hint_only_in_split(self):
+        s = dict(defaults(), shell="off")
+        self.assertEqual(tmuxctl.key_hint(s, split=True),
+                         "Ctrl+b, then p(ause) Tab:goto i(nterrupt) h(elp) m(enu) q(uit) z(oom)")
+        self.assertEqual(tmuxctl.key_hint(dict(s, zoom_chord="F9"), split=True).count("F9:zoom"), 1)
+        self.assertEqual(tmuxctl.hint_line(s).count("z(oom)"), 0)
+        self.assertEqual(tmuxctl.hint_line(s, split=True).count("z(oom)"), 1)
+        for panes, want in ((self.PANES, 1), (None, 0)):
+            with self.subTest(split=bool(panes)):
+                ui = tmuxctl.Tmux("S1", panes=panes).ui_commands(s, ["ctl"])
+                (right,) = [c[-1] for c in ui if "status-right" in c]
+                self.assertEqual(right.count("oom)"), want)
+
 
 if __name__ == "__main__":
     unittest.main()

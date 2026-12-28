@@ -149,7 +149,9 @@ def ctl_help_text(settings):
              "quit": "quit: ask to confirm, then stop the agent and close the session",
              "menu": "menu: settings with check marks (this session only), help, quit",
              "shell": "shell: expand or collapse the shell tab in split, select the shell "
-                      "window in tabs (shell = on)"}
+                      "window in tabs (shell = on)",
+             "zoom": "zoom: zoom the active pane (agent, run or the expanded shell) to "
+                     "the whole window and back (split only)"}
     for action, key_name, chord_name in BINDINGS:
         key = settings[key_name]
         lines.append("  %s %s" % (readable_key(key) if key else "disabled", descr[action]))
@@ -162,8 +164,8 @@ def ctl_help_text(settings):
               "or newer stops the step); Ctrl+C in the run pane does the same and no "
               "longer closes the pane.",
               "Keys are set by config keys prefix, hold_key, goto_key, interrupt_key, "
-              "help_key, menu_key, quit_key, shell_key and hold_chord, goto_chord, "
-              "interrupt_chord, help_chord, menu_chord, quit_chord, shell_chord "
+              "help_key, menu_key, quit_key, shell_key, zoom_key and hold_chord, goto_chord, "
+              "interrupt_chord, help_chord, menu_chord, quit_chord, shell_chord, zoom_chord "
               "('none' disables). menu_items lists the menu entries to show.",
               "",
               "The status line lights an orange auto indicator while auto-start or "

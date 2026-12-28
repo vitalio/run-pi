@@ -170,7 +170,7 @@ class TmuxError(Exception):
 # Shell tail of a popup command: keep the output until Enter.
 CLOSE_PROMPT = "; printf 'Press Enter to close'; read -r _"
 ACTION_LABELS = {"hold": "pause", "goto": "goto", "interrupt": "interrupt", "help": "help",
-                 "menu": "menu", "quit": "quit", "shell": "shell"}
+                 "menu": "menu", "quit": "quit", "shell": "shell", "zoom": "zoom"}
 INTERRUPT_PROMPT = "Interrupt the running step? (y/n)"
 
 
@@ -191,18 +191,20 @@ def _hint(key, action, mark):
     return "%s:%s" % (mark % readable_key(key), label)
 
 
-def active_bindings(settings):
-    """BINDINGS bound for these settings: the shell key only with shell = on."""
-    return [b for b in BINDINGS if b[0] != "shell" or settings["shell"] == "on"]
+def active_bindings(settings, split=False):
+    """BINDINGS bound for these settings: shell only with shell = on, zoom only in split."""
+    return [b for b in BINDINGS
+            if (b[0] != "shell" or settings["shell"] == "on") and (b[0] != "zoom" or split)]
 
 
-def key_hint(settings, key_mark="%s", prefix_mark="%s"):
+def key_hint(settings, key_mark="%s", prefix_mark="%s", split=False):
     """Effective keys, e.g. `Ctrl+b, then p(ause) Tab:goto h(elp) m(enu) q(uit)`.
 
     `prefix_mark` wraps the prefix name and `key_mark` each key pressed after
     the prefix; chords need no prefix, stay unmarked and follow after `|`.
+    `split` adds the zoom key of the split layout.
     """
-    bindings = active_bindings(settings)
+    bindings = active_bindings(settings, split)
     prefixed = [_hint(settings[k], a, key_mark) for a, k, _ in bindings if settings[k]]
     chords = [_hint(settings[c], a, "%s") for a, _, c in bindings if settings[c]]
     parts = []
@@ -234,13 +236,13 @@ def state_text(settings):
     return " | ".join(parts)
 
 
-def hint_line(settings):
+def hint_line(settings, split=False):
     """Plain-text key hints and approval settings (printed at launch)."""
-    keys = key_hint(settings)
+    keys = key_hint(settings, split=split)
     return "%s | %s" % (keys, state_text(settings)) if keys else state_text(settings)
 
 
-def status_format(settings, status_cmd):
+def status_format(settings, status_cmd, split=False):
     """status-right text: key hints, then the live state printed by `status_cmd`.
 
     The prefix name and keys are highlighted while the prefix is held. The
@@ -248,7 +250,7 @@ def status_format(settings, status_cmd):
     session changes from the menu show up without a restart; a space (not
     `|`) separates them so an empty state leaves no dangling separator.
     """
-    keys = key_hint(settings, PREFIX_KEY_MARK, PREFIX_NAME_MARK)
+    keys = key_hint(settings, PREFIX_KEY_MARK, PREFIX_NAME_MARK, split)
     return "%s #(%s)" % (keys, status_cmd) if keys else "#(%s)" % status_cmd
 
 
@@ -527,7 +529,8 @@ class Tmux:
             self.argv("set-option", "status-right-length", "200"),
             self.argv("set-option", "status-right",
                       (PANE_STATE_LINE if self.panes else STATE_LINE)
-                      + status_format(settings, sh("status", *status_flags(settings)))),
+                      + status_format(settings, sh("status", *status_flags(settings)),
+                                      bool(self.panes))),
         ]
         if settings["prefix"]:
             cmds.append(self.argv("set-option", "prefix", settings["prefix"]))
@@ -540,7 +543,9 @@ class Tmux:
                    "quit": quit_command(self)}
         if settings["shell"] == "on":
             actions["shell"] = list(self.shell_command())
-        for action, key_name, chord_name in active_bindings(settings):
+        if self.panes:
+            actions["zoom"] = ["resize-pane", "-Z"]
+        for action, key_name, chord_name in active_bindings(settings, bool(self.panes)):
             if settings[key_name]:
                 cmds.append(self.argv("bind-key", settings[key_name], *actions[action]))
             if settings[chord_name]:

@@ -123,6 +123,7 @@ SCHEMA = {
     "quit_key": ("q", _tmux_key),
     "shell_key": ("s", _tmux_key),
     "interrupt_key": ("i", _tmux_key),
+    "zoom_key": ("z", _tmux_key),
     "hold_chord": (None, _tmux_key),
     "goto_chord": (None, _tmux_key),
     "help_chord": (None, _tmux_key),
@@ -130,17 +131,20 @@ SCHEMA = {
     "quit_chord": (None, _tmux_key),
     "shell_chord": (None, _tmux_key),
     "interrupt_chord": (None, _tmux_key),
+    "zoom_chord": (None, _tmux_key),
 }
 KEY_NAMES = ("prefix", "hold_key", "goto_key", "help_key", "menu_key", "quit_key",
-             "shell_key", "interrupt_key", "hold_chord", "goto_chord", "help_chord",
-             "menu_chord", "quit_chord", "shell_chord", "interrupt_chord")
+             "shell_key", "interrupt_key", "zoom_key", "hold_chord", "goto_chord",
+             "help_chord", "menu_chord", "quit_chord", "shell_chord", "interrupt_chord",
+             "zoom_chord")
 # Keys bound in the prefix table and root-table chords, as (action, key, chord).
 BINDINGS = (("hold", "hold_key", "hold_chord"), ("goto", "goto_key", "goto_chord"),
             ("interrupt", "interrupt_key", "interrupt_chord"),
             ("help", "help_key", "help_chord"),
             ("menu", "menu_key", "menu_chord"),
             ("quit", "quit_key", "quit_chord"),
-            ("shell", "shell_key", "shell_chord"))
+            ("shell", "shell_key", "shell_chord"),
+            ("zoom", "zoom_key", "zoom_chord"))
 
 
 def _reject_duplicates(settings, names):

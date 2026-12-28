@@ -129,6 +129,11 @@ class CtlStateTest(CtlCase):
         self.assertEqual(code, 0)
         self.assertIn("F7 pause:", text)
         self.assertIn("disabled menu:", text)
+        self.assertIn("z zoom:", self.ctl("-s", "S1", "help")[1])
+        code, text = self.ctl("-s", "S1", "help", "--zoom-key", "none", "--zoom-chord", "M-z")
+        self.assertEqual(code, 0)
+        self.assertIn("disabled zoom:", text)
+        self.assertIn("Alt+z zoom:", text)
         self.assertNotEqual(self.ctl("-s", "S1", "help", "--hold-key")[0], 0)
         self.assertNotEqual(self.ctl("-s", "S1", "help", "x")[0], 0)
 

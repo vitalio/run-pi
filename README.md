@@ -166,6 +166,7 @@ auto_allow = docs, tests
 | `quit_key` | `q` | Key after the prefix: confirm, then stop the agent and close the session. |
 | `shell_key` | `s` | Key after the prefix with `shell = on`: expand or collapse the shell tab in `split`, select the shell window in `tabs`. |
 | `interrupt_key` | `i` | Key after the prefix: confirm, then stop the running step (SIGINT to its `run` process). |
+| `zoom_key` | `z` | Key after the prefix in `split`: zoom the active pane (agent, run or the expanded shell) to the whole window and back. |
 | `hold_chord` | `none` | Prefix-less binding for hold. |
 | `goto_chord` | `none` | Prefix-less binding for goto. |
 | `help_chord` | `none` | Prefix-less binding for help. |
@@ -173,12 +174,13 @@ auto_allow = docs, tests
 | `quit_chord` | `none` | Prefix-less binding for quit. |
 | `shell_chord` | `none` | Prefix-less binding for the shell tab. |
 | `interrupt_chord` | `none` | Prefix-less binding for interrupt. |
+| `zoom_chord` | `none` | Prefix-less binding for zoom. |
 
 Keys inside the tmux session are pressed after the prefix. `none` disables a
 key. The status line shows the prefix as `Ctrl+b`, the keys as `p(ause)`,
-`Tab:goto`, `i(nterrupt)`, `h(elp)`, `m(enu)`, `q(uit)`, and `s(hell)` with
-`shell = on` (the letter before the parenthesis is the key). After the keys
-an `auto` indicator (bold dark text on orange
+`Tab:goto`, `i(nterrupt)`, `h(elp)`, `m(enu)`, `q(uit)`, `s(hell)` with
+`shell = on`, and `z(oom)` in `split` (the letter before the parenthesis is
+the key). After the keys an `auto` indicator (bold dark text on orange
 `#ffb86c`) lights up while auto-start or auto-end is on (`auto_start` is
 not `off` or `auto_end_bytes` is above 0; auto-reopen does not count); with
 both off no indicator is shown.
@@ -271,6 +273,13 @@ again as usual. A second click on the shell tab collapses it: agent returns to
 the left place and run to the right one, and the shell process keeps running
 in the holding window. State labels, bells and goto follow the panes by their
 tmux pane ids wherever they are.
+
+The zoom key (`zoom_key`, default `z` after the prefix, as in plain tmux;
+`zoom_chord` for a prefix-less binding) zooms the active pane of the `split`
+window (agent, run or the expanded shell) to the whole window and back
+(`resize-pane -Z`). While the window is zoomed the tab of the hidden pane is
+dimmed; a click on the agent or run tab, focus, hold and goto show their pane
+in the zoomed view. The key is bound and shown only in `split`.
 
 ## Script preview
 
