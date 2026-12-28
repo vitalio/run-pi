@@ -1,3 +1,32 @@
+### ✅ [DONE] F43: Default layout auto and highlighted active pane title instead of border color
+
+> - **Note:** 2026-12-28, Review passed: default auto layout; active pane marked by title style; border lines equal; tests, docs and build verified
+
+Problem: the default layout is `tabs`, and in split layout the active pane is shown only by the border line color, which is easy to miss.
+
+Required:
+- The default of the `layout` setting is `auto` (`src/config.py`); explicit `tabs` and `split` keep working, and a narrow terminal under `auto` still gives tabs.
+- The active pane is marked by its title, not by the border line: the pane border format (`PANE_BORDER_FORMAT` in `src/tmuxctl.py`) styles the title of the active pane like the active tab (`CURRENT_TAB_STYLE`: purple background, dark bold text) and the title of an inactive pane like an inactive tab (`TAB_STYLE`), chosen by `pane_active`.
+- The border line color is the same for both panes (`#44475a`) and never changes with focus; the separate active-border style is removed or set equal.
+- `README.md` and the help text in `src/cli.py` describe the new default and the title-based marking (tables stay in sync with `--help`).
+
+Acceptance criteria:
+- A fresh launch without `layout` set resolves to `auto` in config and help/README tables.
+- Tests in `tests/test_tmuxctl.py` and `tests/test_config.py` cover the title styles per active state, the equal border styles and the new default.
+- The repository test suite, `python3 build.py --check` and `sh install.sh --yes` pass.
+
+- Review (ce99b19 — changes requested):
+  - Delivered & verified: only the planning commit `ce99b19`; nothing else is implemented. The existing suite (273 tests) and `python3 build.py --check` pass on the unchanged code.
+  - To fix:
+    1. `src/config.py`: the `layout` default is still `("tabs", _choice(LAYOUTS))`; change it to `auto` so that explicit `tabs` and `split` still work.
+    2. `src/tmuxctl.py`: `PANE_BORDER_FORMAT` has no per-pane title style; make it pick `CURRENT_TAB_STYLE` or `TAB_STYLE` by `#{pane_active}`.
+    3. `src/tmuxctl.py`: `PANE_ACTIVE_BORDER_STYLE` is still `fg=#bd93f9`; remove it or set it to `PANE_BORDER_STYLE` (`#44475a`), and update the `pane-active-border-style` option in the setup commands to match.
+    4. `src/cli.py` (help rows for `--layout` and the notes on split borders) and `README.md` (lines for `--layout`, the `layout` config row and the split section about "the active border is purple") still say `default tabs` and describe marking by border color; describe the `auto` default and the title-based marking, keeping the README tables in sync with `--help`.
+    5. Tests: `tests/test_config.py::LayoutKeysTest.test_layout_defaults_and_choices` still expects `tabs`, and `tests/test_tmuxctl.py` still expects `pane-active-border-style fg=#bd93f9`; update them and add checks for the title style per `pane_active` state and for the equal border styles.
+    6. Rebuild `run-pi`, then pass `python3 build.py --check`, `sh install.sh --yes` and the full suite.
+
+---
+
 ### ✅ [DONE] F23: Optional side-by-side layout: agent pane left, run pane right
 
 > - **Depends on:** `F28`, `F38`
@@ -359,24 +388,7 @@ Additional required (mode indication, like vi):
 
 ---
 
-### ✅ [DONE] B5: Make the active tmux window tab clearly distinct from the status bar
-
-> - **Depends on:** `B7`
-> - **Note:** 2026-12-27, review passed: distinct status/tab styles, tests and build check pass; release PATCH
-
-Problem: the tab style of the current window is `fg=black,bg=green,bold`, which equals the default tmux status bar fill (green), so the active tab looks unfilled while inactive tabs (`fg=colour245,bg=colour236`) look like highlighted buttons. The active window is easy to misread.
-
-Required:
-- Set an explicit status bar fill (`status-style`) so the bar background is neutral and never equal to the active tab fill.
-- Give the active tab a fill and text color that differ from both the bar and the inactive tabs (for example bold light text on a saturated background), with inactive tabs dimmer than the bar text.
-- Keep the look in one place in the tmux look commands; update `--dry-run` output expectations and tests that assert the style options; document the colors in `README.md` if mentioned.
-
-Acceptance criteria:
-- `--dry-run` shows `status-style`, `window-status-style` and `window-status-current-style` with three pairwise different backgrounds or clearly different foregrounds.
-- Unit tests cover the emitted options; `python3 build.py --check` passes.
-
----
-
+- ✅ [DONE] B5: Make the active tmux window tab clearly distinct from the status bar — *2026-12-27, review passed: distinct status/tab styles, tests and build check pass; release PATCH* · depends: `B7`
 - ✅ [DONE] B7: Keep focus on the agent window and return to it after a card — *2026-12-27, Review passed: run window created detached, agent window selected explicitly, stub-tmux test covers order; 185 tests pass.* · depends: `B6`
 - ✅ [DONE] B6: Menu 'Hold all steps' blanks the agent window — *2026-12-27, Review passed: menu and hold bindings capture ctl output and report via display-message; per-entry tests; 184 tests OK*
 - ✅ [DONE] F30: Limit consecutive auto-confirmed steps, then hold every step until the operator releases it — *2026-12-26, Review passed: remediation verified, 182 tests pass, build check ok* · depends: `F29`
