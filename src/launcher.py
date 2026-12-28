@@ -12,6 +12,7 @@ import subprocess
 import sys
 
 from broker import Broker  # build: local
+from replay import replay_log  # build: local
 from runcli import RunCli, RunError, clear_options, done_path, hold_path  # build: local
 from tmuxctl import Tmux, TmuxError, hint_line, panes_from, resolve_layout  # build: local
 
@@ -408,6 +409,7 @@ def serve_pane(handoff_path, base_env):
     except (OSError, RunError) as exc:
         print("run-pi: error: cannot start broker: %s" % exc, file=sys.stderr)
         return 1
+    replay_log(runcli, session)
     for sig in (signal.SIGHUP, signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda *_: broker.shutdown())
     try:

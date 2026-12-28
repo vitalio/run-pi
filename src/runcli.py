@@ -14,6 +14,8 @@ DONE_NAME = "completed"
 OPTION_PREFIX = "opt-"
 # Settings the session menu may change for the running session only.
 SESSION_OPTIONS = ("auto_start", "auto_end_bytes", "auto_reopen", "focus")
+# `run --show` scopes: session scopes, then the parts of one step block.
+SHOW_SCOPES = ("system", "user", "script", "out")
 _STRIP_EXACT = ("RUN_BLOCK_HEADLESS", "RUN_BLOCK_LABEL")
 _STRIP_PREFIX = ("RUN_BLOCK_PARENT_",)
 
@@ -276,14 +278,26 @@ class RunCli:
             args += ["--report-file", report_file]
         return self._json(args)
 
-    def show(self, session, scope):
-        """Return the raw [system] or [user] text (scope: 'system' or 'user')."""
-        if scope not in ("system", "user"):
+    def show(self, target, scope):
+        """Return the raw text of `run --show TARGET --SCOPE`.
+
+        'system' and 'user' take a session and return its [system] or [user]
+        scope; 'script' and 'out' take a step ref and return only that
+        block's script or captured output.
+        """
+        if scope not in SHOW_SCOPES:
             raise RunError("invalid scope")
-        args = ["--show", session, "--" + scope]
+        args = ["--show", target, "--" + scope]
         if scope == "system":
             args += ["--transport", "api_tool"]
         return self._text(args)
+
+    def steps(self, session):
+        """Return the step entries (dicts) of `run --show SESSION --json`."""
+        steps = self._json(["--show", session, "--json"]).get("steps")
+        if not isinstance(steps, list):
+            raise RunError("run returned no step list")
+        return steps
 
     def clean(self, session):
         self._text(["--clean", session])

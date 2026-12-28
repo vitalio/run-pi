@@ -96,7 +96,18 @@ elif "--show" in a:
     if os.environ.get("FAKE_RUN_MISSING") == a[a.index("--show") + 1]:
         print("run: no such session", file=sys.stderr)
         sys.exit(1)
-    print(os.environ.get("FAKE_RUN_SHOW_TEXT", "text"))
+    if "--json" in a:
+        out({"ok": True, "session": a[a.index("--show") + 1],
+             "steps": json.loads(os.environ.get("FAKE_RUN_STEPS", "[]"))})
+    elif "--script" in a or "--out" in a:
+        texts = json.loads(os.environ.get("FAKE_RUN_STEP_TEXT", "{}"))
+        key = a[a.index("--show") + 1] + ("/script" if "--script" in a else "/out")
+        if key not in texts:
+            print("run: block " + key.rsplit("/", 1)[0] + " not found", file=sys.stderr)
+            sys.exit(1)
+        sys.stdout.write(texts[key])
+    else:
+        print(os.environ.get("FAKE_RUN_SHOW_TEXT", "text"))
 elif "--json-out" in a:
     path = a[a.index("--json-out") + 1]
     if mode == "missing":

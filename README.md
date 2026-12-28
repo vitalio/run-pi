@@ -246,6 +246,18 @@ fails, the script is printed as plain text without an error. `pygmentize` is
 an optional external program; `run-pi` itself uses only the Python standard
 library.
 
+## Log replay
+
+When the run window starts, it prints the log of the session's finished steps
+in step order before the broker waits for the next step. Each step shows its
+script in the script preview format, its captured output as plain text, and a
+line `[<ref>] <status>`. A proposed step that has not run yet is skipped, and
+a new session has no finished steps, so it prints nothing. The log comes from
+`run --show SESSION --json` and `run --show <ref> --script|--out`. If a script
+or output is missing, the replay prints a short note and goes on. If the step
+list cannot be read, it prints a warning and the broker starts normally. The
+`START STEP` and `END STEP` cards are not re-rendered.
+
 ## Window states
 
 With `focus = auto`, the default in both layouts, the broker switches the

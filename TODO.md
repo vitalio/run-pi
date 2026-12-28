@@ -1,6 +1,6 @@
-### 🎯 [NEXT] F40: Replay the run window log when a session is bound again
+### 🔎 [REVIEW] F40: Replay the run window log when a session is bound again
 
-> - **Note:** Bump: MINOR
+> - **Note:** Run window replays finished steps (script, output, status) via run --show before the broker serves
 
 Problem: when a session is bound again with `-s`, the run window starts empty, so the earlier steps are not visible.
 

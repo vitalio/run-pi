@@ -499,6 +499,28 @@ class ServePaneTest(LauncherCase):
             self.assertEqual(launcher.serve_pane(path, env), 0)
         return broker.call_args.args[3]
 
+    def test_replay_printed_before_serving(self):
+        steps = [{"step": "1", "outcome": "ok", "status": "ok (1s)"}]
+        texts = {"S1/1/script": "echo hi\n", "S1/1/out": "hi\n"}
+        env = dict(self.env, FAKE_RUN_STEPS=json.dumps(steps),
+                   FAKE_RUN_STEP_TEXT=json.dumps(texts))
+        path = os.path.join(self.tmp, "serve.json")
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump({"settings": self.settings, "session": "S1", "token": "t",
+                       "run": self.run_bin, "tmux": self.tmux}, handle)
+        seen = []
+        with mock.patch.object(launcher, "Broker") as broker, \
+                mock.patch.object(launcher.signal, "signal"), \
+                contextlib.redirect_stderr(io.StringIO()) as err, \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            broker.return_value.serve_forever.side_effect = \
+                lambda: seen.append(out.getvalue())
+            self.assertEqual(launcher.serve_pane(path, env), 0)
+        self.assertEqual(err.getvalue(), "")
+        self.assertEqual(len(seen), 1)
+        self.assertEqual(seen[0].count("echo hi\n"), 1)
+        self.assertEqual(seen[0].count("\nhi\n[S1/1] ok (1s)\n"), 1)
+
     def test_card_frame_only_in_split_run_pane(self):
         split_env = dict(self.env, TMUX_PANE="%1")
         cases = ((None, self.env, {}, None),

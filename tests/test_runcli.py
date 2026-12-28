@@ -116,6 +116,32 @@ class RunCliTest(helpers.TmpDirCase):
                          ["--show", "S", "--system", "--transport", "api_tool"])
         self.assertEqual(rows[1]["args"], ["--show", "S", "--user"])
 
+    def test_step_list_and_step_parts(self):
+        run = helpers.make_fake_run(self.tmp)
+        log = os.path.join(self.tmp, "log")
+        steps = [{"step": "1", "outcome": "ok"}]
+        texts = {"S/1/script": "echo\n", "S/1/out": "hi\n"}
+        base = {"FAKE_RUN_LOG": log, "FAKE_RUN_STEPS": json.dumps(steps),
+                "FAKE_RUN_STEP_TEXT": json.dumps(texts)}
+        cli = runcli.RunCli(self.settings(), base, run_bin=run)
+        self.assertEqual(cli.steps("S"), steps)
+        self.assertEqual(cli.show("S/1", "script"), "echo\n")
+        self.assertEqual(cli.show("S/1", "out"), "hi\n")
+        with self.assertRaisesRegex(runcli.RunError, "block S/2 not found"):
+            cli.show("S/2", "out")
+        with open(log) as handle:
+            rows = [json.loads(line) for line in handle]
+        self.assertEqual([r["args"] for r in rows],
+                         [["--show", "S", "--json"], ["--show", "S/1", "--script"],
+                          ["--show", "S/1", "--out"], ["--show", "S/2", "--out"]])
+
+    def test_step_list_must_be_a_list(self):
+        run = helpers.make_fake_run(self.tmp)
+        base = {"FAKE_RUN_LOG": os.path.join(self.tmp, "log"), "FAKE_RUN_STEPS": '"x"'}
+        cli = runcli.RunCli(self.settings(), base, run_bin=run)
+        with self.assertRaisesRegex(runcli.RunError, "no step list"):
+            cli.steps("S")
+
     def test_start_returns_session_and_feeds_bundle(self):
         run = helpers.make_fake_run(self.tmp)
         log = os.path.join(self.tmp, "log")
