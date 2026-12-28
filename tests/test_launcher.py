@@ -13,7 +13,7 @@ from helpers import TmpDirCase, make_fake_run
 import launcher
 from config import defaults
 from launcher import LauncherError
-from runcli import RunCancelled, RunError
+from runcli import RunCancelled, RunError, effective_settings, write_option
 
 FAKE_TMUX = '''#!%(py)s
 import json, os, shlex, subprocess, sys
@@ -138,6 +138,28 @@ class PrepareTest(LauncherCase):
         self.launch()
         self.launch()
         self.assertEqual(stat.S_IMODE(os.stat(self.layout().system).st_mode), 0o400)
+
+    def test_first_launch_has_no_overrides(self):
+        self.assertEqual(self.launch(), 0)
+        hold = self.layout().hold
+        self.assertEqual(effective_settings(self.settings, hold), self.settings)
+
+    def test_relaunch_drops_stale_overrides(self):
+        self.settings.update(focus="auto", auto_start="off")
+        self.launch()
+        hold = self.layout().hold
+        write_option(hold, "focus", "manual")
+        write_option(hold, "auto_start", "clean")
+        write_option(hold, "auto_end_bytes", 5000)
+        with open(os.path.join(hold, "sticky"), "w"):
+            pass
+        other = launcher.Layout(self.settings, "S2").hold
+        os.makedirs(other)
+        write_option(other, "focus", "manual")
+        self.assertEqual(self.launch(), 0)
+        self.assertEqual(effective_settings(self.settings, hold), self.settings)
+        self.assertEqual(os.listdir(hold), ["sticky"])
+        self.assertEqual(os.listdir(other), ["opt-focus"])
 
     def test_bad_inputs_leave_state_untouched(self):
         self.settings["extensions"] = [os.path.join(self.tmp, "missing.js")]

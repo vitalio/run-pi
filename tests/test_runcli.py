@@ -13,6 +13,27 @@ class RunCliTest(helpers.TmpDirCase):
         s.update(kw)
         return s
 
+    def test_clear_options_removes_only_overrides(self):
+        hold = os.path.join(self.tmp, "hold")
+        os.makedirs(hold)
+        runcli.write_option(hold, "focus", "manual")
+        runcli.write_option(hold, "auto_start", "clean")
+        for name in ("hold", "sticky", "opt-focus.tmp"):
+            with open(os.path.join(hold, name), "w"):
+                pass
+        runcli.clear_options(hold)
+        self.assertEqual(sorted(os.listdir(hold)), ["hold", "sticky"])
+        settings = self.settings()
+        self.assertEqual(runcli.effective_settings(settings, hold), settings)
+
+    def test_clear_options_without_dir_or_overrides(self):
+        hold = os.path.join(self.tmp, "hold")
+        runcli.clear_options(hold)
+        self.assertFalse(os.path.exists(hold))
+        os.makedirs(hold)
+        runcli.clear_options(hold)
+        self.assertEqual(os.listdir(hold), [])
+
     def test_env_contract_and_stripping(self):
         base = {"PATH": "/bin", "RUN_BLOCK_HEADLESS": "1", "RUN_BLOCK_LABEL": "x",
                 "RUN_BLOCK_PARENT_ID": "1", "RUN_BLOCK_AUTO_CONFIRM_START": "clean",

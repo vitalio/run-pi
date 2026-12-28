@@ -86,6 +86,20 @@ def write_option(hold_dir, key, value):
     os.replace(path + ".tmp", path)
 
 
+def clear_options(hold_dir):
+    """Remove all per-session overrides so the flags and config apply again."""
+    try:
+        names = os.listdir(hold_dir)
+    except FileNotFoundError:
+        return
+    for name in names:
+        if name.startswith(OPTION_PREFIX):
+            try:
+                os.unlink(os.path.join(hold_dir, name))
+            except FileNotFoundError:
+                pass
+
+
 def effective_settings(settings, hold_dir):
     """Settings with the per-session overrides applied (invalid ones ignored)."""
     out = dict(settings)

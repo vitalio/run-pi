@@ -313,6 +313,20 @@ def write_option(hold_dir, key, value):
     os.replace(path + ".tmp", path)
 
 
+def clear_options(hold_dir):
+    """Remove all per-session overrides so the flags and config apply again."""
+    try:
+        names = os.listdir(hold_dir)
+    except FileNotFoundError:
+        return
+    for name in names:
+        if name.startswith(OPTION_PREFIX):
+            try:
+                os.unlink(os.path.join(hold_dir, name))
+            except FileNotFoundError:
+                pass
+
+
 def effective_settings(settings, hold_dir):
     """Settings with the per-session overrides applied (invalid ones ignored)."""
     out = dict(settings)
@@ -1945,6 +1959,7 @@ def _run_locked(layout, settings, runcli, env, contract, plan, tmux, run_bin,
                 tmux_bin, tty, wrapped=False):
     """Start tmux and attach; `plan` is (start commands, finish(panes), split).
 
+    Menu and `ctl set` overrides of an earlier launch are cleared first.
     The handoff is written after the agent pane exists, so it can carry the
     agent pane id; the broker in the run pane reads its own id from TMUX_PANE.
     """
@@ -1952,6 +1967,7 @@ def _run_locked(layout, settings, runcli, env, contract, plan, tmux, run_bin,
     token = secrets.token_hex(32)
     prepare(layout, settings, runcli, token)
     _clear_marker(layout)
+    clear_options(layout.hold)
     handoff = {"settings": settings, "session": layout.session, "token": token,
                "tmux": tmux_bin, "run": run_bin, "wrapped": wrapped}
     if os.path.exists(layout.handoff):

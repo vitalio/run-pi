@@ -12,7 +12,7 @@ import subprocess
 import sys
 
 from broker import Broker  # build: local
-from runcli import RunCli, RunError, done_path, hold_path  # build: local
+from runcli import RunCli, RunError, clear_options, done_path, hold_path  # build: local
 from tmuxctl import Tmux, TmuxError, hint_line, panes_from, resolve_layout  # build: local
 
 EXT_SOURCE = None  # build: ext-source
@@ -348,6 +348,7 @@ def _run_locked(layout, settings, runcli, env, contract, plan, tmux, run_bin,
                 tmux_bin, tty, wrapped=False):
     """Start tmux and attach; `plan` is (start commands, finish(panes), split).
 
+    Menu and `ctl set` overrides of an earlier launch are cleared first.
     The handoff is written after the agent pane exists, so it can carry the
     agent pane id; the broker in the run pane reads its own id from TMUX_PANE.
     """
@@ -355,6 +356,7 @@ def _run_locked(layout, settings, runcli, env, contract, plan, tmux, run_bin,
     token = secrets.token_hex(32)
     prepare(layout, settings, runcli, token)
     _clear_marker(layout)
+    clear_options(layout.hold)
     handoff = {"settings": settings, "session": layout.session, "token": token,
                "tmux": tmux_bin, "run": run_bin, "wrapped": wrapped}
     if os.path.exists(layout.handoff):
