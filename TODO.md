@@ -19,21 +19,6 @@ Acceptance criteria:
 
 ---
 
-### 🎯 [NEXT] D5: Record the run window log replay decision in the architecture ADR
-
-Problem: `docs/adr/0001-architecture.md` does not describe the replay of finished steps when a session is bound again, nor the `run` calls it relies on (`run --show SESSION --json`, `run --show <ref> --script|--out`), so the ADR no longer matches the behavior in `src/replay.py`.
-
-Context: earlier features recorded their decisions in the ADR within the same change; F40 shipped the replay with README coverage only.
-
-Impact: readers of the ADR miss the data source of the replay, its step order, the skipping of `proposed` steps, the tolerance to missing scripts or output, and the rejected alternative of re-rendered cards (which would need a new `run-block` feature).
-
-Acceptance criteria:
-- `docs/adr/0001-architecture.md` describes the replay of finished steps on binding with `-s`: the data source (`run --show SESSION --json`, `run --show <ref> --script|--out`), the step order, the skipping of `proposed` steps, and the tolerance to missing scripts or output.
-- The ADR records the rejected alternative of re-rendered cards and why it would need a new `run-block` feature.
-- The ADR matches the behavior in `src/replay.py` and `README.md`; `todo --check` passes.
-
----
-
 ### 🎯 [NEXT] L1: Review AGENTS.md: remove implementation details
 
 > - **Depends on:** `L2`
@@ -79,6 +64,24 @@ Follow-up wiring (agreed): run-pi follow-up tasks depend on `F41`, since both ch
 
 ---
 
+### 🎯 [NEXT] F41: Re-issue a pending step confirmation when a session is bound again
+
+> - **Depends on:** `F40`, `D5`
+> - **Note:** Bump: MINOR
+
+Problem: if the session stopped on a card that waited for confirmation, the step stays in `run-block` with `outcome` `proposed` in its `meta.json`, but a resumed session never offers it again.
+
+Required: on binding with `-s`, after the log replay, find a step in the `proposed` state and run it through the normal broker path so the same card is shown and the operator confirms or rejects it at that point.
+
+Acceptance criteria:
+- First check with a real pi and record the result in this task: what `pi --continue` does with a tool call that never got a result, and whether the agent receives the result of the re-issued step. Adjust the implementation to that behavior.
+- Verify whether `run --show --json` exposes the step `outcome`; otherwise read `meta.json` through the supported interface only and note it.
+- A pending `proposed` step is shown again with its card and its result reaches the agent; with no pending step nothing changes.
+- Tests with a stub `run` cover pending and no-pending cases; `README.md` is updated.
+- `docs/adr/0001-architecture.md` records the re-issue of a pending `proposed` step next to the replay decision.
+
+---
+
 ### 🎯 [NEXT] F50: Expand and collapse the shell pane in the split layout
 
 > - **Depends on:** `F49`
@@ -119,24 +122,6 @@ Notes:
 Acceptance criteria:
 - Zoom and un-zoom work in the split layout for agent, run and an expanded shell pane, and are listed in the key help.
 - Tests with a stub tmux cover the emitted commands; README, `--help` rows and the help popup change together.
-
----
-
-### 🎯 [NEXT] F41: Re-issue a pending step confirmation when a session is bound again
-
-> - **Depends on:** `F40`, `D5`
-> - **Note:** Bump: MINOR
-
-Problem: if the session stopped on a card that waited for confirmation, the step stays in `run-block` with `outcome` `proposed` in its `meta.json`, but a resumed session never offers it again.
-
-Required: on binding with `-s`, after the log replay, find a step in the `proposed` state and run it through the normal broker path so the same card is shown and the operator confirms or rejects it at that point.
-
-Acceptance criteria:
-- First check with a real pi and record the result in this task: what `pi --continue` does with a tool call that never got a result, and whether the agent receives the result of the re-issued step. Adjust the implementation to that behavior.
-- Verify whether `run --show --json` exposes the step `outcome`; otherwise read `meta.json` through the supported interface only and note it.
-- A pending `proposed` step is shown again with its card and its result reaches the agent; with no pending step nothing changes.
-- Tests with a stub `run` cover pending and no-pending cases; `README.md` is updated.
-- `docs/adr/0001-architecture.md` records the re-issue of a pending `proposed` step next to the replay decision.
 
 ---
 

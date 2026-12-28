@@ -1,3 +1,20 @@
+### ✅ [DONE] D5: Record the run window log replay decision in the architecture ADR
+
+> - **Note:** 2026-12-28, Log replay decision recorded in docs/adr/0001-architecture.md
+
+Problem: `docs/adr/0001-architecture.md` does not describe the replay of finished steps when a session is bound again, nor the `run` calls it relies on (`run --show SESSION --json`, `run --show <ref> --script|--out`), so the ADR no longer matches the behavior in `src/replay.py`.
+
+Context: earlier features recorded their decisions in the ADR within the same change; F40 shipped the replay with README coverage only.
+
+Impact: readers of the ADR miss the data source of the replay, its step order, the skipping of `proposed` steps, the tolerance to missing scripts or output, and the rejected alternative of re-rendered cards (which would need a new `run-block` feature).
+
+Acceptance criteria:
+- `docs/adr/0001-architecture.md` describes the replay of finished steps on binding with `-s`: the data source (`run --show SESSION --json`, `run --show <ref> --script|--out`), the step order, the skipping of `proposed` steps, and the tolerance to missing scripts or output.
+- The ADR records the rejected alternative of re-rendered cards and why it would need a new `run-block` feature.
+- The ADR matches the behavior in `src/replay.py` and `README.md`; `todo --check` passes.
+
+---
+
 ### ✅ [DONE] F51: Enable auto_reopen by default
 
 > - **Note:** 2026-12-28, review passed: default on, off via flag/config, auto indicator unaffected, help/README/ADR/tests agree
@@ -394,14 +411,7 @@ Acceptance criteria:
 
 ---
 
-### ❌ [CANCELED] B12: Intermittent BrokenPipeError in broker wrong-peer-uid test
-
-> - **Note:** 2026-12-28, Duplicate of B11
-
-Problem: `test_broker.BrokerTest.test_wrong_peer_uid` sometimes fails in the full suite with `BrokenPipeError` raised by `conn.sendall` in the test client, while it passes when run alone. Context: the broker likely closes a rejected peer connection before the client finishes sending the request, so the client sees a broken pipe instead of reading the `forbidden peer` reply. Impact: flaky local and CI runs unrelated to the change under test.
-
----
-
+- ❌ [CANCELED] B12: Intermittent BrokenPipeError in broker wrong-peer-uid test — *2026-12-28, Duplicate of B11*
 - ✅ [DONE] F37: Default focus mode is auto — *2026-12-28, review passed: focus defaults to auto; docs, help and tests consistent; build and 236 tests pass*
 - ✅ [DONE] F35: Compact auto-end size format (<50KB) everywhere — *2026-12-28, review passed: formatter, status line, menu, help, README consistent; 236 tests, build and install checks pass*
 - ✅ [DONE] B10: Tool call fails with 'cannot reach the broker' when the broker is not listening yet — *2026-12-27, review passed: retry on ENOENT/ECONNREFUSED, errno and path in errors, tests cover all three cases*

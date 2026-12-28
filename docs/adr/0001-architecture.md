@@ -152,6 +152,30 @@ The broker exports the effective values to every `run` call as
    which calls `run --done --json --no-archive -m NOTE --report-file F`.
    On exit run-pi packs a completed session with `run --clean S`.
 
+### Log replay on binding
+
+When the run window starts, after the broker binds its socket and before it
+waits for the first request, it prints the log of the finished steps of the
+session as plain text, so a session bound again with `-s` keeps its history
+visible. A session started from a bundle has no finished steps and prints
+nothing extra.
+
+- Data source: only the existing `run` interface through `RunCli`:
+  `run --show SESSION --json` for the step list, then
+  `run --show <ref> --script` and `run --show <ref> --out` for each step.
+  run-pi never reads `run-block` session files directly.
+- Order: steps sort by number, each fix slot right after its base step
+  (`3`, `3_1`, `3_2`, `4`); names of another form sort last.
+- Skipped: entries without a step name and steps whose `outcome` is
+  `proposed` (written by `--propose`, not run yet).
+- Per step: the script in the script preview format (Python for a step with
+  `fix_target`), the captured output verbatim (nothing when empty), and a
+  line `[<ref>] <status>` (the `outcome` when there is no `status`).
+- Tolerance: a missing script or output prints
+  `[<ref>] script|output not available: <reason>` and the replay goes on; a
+  failed step listing prints one warning to stderr and the broker starts
+  normally. The replay never blocks the session.
+
 ### Hand-off label (run-block dependency)
 
 END STEP and START SESSION cards say `Copy to clipboard?`, hard-coded in
@@ -272,7 +296,7 @@ wrappers (e.g. `pi-agent-budget`).
 
 `src/` modules: `cli`, `config`, `runcli` (all `run`
 invocations, one canonical place), `protocol` (request validation), `broker`,
-`tmuxctl` (windows, keys, status line), `ctl` (`run-pi ctl`), `launcher` (dirs, env contract, extensions), `ext/run_tool.js`.
+`tmuxctl` (windows, keys, status line), `ctl` (`run-pi ctl`), `replay` (log replay on binding), `launcher` (dirs, env contract, extensions), `ext/run_tool.js`.
 `build.py` concatenates them into one executable `run-pi` with `VERSION`
 injected and the JS embedded as a string; `.gitattributes` marks the built
 file `-diff`. Standard-library Python only (3.9+).
@@ -302,6 +326,12 @@ network access); revisit if a candidate appears.
 - Settings actions in the container socket: a compromised container could
   weaken approvals.
 - Rendering cards in run-pi: duplicates `run-block` and loses scrollback.
+- Re-rendered `START STEP` / `END STEP` cards in the log replay: run-pi must
+  not render cards, and the existing `run --show` calls return only the raw
+  script and output of a finished step, so re-rendering its cards would need
+  a new `run-block` feature.
+  The plain-text log covers the history; full cards belong to the `run-block`
+  backlog.
 - `clipboard=never` to avoid clipboard use: removes the END STEP card.
 
 ## Consequences
