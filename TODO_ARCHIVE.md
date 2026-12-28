@@ -1,3 +1,21 @@
+### ✅ [DONE] F27: Pane zoom in the split layout with the host shell tab
+
+> - **Depends on:** `F50`, `F56`
+> - **Note:** 2026-12-28, review passed: zoom_key/zoom_chord bind resize-pane -Z in split only; hints, help popup, --help, README and tests consistent; 370 tests pass
+
+Wish: in the split layout any pane, including the host shell pane, can be zoomed to the full screen and back. Closing stage of the host shell initiative: `F49` adds the shell tab, `F50` expands and collapses it in `split`.
+
+Notes:
+- Zoom is native tmux (`resize-pane -Z`, default prefix + `z`) once panes share one window.
+- Add a configurable key following the existing pattern: `zoom_key` (default `z`, after the prefix) and `zoom_chord` (default `none`, prefix-less) in `src/config.py` (`KEY_NAMES`, key bindings table), bound in `src/tmuxctl.py`, listed in the help popup.
+
+Acceptance criteria:
+- Zoom and un-zoom work in the split layout for agent, run and an expanded shell pane through `zoom_key` and `zoom_chord`, and are listed in the key help.
+- `zoom_key` and `zoom_chord` can be changed or disabled (`none`) via flags and config like the other keys.
+- Tests with a stub tmux cover the emitted commands; README key tables, `--help` rows and the help popup change together.
+
+---
+
 ### ✅ [DONE] F56: Interrupt a running step from a host tmux key
 
 > - **Note:** 2026-12-28, review passed: tests, build check, docs and help consistent; released as a MINOR bump
@@ -414,28 +432,7 @@ Acceptance criteria:
 
 ---
 
-### ✅ [DONE] F42: Show a single accented auto marker in the status line instead of the full approval settings
-
-> - **Note:** 2026-12-28, review passed: auto indicator label in status line, launch hint keeps details; tests, build check and todo check pass
-
-Problem: the status line always shows the full approval settings (`auto-start: … | auto-end: … | auto-reopen: …`, plus `auto-max: N steps`), which takes too much space.
-
-Required:
-- The `ctl status` output (`live_status_text` in `src/ctl.py`) shows the word `auto` only when auto-start is not `off` or `auto_end_bytes` is above 0; auto-reopen does not count. With auto off, no auto marker is shown.
-- `auto` is rendered bold in Dracula orange `#ffb86c`, defined as a new constant next to the other `DRACULA_*` colors in `src/tmuxctl.py`.
-- `HOLD`, `HOLD all`, `HOLD all (auto limit reached)` and `auto N left` stay as they are.
-- The launch hint (`hint_line` / `state_text` in `src/tmuxctl.py`) keeps the detailed settings.
-- Details are read from the menu; showing `auto_max_steps` and `auto_allow` is out of scope here (covered by F25).
-
-Acceptance criteria:
-- Tests cover auto off, auto on via auto-start, auto on via auto-end, auto-reopen alone not showing `auto`, and the marker combined with HOLD and the remaining-steps counter.
-- The status description in `README.md` and the tests in `tests/test_ctl.py` and `tests/test_tmuxctl.py` are updated together.
-- `python3 build.py`, `python3 build.py --check`, the test suite and `todo --check` pass.
-
-Clarification: `auto` is an indicator label — bold dark text (`DRACULA_BACKGROUND`) on an orange `#ffb86c` background, padded like the highlighted prefix name.
-
----
-
+- ✅ [DONE] F42: Show a single accented auto marker in the status line instead of the full approval settings — *2026-12-28, review passed: auto indicator label in status line, launch hint keeps details; tests, build check and todo check pass*
 - ✅ [DONE] F32: Status line shows launch settings after session menu changes — *2026-12-28, review pass: live status via ctl status verified; tests green; release PATCH* · depends: `F34`
 - ✅ [DONE] F38: Dracula palette for the status line and the script preview — *2026-12-28, Review passed: palette constants only, dracula preview style with fallback, tests and README updated. Bump: PATCH*
 - ✅ [DONE] F39: Cancel threshold auto-compaction from the run-pi extension — *2026-12-28, Review passed: handler, tests, README and real-pi check verified; suite and build check pass*
