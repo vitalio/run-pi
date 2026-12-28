@@ -1,3 +1,44 @@
+### 🎯 [NEXT] B18: Launcher spawns one tmux process per command
+
+> - **Note:** Bump: PATCH
+
+Problem: `launcher.launch()` starts a separate `tmux` process for every look
+option and key binding (34 child processes per launch). In the tests each one
+starts the Python fake tmux, so one `launch()` takes about 1.45 s and
+`tests/test_launcher.py` takes most of the suite time (about two thirds of
+130 s); a real launch also pays the process cost.
+
+Impact: slow test feedback; extra process spawns on every launch.
+
+Decision: keep the current failure behavior. `Tmux.execute` already raises
+`TmuxError` on the first failing command, so a batched sequence that stops at
+the first failure changes nothing. Version-dependent options stay selected by
+`tmux.version` (as `key_commands(version)` does), not by ignoring errors.
+
+Scope:
+- `src/launcher.py` (`_run_locked`): run the commands returned by `finish()`
+  except the last (`attach`) as one tmux invocation joined with `;`; pane ids
+  are still resolved before the batch; `attach` stays a separate call with the
+  tty. A failure raises `LauncherError` with the first stderr line, as now.
+- `src/tmuxctl.py`: a helper that joins argv lists with `;` (single place for
+  the join); `Tmux.execute` is reused.
+- `tests/helpers.py`, `tests/test_launcher.py`: read the stub tmux log with
+  batches split back into single commands so existing assertions keep their
+  meaning.
+- `docs/adr/0001-architecture.md`: update the launch sequence description if
+  it mentions per-command calls.
+
+Acceptance criteria:
+- A launch makes a small constant number of tmux invocations (no per-option
+  calls); a test asserts the invocation count.
+- The commands, their order, and the dry-run plan output are unchanged.
+- A failing command in the batch aborts the launch with `LauncherError`.
+- `python3 build.py`, `python3 build.py --check`, `sh install.sh --yes >/dev/null`
+  and the full test suite pass; README/`--help` tables stay consistent.
+- `tests/test_launcher.py` runtime drops substantially.
+
+---
+
 ### 🎯 [NEXT] F58: Auto-focus always switches and scrolls the target to the bottom
 
 > - **Note:** Bump: PATCH
@@ -172,20 +213,3 @@ Open questions to settle:
 - How it relates to the dashboard idea and to the `ALLOWED_KEYS` rules in `src/protocol.py`.
 
 Outcome: an ADR in `docs/adr/` with the agreed contract and follow-up tasks.
-
----
-
-### ⚪ [NEW] B18: Launcher spawns one tmux process per command
-
-Problem: `launcher.launch()` starts a separate `tmux` process for every look
-option and key binding (34 child processes per launch). In the tests each one
-starts the Python fake tmux, so one `launch()` takes about 1.45 s and
-`tests/test_launcher.py` takes most of the suite time (about two thirds of
-130 s); a real launch also pays the process cost.
-
-Context: `new-session` already chains commands with `;`. Batching changes the
-failure behavior (a tmux command sequence stops at the first failing command,
-while separate calls ignore single failures such as an option unknown to an
-old tmux) and the tests that read the fake tmux log one command per call.
-
-Impact: slow test feedback; extra process spawns on every launch.
