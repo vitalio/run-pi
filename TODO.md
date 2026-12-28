@@ -1,3 +1,36 @@
+### 🎯 [NEXT] F58: Auto-focus always switches and scrolls the target to the bottom
+
+> - **Note:** Bump: PATCH
+
+Wish: with `focus = auto` the broker always shows the window or pane that waits for the operator, and the operator sees the newest output there.
+
+Affected: `focus_command`, `expand_command`, `_place_command` and `select` in `src/tmuxctl.py`, `_focus` in `src/broker.py`, the focus help rows in `src/cli.py` and `src/ctl.py`, the README focus sections, the attention statement in `docs/adr/0001-architecture.md`, tests in `tests/test_tmuxctl.py` and `tests/test_broker.py`.
+
+Acceptance criteria:
+- With `focus = auto` the broker switch also selects the target while the shell is expanded in `split`; the exception where only the left place switches without selecting is removed, and help, README and ADR say so.
+- Whenever the broker or the goto key brings a window or pane to the front, a target that is in copy mode leaves it, so its last line is visible.
+- `focus = manual` still never switches or scrolls.
+- The repository verification commands and the test suite pass.
+
+---
+
+### 🎯 [NEXT] F57: Status bar look: tab separators, key letter backgrounds, no expanded glyph
+
+> - **Note:** Bump: PATCH
+
+Wish: tabs in the tmux status bar merge into one block (in `split` all inactive tabs share one background), the key letters of the hint are hard to read, and the expanded-tab glyph adds visual noise.
+
+Affected: `src/tmuxctl.py` (`EXPANDED_GLYPH`, `_TAB_LABEL`, `TAB_FORMAT`, `CURRENT_TAB_FORMAT`, `SPLIT_TAB_FORMAT`, the `window-status-separator` option, `PREFIX_KEY_MARK`, `PREFIX_KEY_STYLE`, `HINT_KEY_STYLE`), the README sections on tabs and key hints, tests in `tests/test_tmuxctl.py`.
+
+Acceptance criteria:
+- A thin line (`│`) in a muted palette color on the bar background sits between every two neighboring tabs, in both layouts (window tabs in `tabs`, pane tabs in `split`).
+- An expanded tab has no glyph; a collapsed tab keeps the low bar (`▁`); the active and inactive tab styles stay as they are.
+- Each key letter of the hint has a background: a calm one (palette current-line color) while the tmux prefix is not held, a bright one with dark text while it is held; the prefix name label stays as it is.
+- All colors come from the existing palette constants; README describes the new look.
+- The repository verification commands and the test suite pass.
+
+---
+
 ### 🎯 [NEXT] F53: Start a rule-only session when run-pi runs on a TTY without a bundle
 
 > - **Note:** Bump: MINOR
@@ -59,6 +92,47 @@ Follow-up wiring (agreed): run-pi follow-up tasks depend on `F41`, since both ch
 
 ---
 
+### 🎯 [NEXT] F60: Show the time since the last model response in the status line
+
+> - **Depends on:** `F57`
+> - **Note:** Bump: MINOR
+
+Wish: show how long ago the model finished its last turn, so the operator can judge whether the next request still fits the provider prompt cache. It is plain elapsed time, not a countdown: no threshold, no config key.
+
+Design (agreed): the clock starts when the model ends a turn (a step request reaches the broker, or the model waits for the operator with state `reply`) and runs through `confirm`, `running` and `reply`, including the time a step executes, until the next model request goes out (the step result is returned to the agent or the `reply` state is cleared). The status line shows it as `m:ss` (`h:mm:ss` from one hour) next to the current state and refreshes with the status line.
+
+Affected: `_mark` and `notify_state` in `src/broker.py` (start of the wait), `status_text` in `src/ctl.py`, `status_format` and `state_text` in `src/tmuxctl.py`, the README status line section, `docs/adr/0001-architecture.md`, tests.
+
+Acceptance criteria:
+- While the agent waits the status line shows the elapsed time since the model last answered; it resets at each new model request and is absent while the model works.
+- The container socket protocol gains no settings action; no new config key.
+- The repository verification commands and the test suite pass.
+
+---
+
+### 🎯 [NEXT] F59: Lock the focus on the current window or pane with its own key
+
+> - **Depends on:** `F57`, `F58`
+> - **Note:** Bump: MINOR
+
+Wish: while `focus = auto` the operator can lock the focus on the current window or pane, so the broker stops switching until the lock is removed; the lock is clearly marked.
+
+Design (agreed):
+- Name `lock`: config keys `lock_key` (default `l`, pressed after the prefix) and `lock_chord` (default none), hint word `lock`, a menu entry `lock` with a check mark (after `focus`) and `run-pi ctl set lock [on|off|toggle]`. Same duplicate-key checks and README table as the other bindings.
+- A live host-side switch stored like the other menu switches (cleared at launch); the container socket protocol carries no settings action.
+- The lock binds to the window (`tabs`) or pane (`split`) that is active when it is set; it stays until it is turned off with the same key, also after the operator switches by hand. `focus` itself keeps only `manual` and `auto`.
+- A lock icon marks the locked window or pane in its tab and in the pane title (`PANE_BORDER_FORMAT`); tab and title read icons from one shared format so later icons are added in one place. The icon is a single-cell character chosen by a live check in tmux (candidates: a flag, a diamond, a circled dot); wide emoji are not used.
+
+Affected: `src/config.py` (`SCHEMA`, `KEY_NAMES`, `BINDINGS`, `MENU_ITEMS`), `src/ctl.py` (`SWITCHES`, switch keys, help text), `src/tmuxctl.py` (`MENU_TEXT`, `MENU_SHORTCUTS`, `ACTION_LABELS`, tab and title formats), `_focus` in `src/broker.py`, `src/cli.py` help rows, README tables, `docs/adr/0001-architecture.md`, tests.
+
+Acceptance criteria:
+- With the lock on the broker does not switch windows or panes and does not scroll; with it off auto-focus works as before.
+- The key, the chord, the menu entry and `ctl set lock` work and show the state; the hint, help, `--help` and README agree and the README parity tests pass.
+- The locked window or pane shows the icon in its tab and, in `split`, in its pane title.
+- The repository verification commands and the test suite pass.
+
+---
+
 ### ⚪ [NEW] F47: Make the active pane title more noticeable in the split layout
 
 > - **Depends on:** `F27`, `F54`
@@ -89,3 +163,29 @@ Required first: check the output on a light theme; if confirmed, agree on a fix 
 > - **Depends on:** `F27`
 
 Problem: in the split layout with shell = on, when the operator ends the expanded shell (exit), its pane closes while the hidden pane (run or agent) stays in the holding window, so the split window shows a single pane and the shell tab disappears; a click on the hidden tab still swaps it into the left place, but agent left and run right cannot come back. Context: shell expand and collapse in src/tmuxctl.py use swap-pane with a holding window. Impact: the session stays usable but the two-pane view is lost until restart.
+
+---
+
+### ⚪ [NEW] D7: Design: dashboard that manages several sessions in one screen
+
+Wish (distant idea): one screen with several run-pi sessions, for example four panes, each pane showing its own session with the usual tabs.
+
+Open questions to settle:
+- Nested tmux (an outer tmux with one pane per session attaching to the session tmux) against another approach; how the prefix keys of the outer and inner levels stay apart, and how the two status lines and the mouse behave.
+- Where it lives: run-pi stays independent of any layout and runtime (`AGENTS.md`), so it is probably a separate layer above run-pi.
+- How the operator sees which session waits for a decision, and how the later pipe mode would fit in.
+
+Outcome: an ADR in `docs/adr/` with the agreed design and follow-up tasks, or a decision not to build it.
+
+---
+
+### ⚪ [NEW] D8: Design: pipe mode that forwards model replies between sessions
+
+Wish (distant idea): when the model of one session waits for the operator, its reply can be forwarded to another session whose agent also waits for the operator. Every forward needs manual confirmation; the replies of the model are forwarded, not the output of `run`. The exact contract is still to be worked out.
+
+Open questions to settle:
+- What the `pi` extension (`src/ext/run_tool.js`) can expose as the last model reply, and how it reaches the host without a settings action in the container socket protocol.
+- Who confirms and how (menu entry, key, `ctl` command), and where the forwarded text arrives in the target session.
+- How it relates to the dashboard idea and to the `ALLOWED_KEYS` rules in `src/protocol.py`.
+
+Outcome: an ADR in `docs/adr/` with the agreed contract and follow-up tasks.
