@@ -1,3 +1,18 @@
+### ✅ [DONE] F38: Dracula palette for the status line and the script preview
+
+> - **Note:** 2026-12-28, Review passed: palette constants only, dracula preview style with fallback, tests and README updated. Bump: PATCH
+
+Problem: the prefix label has a dull olive background, the highlighted keys are black on a white block, and the script preview uses the default highlighting style.
+
+Required: take the colors from the Dracula palette. In `src/tmuxctl.py` keep the palette as named constants and build every status style from them: bar `#282a36` (`#343746` while the prefix is held), inactive tab `#44475a`, text `#f8f8f2`, active tab `#bd93f9` with bold dark text, prefix label `#50fa7b` with bold dark text, next-key hints bold `#8be9fd` with underline and no background. In `src/scriptview.py` run `pygmentize` with `-O style=dracula` (format stays `terminal256`), retry without the style option when that fails, and keep the dim border lines.
+
+Acceptance criteria:
+- Status styles in `src/tmuxctl.py` reference the palette constants only; no raw color literals elsewhere.
+- Tests cover the new styles and the highlight retry without the style option.
+- `README.md` describes the new look; `python3 build.py --check` and the test suite pass.
+
+---
+
 ### ✅ [DONE] F39: Cancel threshold auto-compaction from the run-pi extension
 
 > - **Note:** 2026-12-28, Review passed: handler, tests, README and real-pi check verified; suite and build check pass
@@ -357,18 +372,7 @@ Acceptance criteria:
 
 ---
 
-### ✅ [DONE] F29: Add --auto-reopen flag matching the auto_reopen config key
-
-> - **Note:** 2026-12-26, review passed: flag, precedence, validation, help/README/status line, tests; 170 tests OK
-
-The auto-confirm settings auto_start, auto_allow and auto_end_bytes have launch flags, but auto_reopen (on/off) is config-only. Add --auto-reopen on|off with the same precedence (flag > config > default off), a row in --help, the README flag table and the status line, and validation of the value (usage error, exit 2).
-
-Acceptance criteria:
-- Tests cover flag over config, invalid value, and the env contract passed to the step runner.
-- README flag table and --help stay in sync (the readme test passes).
-
----
-
+- ✅ [DONE] F29: Add --auto-reopen flag matching the auto_reopen config key — *2026-12-26, review passed: flag, precedence, validation, help/README/status line, tests; 170 tests OK*
 - ✅ [DONE] B9: test_ext node harness times out in the full suite — *2026-12-26, Review pass: harness env strips inherited RUN_PI_\* via shared helper; full suite green with polluted and clean env; no release (tests-only change)*
 - ✅ [DONE] B8: Startup output of the wrapped agent launcher is not visible in the agent window — *2026-12-26, review passed: hold binding separator escaped; PTY test with stub wrapper shows startup lines and answerable prompt; build check, ctl/attach/launch tests pass. test_ext node-harness timeout is unrelated (recorded separately)*
 - ✅ [DONE] B4: Terminal attach shows nothing: controlling terminal is opened read-only — *2026-12-26, review passed: open_tty read-write; pty test observes drawn tmux screen; suite and build check pass*

@@ -1,18 +1,3 @@
-### 🔎 [REVIEW] F38: Dracula palette for the status line and the script preview
-
-> - **Note:** Dracula palette constants drive all status styles; script preview uses the dracula pygmentize style with a fallback to the default style
-
-Problem: the prefix label has a dull olive background, the highlighted keys are black on a white block, and the script preview uses the default highlighting style.
-
-Required: take the colors from the Dracula palette. In `src/tmuxctl.py` keep the palette as named constants and build every status style from them: bar `#282a36` (`#343746` while the prefix is held), inactive tab `#44475a`, text `#f8f8f2`, active tab `#bd93f9` with bold dark text, prefix label `#50fa7b` with bold dark text, next-key hints bold `#8be9fd` with underline and no background. In `src/scriptview.py` run `pygmentize` with `-O style=dracula` (format stays `terminal256`), retry without the style option when that fails, and keep the dim border lines.
-
-Acceptance criteria:
-- Status styles in `src/tmuxctl.py` reference the palette constants only; no raw color literals elsewhere.
-- Tests cover the new styles and the highlight retry without the style option.
-- `README.md` describes the new look; `python3 build.py --check` and the test suite pass.
-
----
-
 ### 🎯 [NEXT] F40: Replay the run window log when a session is bound again
 
 > - **Note:** Bump: MINOR
@@ -102,23 +87,6 @@ Acceptance criteria:
 
 ---
 
-### 🎯 [NEXT] F41: Re-issue a pending step confirmation when a session is bound again
-
-> - **Depends on:** `F40`
-> - **Note:** Bump: MINOR
-
-Problem: if the session stopped on a card that waited for confirmation, the step stays in `run-block` with `outcome` `proposed` in its `meta.json`, but a resumed session never offers it again.
-
-Required: on binding with `-s`, after the log replay, find a step in the `proposed` state and run it through the normal broker path so the same card is shown and the operator confirms or rejects it at that point.
-
-Acceptance criteria:
-- First check with a real pi and record the result in this task: what `pi --continue` does with a tool call that never got a result, and whether the agent receives the result of the re-issued step. Adjust the implementation to that behavior.
-- Verify whether `run --show --json` exposes the step `outcome`; otherwise read `meta.json` through the supported interface only and note it.
-- A pending `proposed` step is shown again with its card and its result reaches the agent; with no pending step nothing changes.
-- Tests with a stub `run` cover pending and no-pending cases; `README.md` is updated.
-
----
-
 ### 🎯 [NEXT] F23: Optional side-by-side layout: agent pane left, run pane right
 
 > - **Depends on:** `F28`, `F38`
@@ -138,6 +106,23 @@ Acceptance criteria:
 - `layout=split` starts both panes in one window, agent left and focused at `split_ratio`; HOLD and the broker focus calls work with pane ids; pane titles show the state labels.
 - `layout=auto` picks `split` or `tabs` by the launch width against `split_min_cols`; tests cover both sides of the threshold.
 - `--dry-run`, README config table, `--help` rows and tests updated together.
+
+---
+
+### 🎯 [NEXT] F41: Re-issue a pending step confirmation when a session is bound again
+
+> - **Depends on:** `F40`
+> - **Note:** Bump: MINOR
+
+Problem: if the session stopped on a card that waited for confirmation, the step stays in `run-block` with `outcome` `proposed` in its `meta.json`, but a resumed session never offers it again.
+
+Required: on binding with `-s`, after the log replay, find a step in the `proposed` state and run it through the normal broker path so the same card is shown and the operator confirms or rejects it at that point.
+
+Acceptance criteria:
+- First check with a real pi and record the result in this task: what `pi --continue` does with a tool call that never got a result, and whether the agent receives the result of the re-issued step. Adjust the implementation to that behavior.
+- Verify whether `run --show --json` exposes the step `outcome`; otherwise read `meta.json` through the supported interface only and note it.
+- A pending `proposed` step is shown again with its card and its result reaches the agent; with no pending step nothing changes.
+- Tests with a stub `run` cover pending and no-pending cases; `README.md` is updated.
 
 ---
 
