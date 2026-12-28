@@ -1,7 +1,7 @@
 ### 🔎 [REVIEW] F54: Three tab states shared by both layouts and a more visible prefix bar
 
 > - **Depends on:** `F27`
-> - **Note:** Hint keys stay underlined without the prefix; the prefix label drops its colon while held
+> - **Note:** Hint keys are bold in both states, yellow while the prefix is held
 
 Problem: in `split` a collapsed tab (`COLLAPSED_TAB_STYLE`, `#6272a4` on `#44475a`) is hard to read, and both expanded tabs use the active style (`PANE_TAB_STYLE`), so the tab bar does not show which pane is active and does not match the pane titles (`PANE_TITLE_STYLE`). The prefix bar background (`PREFIX_BAR_BG`, `#343746` against `#282a36`) is barely visible.
 
@@ -32,6 +32,8 @@ Rework 2 (operator decision): tabs drop the `[N]` window index and read `▣ age
 Rework 3 (operator decision): the key hint reads `Ctrl+b: pause goto interrupt help menu quit zoom` with the first letter of each word as the key (a key that is not that letter shows as `x:pause`); `shell` is named only with `mouse = off`, the key stays bound. The default `goto_key` becomes `g` so its word matches the key. The prefix name label changes from green to pink `#ff79c6` (`DRACULA_PINK`), replacing the earlier agreed unchanged label.
 
 Rework 4 (operator decision): hint keys stay underlined without the prefix (no accent color); while the prefix is held the colon after the prefix name disappears.
+
+Rework 5 (operator decision): hint keys are bold instead of underlined, in both states; while the prefix is held they are also yellow.
 
 ---
 

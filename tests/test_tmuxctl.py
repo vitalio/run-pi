@@ -160,9 +160,9 @@ def plain(text):
 class StatusFormatTest(unittest.TestCase):
     STATE = " #(x)"
 
-    def test_normal_format_underlines_keys(self):
+    def test_normal_format_makes_keys_bold(self):
         text = render(tmuxctl.status_format(dict(defaults(), shell="off"), "x"), False)
-        key = "#[underscore]%s#[default]"
+        key = "#[bold]%s#[default]"
         self.assertEqual(text, "Ctrl+b: %sause %soto %snterrupt %selp %senu %suit" % (
             key % "p", key % "g", key % "i", key % "h", key % "m", key % "q") + self.STATE)
         self.assertEqual(plain(text), "Ctrl+b: pause goto interrupt help menu quit" + self.STATE)
@@ -205,7 +205,7 @@ class StatusFormatTest(unittest.TestCase):
         self.assertEqual(tmuxctl.TAB_STYLE, "fg=#f8f8f2,bg=#44475a")
         self.assertEqual(tmuxctl.CURRENT_TAB_STYLE, "fg=#282a36,bg=#bd93f9,bold")
         self.assertEqual(tmuxctl.PREFIX_NAME_STYLE, "fg=#282a36 bg=#ff79c6 bold")
-        self.assertEqual(tmuxctl.PREFIX_KEY_STYLE, "fg=#f1fa8c bold underscore")
+        self.assertEqual(tmuxctl.PREFIX_KEY_STYLE, "fg=#f1fa8c bold")
         self.assertFalse(hasattr(tmuxctl, "COLLAPSED_TAB_STYLE"))
         self.assertFalse(hasattr(tmuxctl, "DRACULA_PREFIX_BACKGROUND"))
         self.assertEqual(tmuxctl.AUTO_STYLE, "fg=#282a36,bg=#ffb86c,bold")

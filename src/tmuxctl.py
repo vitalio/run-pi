@@ -89,9 +89,9 @@ CURRENT_TAB_STYLE = "fg=%s,bg=%s,bold" % (DRACULA_BACKGROUND, DRACULA_PURPLE)
 # Styles used inside `#{?client_prefix,...}` separate attributes with spaces:
 # a comma would end the conditional branch. Keys keep the bar background.
 PREFIX_NAME_STYLE = "fg=%s bg=%s bold" % (DRACULA_BACKGROUND, DRACULA_PINK)
-PREFIX_KEY_STYLE = "fg=%s bold underscore" % DRACULA_YELLOW
-# Hint keys while the prefix is not held: underlined in the bar text color.
-HINT_KEY_STYLE = "underscore"
+PREFIX_KEY_STYLE = "fg=%s bold" % DRACULA_YELLOW
+# Hint keys while the prefix is not held: bold in the bar text color.
+HINT_KEY_STYLE = "bold"
 # Status line indicator label while auto-start or auto-end confirms steps by itself.
 AUTO_STYLE = "fg=%s,bg=%s,bold" % (DRACULA_BACKGROUND, DRACULA_ORANGE)
 AUTO_MARK = "#[%s] auto #[default]" % AUTO_STYLE
@@ -148,7 +148,7 @@ TAB_RANGE_CONDITION = "#{==:#{mouse_status_range},%s}"
 # Formats around one `%s` text, which stays outside the conditionals (a key
 # name may contain a comma). The prefix name is a padded label without its
 # colon while the prefix is held, else plain text with a colon; a key is
-# underlined, and highlighted while the prefix is held.
+# bold, and also yellow while the prefix is held.
 PREFIX_NAME_MARK = "#{?client_prefix,#[%s] ,}%%s#{?client_prefix, #[default],:}" % (
     PREFIX_NAME_STYLE)
 PREFIX_KEY_MARK = "#{?client_prefix,#[%s],#[%s]}%%s#[default]" % (
