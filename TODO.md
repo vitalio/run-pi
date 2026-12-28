@@ -1,3 +1,33 @@
+### 🎯 [NEXT] F48: Run inline cards with a full frame by default
+
+Launch `run` so inline cards draw a full frame on all sides unless the user
+chose otherwise. The `run` side contract is the `card_frame` setting, exported
+as `RUN_BLOCK_CARD_FRAME`, with values `open` (run default) and `full`.
+
+- Bump: MINOR
+
+Scope:
+- `src/config.py`: new key `card_frame` (choice `open|full`, default `full`).
+- `src/runcli.py` `build_env`: export `RUN_BLOCK_CARD_FRAME` from the setting
+  unless the variable is already present in the base environment, which wins.
+- No command-line flag; the `run` user config is never read or modified.
+- `README.md` Configuration table: document the key, its precedence
+  (environment, then run-pi config, then `full`) and that `card_frame` in the
+  `run` config has no effect under run-pi.
+
+Acceptance criteria:
+- Default launch: every `run` call, including the run window, gets
+  `RUN_BLOCK_CARD_FRAME=full`.
+- `card_frame = open` in the run-pi config exports `open`; an invalid value
+  fails with a clear config error.
+- A `RUN_BLOCK_CARD_FRAME` set in the launch environment passes through
+  unchanged.
+- Tests in `tests/test_runcli.py` and `tests/test_config.py` cover the three
+  cases; README and help tables stay consistent; `python3 build.py --check`
+  and the test suite pass.
+
+---
+
 ### 🎯 [NEXT] B13: Session menu overrides survive a relaunch
 
 > - **Note:** Bump: PATCH
