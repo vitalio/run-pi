@@ -118,7 +118,10 @@ def done_path(work_dir):
 
 
 def build_env(base, settings, hold_file=None):
-    """Return the environment for every `run` call (settings win over files)."""
+    """Return the environment for every `run` call (settings win over files).
+
+    RUN_BLOCK_CARD_FRAME already present in `base` wins over `card_frame`.
+    """
     env = {k: v for k, v in base.items()
            if k not in _STRIP_EXACT and not k.startswith(_STRIP_PREFIX)}
     env.update({
@@ -129,6 +132,7 @@ def build_env(base, settings, hold_file=None):
         "RUN_BLOCK_LARGE_OUTPUT_BYTES": str(settings["large_output_bytes"]),
         "RUN_BLOCK_HANDOFF": "tool",
     })
+    env.setdefault("RUN_BLOCK_CARD_FRAME", settings["card_frame"])
     env.pop("RUN_BLOCK_AUTO_CONFIRM_HOLD_FILE", None)
     if hold_file:
         env["RUN_BLOCK_AUTO_CONFIRM_HOLD_FILE"] = hold_file

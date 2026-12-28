@@ -1,4 +1,6 @@
-### 🎯 [NEXT] F48: Run inline cards with a full frame by default
+### 🔎 [REVIEW] F48: Run inline cards with a full frame by default
+
+> - **Note:** card_frame key (default full) exported as RUN_BLOCK_CARD_FRAME; launch env wins; README and tests updated
 
 Launch `run` so inline cards draw a full frame on all sides unless the user
 chose otherwise. The `run` side contract is the `card_frame` setting, exported

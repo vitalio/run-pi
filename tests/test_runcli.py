@@ -57,6 +57,15 @@ class RunCliTest(helpers.TmpDirCase):
                 env = runcli.build_env({}, self.settings(auto_reopen=value))
                 self.assertEqual(env["RUN_BLOCK_AUTO_CONFIRM_REOPEN"], want)
 
+    def test_card_frame_setting_and_env_precedence(self):
+        cases = (({}, {}, "full"), ({}, {"card_frame": "open"}, "open"),
+                 ({"RUN_BLOCK_CARD_FRAME": "open"}, {}, "open"),
+                 ({"RUN_BLOCK_CARD_FRAME": "custom"}, {"card_frame": "full"}, "custom"))
+        for base, kw, want in cases:
+            with self.subTest(base=base, kw=kw):
+                env = runcli.build_env(base, self.settings(**kw))
+                self.assertEqual(env["RUN_BLOCK_CARD_FRAME"], want)
+
     def test_calls_reach_run_with_env(self):
         run = helpers.make_fake_run(self.tmp)
         log = os.path.join(self.tmp, "log")
@@ -73,6 +82,8 @@ class RunCliTest(helpers.TmpDirCase):
         self.assertEqual(rows[0]["stdin"], "echo")
         self.assertIn("--no-archive", rows[2]["args"])
         self.assertEqual(rows[0]["env"]["RUN_BLOCK_AUTO_CONFIRM_REOPEN"], "1")
+        for row in rows:
+            self.assertEqual(row["env"]["RUN_BLOCK_CARD_FRAME"], "full")
 
     def test_show_argv_per_scope(self):
         run = helpers.make_fake_run(self.tmp)

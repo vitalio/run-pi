@@ -104,6 +104,7 @@ SCHEMA = {
     "auto_reopen": ("off", _choice(("off", "on"))),
     "auto_max_steps": (0, _int(0)),
     "large_output_bytes": (100000, _int(1)),
+    "card_frame": ("full", _choice(("open", "full"))),
     "tool_result_max_bytes": (524288, _int(1)),
     "menu_items": (list(MENU_ITEMS), _menu_items),
     "mouse": ("on", _choice(("on", "off"))),

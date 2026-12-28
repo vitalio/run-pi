@@ -64,6 +64,15 @@ class LoadSettingsTest(TmpDirCase):
         with self.assertRaises(config.ConfigError):
             self.settings("[default]\nmouse = maybe\n")
 
+    def test_card_frame_values(self):
+        self.assertEqual(self.settings("")["card_frame"], "full")
+        s = self.settings("[default]\ncard_frame = open\n")
+        self.assertEqual(s["card_frame"], "open")
+        with self.assertRaises(ConfigError) as cm:
+            self.settings("[default]\ncard_frame = round\n")
+        self.assertIn("card_frame", str(cm.exception))
+        self.assertIn("open, full", str(cm.exception))
+
     def test_default_keys(self):
         s = self.settings("")
         self.assertEqual([s[k] for k in config.KEY_NAMES],
@@ -104,6 +113,7 @@ class LoadSettingsTest(TmpDirCase):
             "auto_reopen": ["yes"],
             "auto_max_steps": ["-1", "x", ""],
             "large_output_bytes": ["0", "abc"],
+            "card_frame": ["closed", "Full", ""],
             "tool_result_max_bytes": ["0"],
             "hold_key": ["F 9", "-x", ""],
             "menu_key": ["a;b"],

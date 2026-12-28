@@ -134,6 +134,7 @@ auto_allow = docs, tests
 | `auto_reopen` | `off` | `on` reopens a completed or archived bound session without asking. |
 | `auto_max_steps` | `0` | After N auto-confirmed steps in a row, hold every step until `ctl sticky off` (0 = no limit). |
 | `large_output_bytes` | `100000` | Output size treated as large by the step runner. |
+| `card_frame` | `full` | Frame of inline cards drawn by `run`: `full` (all sides) or `open`. Exported as `RUN_BLOCK_CARD_FRAME` to every `run` call; a `RUN_BLOCK_CARD_FRAME` already set in the launch environment wins, then this key, then `full`. `card_frame` in the `run` user config has no effect under run-pi. |
 | `tool_result_max_bytes` | `524288` | Cap on a tool result returned to pi. |
 | `menu_items` | all | Menu entries to show (comma list of hold, goto, hold_all, auto_start, auto_end, auto_reopen, focus, help, quit). |
 | `mouse` | `on` | tmux mouse support (`on`/`off`). |
