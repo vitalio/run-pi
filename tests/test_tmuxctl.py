@@ -212,7 +212,9 @@ class StatusFormatTest(unittest.TestCase):
         self.assertEqual(tmuxctl.TAB_STYLE, "fg=#f8f8f2,bg=#44475a")
         self.assertEqual(tmuxctl.CURRENT_TAB_STYLE, "fg=#282a36,bg=#bd93f9,bold")
         self.assertEqual(tmuxctl.PREFIX_NAME_STYLE, "fg=#282a36 bg=#ff79c6 bold")
-        self.assertEqual(tmuxctl.PREFIX_KEY_STYLE, "fg=#282a36 bg=#f1fa8c bold")
+        self.assertEqual(tmuxctl.PREFIX_KEY_STYLE, "bg=#282a36 bold")
+        self.assertNotIn("bg=%s" % tmuxctl.PREFIX_BAR_BG, tmuxctl.PREFIX_KEY_STYLE)
+        self.assertNotIn("fg=", tmuxctl.PREFIX_KEY_STYLE)
         self.assertEqual(tmuxctl.HINT_KEY_STYLE, "bg=#44475a bold")
         self.assertEqual(tmuxctl.TAB_SEPARATOR, "#[fg=#44475a]\u2502#[default]")
         self.assertFalse(hasattr(tmuxctl, "COLLAPSED_TAB_STYLE"))
@@ -226,7 +228,7 @@ class StatusFormatTest(unittest.TestCase):
         color = re.compile(r"#[0-9a-fA-F]{6}\b|colour\d+")
         palette = re.compile(r'DRACULA_[A-Z_]+ = "#[0-9a-f]{6}"')
         found = [l for l in lines if color.search(l)]
-        self.assertEqual(len(found), 8)
+        self.assertEqual(len(found), 7)
         for line in found:
             with self.subTest(line=line):
                 self.assertTrue(palette.fullmatch(line))

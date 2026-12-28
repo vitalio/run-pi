@@ -239,9 +239,9 @@ In `tabs` the current window is the active tab and every other window is
 collapsed, so tabs read `agent │ ▁ run`.
 While the prefix is held the prefix name turns into a bold dark label on pink
 (`#ff79c6`) without its colon, the keys that can be pressed next (the
-bold first letters) turn dark on a yellow background (`#f1fa8c`),
-and the whole bar turns to `#6272a4`; tabs keep their colors, and the
-highlight ends after the key. With the mouse on, terminal text selection
+bold first letters) keep their text color and turn to a dark background
+(`#282a36`), and the whole bar turns to `#6272a4`; tabs keep their colors,
+and the highlight ends after the key. With the mouse on, terminal text selection
 needs Shift+drag.
 Shift+Enter inserts a new line; use Ctrl+J if the terminal cannot report
 modifiers.

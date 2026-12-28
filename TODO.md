@@ -1,6 +1,6 @@
-### 🎯 [NEXT] F61: Keep the hint letter text color when the prefix is held, change only its background
+### 🔎 [REVIEW] F61: Keep the hint letter text color when the prefix is held, change only its background
 
-> - **Note:** Bump: PATCH
+> - **Note:** Hint letter keeps its text color while the prefix is held; only the background changes
 
 Wish: while the tmux prefix is held, the hint letter has the same text color as the other letters of the word (as when the prefix is not held) on a background that contrasts with the held-prefix bar. The prefix name label stays as it is.
 
