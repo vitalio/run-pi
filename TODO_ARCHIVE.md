@@ -1,3 +1,28 @@
+### ✅ [DONE] F39: Cancel threshold auto-compaction from the run-pi extension
+
+> - **Note:** 2026-12-28, Review passed: handler, tests, README and real-pi check verified; suite and build check pass
+
+Problem: pi compacts the context automatically when the fill passes its threshold, but the operator tracks the context limit and wants no automatic compaction. pi has no flag for it, and the zrun wrapper builds its own pi command, so launcher flags or a settings directory would not reach it.
+
+Required: in `src/ext/run_tool.js`, which both launch paths already load, handle `session_before_compact` and cancel it when `reason` is `threshold`; leave `manual` and `overflow` untouched. Describe the behavior in `README.md`.
+
+Acceptance criteria:
+- `tests/test_ext.py` covers cancel for `threshold` and no cancel for `manual` and `overflow`.
+- Manual check with a real pi: after the threshold cancel the session continues without a compaction retry loop; the result is noted in the task.
+- `python3 build.py --check` and the test suite pass.
+
+Progress: extension handler, harness/tests and README section committed; the manual check with a real pi (threshold cancel, no compaction retry loop) is still pending and needs an operator-run pi session.
+
+- Real-pi check (pi 1.11.0, offline localhost stub provider, contextWindow
+  4000, reserveTokens 500, usage inflated to 3800 prompt tokens, 3 tool
+  rounds): without the extension pi ran 3 threshold compactions with 3
+  summarization requests; with `src/ext/run_tool.js` all 4 threshold
+  compactions ended `aborted: true, willRetry: false`, the stub received no
+  summarization request (4 requests: 3 tool calls + final), and the session
+  completed normally (`agent_settled`, exit 0).
+
+---
+
 ### ✅ [DONE] D2: Restore run window history and the pending card when resuming a session
 
 > - **Note:** 2026-12-28, Design agreed: plain-text log replay and re-issue of the pending step, split into F40 and F41
@@ -344,23 +369,7 @@ Acceptance criteria:
 
 ---
 
-### ✅ [DONE] B9: test_ext node harness times out in the full suite
-
-> - **Note:** 2026-12-26, Review pass: harness env strips inherited RUN_PI_* via shared helper; full suite green with polluted and clean env; no release (tests-only change)
-
-Root cause: `tests/test_ext.py` `ExtensionTest.setUpClass` builds the harness env as `dict(os.environ, RUN_PI_BRIDGE=...)`. When the suite runs inside a live run-pi session, an inherited `RUN_PI_SOCKET` (which `src/ext/run_tool.js` `loadBridge` prefers over the socket in `bridge.json`) points the harness at the real broker; the request waits for human review (no timeout by design) and the 60 s subprocess timeout fires. Not a node v24 problem. The sibling test at `tests/test_ext.py:162` already strips `RUN_PI_*`.
-
-Scope:
-- In `tests/test_ext.py`, build the `ExtensionTest` harness env from `os.environ` without any `RUN_PI_*` keys, then set `RUN_PI_BRIDGE` (share one small helper with the existing strip at line ~162, no duplication).
-- Keep `src/ext/run_tool.js` precedence unchanged (env socket wins is intended and tested).
-
-Acceptance criteria:
-- `python3 -m unittest discover -s tests` passes when run inside a session that exports `RUN_PI_SOCKET`, `RUN_PI_SESSION`, etc., and when run with a clean env.
-- `tests.test_ext` finishes in seconds, not at the 60 s timeout.
-- No other test relies on inherited `RUN_PI_*` variables (checked via grep of `os.environ` use in `tests/`).
-
----
-
+- ✅ [DONE] B9: test_ext node harness times out in the full suite — *2026-12-26, Review pass: harness env strips inherited RUN_PI_\* via shared helper; full suite green with polluted and clean env; no release (tests-only change)*
 - ✅ [DONE] B8: Startup output of the wrapped agent launcher is not visible in the agent window — *2026-12-26, review passed: hold binding separator escaped; PTY test with stub wrapper shows startup lines and answerable prompt; build check, ctl/attach/launch tests pass. test_ext node-harness timeout is unrelated (recorded separately)*
 - ✅ [DONE] B4: Terminal attach shows nothing: controlling terminal is opened read-only — *2026-12-26, review passed: open_tty read-write; pty test observes drawn tmux screen; suite and build check pass*
 - ✅ [DONE] F22: Cut the first release: verify release readiness on a green main — *2026-12-25, Review pass: build --check and 166 tests pass; release artifacts run-pi and install.sh exist and match README; VERSION 0.1.0 is the first release, tagged without further bump*
