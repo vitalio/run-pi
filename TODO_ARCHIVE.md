@@ -1,3 +1,13 @@
+### ✅ [DONE] D2: Restore run window history and the pending card when resuming a session
+
+> - **Note:** 2026-12-28, Design agreed: plain-text log replay and re-issue of the pending step, split into F40 and F41
+
+Wish: when a session is bound again with -s, the run window should show the earlier log with all cards, and if the session stopped on a card that needs confirmation, show that same card and wait at that point.
+
+To settle: which data the step store already keeps (cards, outputs, pending confirmation), whether the card renderer can replay a finished step, how a pending confirmation is detected and re-issued to the agent, and what changes the owning step-runner needs. Split into follow-up tasks per repository once feasibility is known.
+
+---
+
 ### ✅ [DONE] F34: Prefix-mode look of the status line: highlighted Ctrl+b, accented keys, tinted bar
 
 > - **Depends on:** `F35`
@@ -351,22 +361,7 @@ Acceptance criteria:
 
 ---
 
-### ✅ [DONE] B8: Startup output of the wrapped agent launcher is not visible in the agent window
-
-> - **Note:** 2026-12-26, review passed: hold binding separator escaped; PTY test with stub wrapper shows startup lines and answerable prompt; build check, ctl/attach/launch tests pass. test_ext node-harness timeout is unrelated (recorded separately)
-
-Problem: when run-pi starts the agent through a wrapper (-- <wrapper>), the status lines that the wrapped launcher prints to stderr before the agent starts (sign-in status of its gateways, and possibly a request to press Enter) are not visible in the agent window. The same launcher started from a plain terminal script shows them. The operator cannot tell whether the launcher waits for input.
-
-Cause not proven. Suspects in the pane start sequence: the agent pane command starts in a detached session of default size before the client attaches (no gate on attach, unlike a start that waits for the broker socket), later tmux commands and a resize on attach, and the active window being the run window at start (see the focus task).
-
-Required: reproduce with a stub wrapper that prints two lines to stderr, waits for Enter and then starts a full-screen program; find which step hides the lines; fix so the lines stay visible in window 0 after attach (for example start the pane command only after the client attached and the size is known).
-
-Acceptance criteria:
-- A test with a stub wrapper (PTY attach, as in the existing attach test) shows both lines in the agent pane contents after attach, and a prompt waiting for Enter is visible and answerable there.
-- No change to the wrapper contract; README notes the startup order if it changes.
-
----
-
+- ✅ [DONE] B8: Startup output of the wrapped agent launcher is not visible in the agent window — *2026-12-26, review passed: hold binding separator escaped; PTY test with stub wrapper shows startup lines and answerable prompt; build check, ctl/attach/launch tests pass. test_ext node-harness timeout is unrelated (recorded separately)*
 - ✅ [DONE] B4: Terminal attach shows nothing: controlling terminal is opened read-only — *2026-12-26, review passed: open_tty read-write; pty test observes drawn tmux screen; suite and build check pass*
 - ✅ [DONE] F22: Cut the first release: verify release readiness on a green main — *2026-12-25, Review pass: build --check and 166 tests pass; release artifacts run-pi and install.sh exist and match README; VERSION 0.1.0 is the first release, tagged without further bump*
 - ✅ [DONE] F21: Continue a completed session when it is bound with -s — *2026-12-25, Reopen of bound completed/archived sessions verified; tests moved above main guard; 166 tests pass*

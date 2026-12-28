@@ -1,3 +1,18 @@
+### 🎯 [NEXT] F40: Replay the run window log when a session is bound again
+
+> - **Note:** Bump: MINOR
+
+Problem: when a session is bound again with `-s`, the run window starts empty, so the earlier steps are not visible.
+
+Required: at start of a bound session the run window prints the log of the finished steps in step order, each as the script and its captured output taken from the existing `run --show` calls (`RunCli.show` in `src/runcli.py`), as plain text without re-rendered cards; the replay is printed before the broker waits for the next step. No change in `run-block` is required. Full re-rendered cards would need a new `run-block` feature and are out of scope here; they belong to the `run-block` backlog if wanted.
+
+Acceptance criteria:
+- A resumed session shows every finished step (script and output) in order before the first new card; a new session shows nothing extra.
+- A step without output or with a missing artifact does not abort the replay.
+- Tests with a stub `run` cover the replay order and the empty-session case; `README.md` is updated.
+
+---
+
 ### 🎯 [NEXT] F32: Status line shows launch settings after session menu changes
 
 > - **Depends on:** `F34`
@@ -102,6 +117,23 @@ Acceptance criteria:
 
 ---
 
+### 🎯 [NEXT] F41: Re-issue a pending step confirmation when a session is bound again
+
+> - **Depends on:** `F40`
+> - **Note:** Bump: MINOR
+
+Problem: if the session stopped on a card that waited for confirmation, the step stays in `run-block` with `outcome` `proposed` in its `meta.json`, but a resumed session never offers it again.
+
+Required: on binding with `-s`, after the log replay, find a step in the `proposed` state and run it through the normal broker path so the same card is shown and the operator confirms or rejects it at that point.
+
+Acceptance criteria:
+- First check with a real pi and record the result in this task: what `pi --continue` does with a tool call that never got a result, and whether the agent receives the result of the re-issued step. Adjust the implementation to that behavior.
+- Verify whether `run --show --json` exposes the step `outcome`; otherwise read `meta.json` through the supported interface only and note it.
+- A pending `proposed` step is shown again with its card and its result reaches the agent; with no pending step nothing changes.
+- Tests with a stub `run` cover pending and no-pending cases; `README.md` is updated.
+
+---
+
 ### 🎯 [NEXT] F23: Optional side-by-side layout: agent pane left, run pane right
 
 > - **Depends on:** `F28`, `F38`
@@ -121,16 +153,6 @@ Acceptance criteria:
 - `layout=split` starts both panes in one window, agent left and focused at `split_ratio`; HOLD and the broker focus calls work with pane ids; pane titles show the state labels.
 - `layout=auto` picks `split` or `tabs` by the launch width against `split_min_cols`; tests cover both sides of the threshold.
 - `--dry-run`, README config table, `--help` rows and tests updated together.
-
----
-
-### ⚪ [NEW] D2: Restore run window history and the pending card when resuming a session
-
-> - **Note:** Bump: MINOR
-
-Wish: when a session is bound again with -s, the run window should show the earlier log with all cards, and if the session stopped on a card that needs confirmation, show that same card and wait at that point.
-
-To settle: which data the step store already keeps (cards, outputs, pending confirmation), whether the card renderer can replay a finished step, how a pending confirmation is detected and re-issued to the agent, and what changes the owning step-runner needs. Split into follow-up tasks per repository once feasibility is known.
 
 ---
 
