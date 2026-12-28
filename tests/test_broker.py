@@ -373,6 +373,57 @@ class HoldLifecycleTest(BrokerCase):
         self.assertFalse(os.path.exists(self.hold_file()))
 
 
+class StepPidTest(BrokerCase):
+    def step_pid(self):
+        return runcli.step_pid_path(self.hold_dir)
+
+    def run_recorded(self, mode):
+        """One step; the fake `run` reports the step-pid content it saw while running."""
+        self.start(mode, env={"FAKE_RUN_STEP_PID": "1"})
+        res = self.call()
+        execute = self.rows()[1]
+        pid, start = (int(x) for x in execute["step_pid"].split())
+        self.assertEqual(pid, execute["pid"])
+        self.assertIsInstance(start, int)
+        self.assertFalse(os.path.exists(self.step_pid()))
+        return res
+
+    def test_step_pid_while_a_step_succeeds(self):
+        self.assertEqual(self.run_recorded("accept")["outcome"], "ok")
+
+    def test_step_pid_while_a_step_fails_without_a_document(self):
+        res = self.run_recorded("missing")
+        self.assertEqual(res["outcome"], "not-run")
+        self.assertIn("--reject", self.rows()[2]["args"])
+
+    def test_interrupted_result_passes_through_unchanged(self):
+        res = self.run_recorded("interrupted")
+        self.assertEqual((res["outcome"], res["output"]), ("interrupted", "partial\n"))
+        self.assertEqual(len(self.rows()), 2)
+
+    def test_step_pid_removed_when_the_run_call_raises(self):
+        self.start()
+        seen = []
+
+        def execute(ref, sha, path, fix, on_start=None):
+            on_start(os.getpid())
+            seen.append(os.path.exists(self.step_pid()))
+            raise error
+        with mock.patch.object(self.broker.cli, "execute", side_effect=execute):
+            for error, message in ((RuntimeError("boom"), "internal error"),
+                                   (runcli.RunError("cannot execute run"), "cannot execute run")):
+                with self.subTest(error=type(error).__name__):
+                    self.assertEqual(self.call(), {"ok": False, "error": message})
+                    self.assertFalse(os.path.exists(self.step_pid()))
+        self.assertEqual(seen, [True, True])
+
+    def test_step_runs_when_step_pid_cannot_be_written(self):
+        self.start()
+        with mock.patch.object(broker, "write_step_pid", side_effect=OSError("full")):
+            self.assertEqual(self.call()["outcome"], "ok")
+        self.assertFalse(os.path.exists(self.step_pid()))
+
+
 class BrokerAttentionTest(BrokerCase):
     def test_manual_focus_never_selects_a_window(self):
         self.start(focus="manual", env={"FAKE_RUN_COMPLETED": "completed"})

@@ -11,6 +11,8 @@ STICKY_NAME = "sticky"
 LIMIT_NAME = "sticky-limit"
 AUTO_NAME = "auto-count"
 DONE_NAME = "completed"
+# Pid and start time of the `run` child of the running step (host-only).
+STEP_PID_NAME = "step-pid"
 OPTION_PREFIX = "opt-"
 # Settings the session menu may change for the running session only.
 SESSION_OPTIONS = ("auto_start", "auto_end_bytes", "auto_reopen", "focus")
@@ -112,6 +114,55 @@ def effective_settings(settings, hold_dir):
         except (OSError, ValueError, ConfigError):
             pass
     return out
+
+
+def step_pid_path(hold_dir):
+    return os.path.join(hold_dir, STEP_PID_NAME)
+
+
+def process_start_time(pid):
+    """Start time of a process (field 22 of /proc/<pid>/stat), or None when gone."""
+    try:
+        with open("/proc/%d/stat" % pid, encoding="ascii", errors="replace") as handle:
+            data = handle.read()
+    except (OSError, ValueError):
+        return None
+    # The command name (field 2) may contain spaces and parentheses; the
+    # fields after its last `)` start with field 3.
+    fields = data.rpartition(")")[2].split()
+    try:
+        return int(fields[22 - 3])
+    except (IndexError, ValueError):
+        return None
+
+
+def write_step_pid(hold_dir, pid):
+    """Record the running step's `run` child atomically; False when its start time is unknown."""
+    start = process_start_time(pid)
+    if start is None:
+        return False
+    path = step_pid_path(hold_dir)
+    with open(path + ".tmp", "w", encoding="ascii") as handle:
+        handle.write("%d %d\n" % (pid, start))
+    os.replace(path + ".tmp", path)
+    return True
+
+
+def read_step_pid(hold_dir):
+    """Return (pid, start time) of the running step's `run` child, or None."""
+    try:
+        with open(step_pid_path(hold_dir), encoding="ascii") as handle:
+            pid, start = (int(x) for x in handle.read().split())
+    except (OSError, ValueError):
+        return None
+    return (pid, start) if pid > 0 else None
+
+
+def clear_step_pid(hold_dir):
+    try:
+        os.unlink(step_pid_path(hold_dir))
+    except FileNotFoundError:
+        pass
 
 
 def done_path(work_dir):
@@ -233,14 +284,21 @@ class RunCli:
             args += ["--reasoning-file", reasoning_file]
         return self._json(args, stdin=script)
 
-    def execute(self, ref, sha256, json_out, fix=False):
-        """Run the proposed step on the inherited TTY; return the exit code."""
+    def execute(self, ref, sha256, json_out, fix=False, on_start=None):
+        """Run the proposed step on the inherited TTY; return the exit code.
+
+        `on_start(pid)` gets the pid of the `run` child before the wait.
+        """
         args = (["--fix"] if fix else []) + [
             "--expect-sha256", sha256, "--json-out", json_out, ref]
         try:
-            return subprocess.run([self.run_bin] + args, env=self.env).returncode
+            proc = subprocess.Popen([self.run_bin] + args, env=self.env)
         except OSError:
             raise RunError("cannot execute run")
+        with proc:
+            if on_start:
+                on_start(proc.pid)
+            return proc.wait()
 
     def reopen(self, session):
         """Reopen a completed or archived session on the inherited TTY.

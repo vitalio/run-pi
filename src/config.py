@@ -5,8 +5,8 @@ import re
 
 SECTION = "default"
 # Entries of the interactive tmux menu, in menu order.
-MENU_ITEMS = ("hold", "goto", "hold_all", "auto_start", "auto_end", "auto_reopen", "focus",
-              "settings", "help", "quit")
+MENU_ITEMS = ("hold", "goto", "interrupt", "hold_all", "auto_start", "auto_end",
+              "auto_reopen", "focus", "settings", "help", "quit")
 # Byte limit used when the menu switches auto-end on and auto_end_bytes is 0.
 DEFAULT_AUTO_END_BYTES = 20000
 # Window layouts: tabs (two windows), split (two panes), auto (split when wide).
@@ -122,18 +122,21 @@ SCHEMA = {
     "menu_key": ("m", _tmux_key),
     "quit_key": ("q", _tmux_key),
     "shell_key": ("s", _tmux_key),
+    "interrupt_key": ("i", _tmux_key),
     "hold_chord": (None, _tmux_key),
     "goto_chord": (None, _tmux_key),
     "help_chord": (None, _tmux_key),
     "menu_chord": (None, _tmux_key),
     "quit_chord": (None, _tmux_key),
     "shell_chord": (None, _tmux_key),
+    "interrupt_chord": (None, _tmux_key),
 }
 KEY_NAMES = ("prefix", "hold_key", "goto_key", "help_key", "menu_key", "quit_key",
-             "shell_key", "hold_chord", "goto_chord", "help_chord", "menu_chord",
-             "quit_chord", "shell_chord")
+             "shell_key", "interrupt_key", "hold_chord", "goto_chord", "help_chord",
+             "menu_chord", "quit_chord", "shell_chord", "interrupt_chord")
 # Keys bound in the prefix table and root-table chords, as (action, key, chord).
 BINDINGS = (("hold", "hold_key", "hold_chord"), ("goto", "goto_key", "goto_chord"),
+            ("interrupt", "interrupt_key", "interrupt_chord"),
             ("help", "help_key", "help_chord"),
             ("menu", "menu_key", "menu_chord"),
             ("quit", "quit_key", "quit_chord"),

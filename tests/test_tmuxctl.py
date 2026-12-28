@@ -106,9 +106,14 @@ class AttentionTest(helpers.TmpDirCase):
 
     def test_key_hint_words(self):
         s = dict(defaults(), shell="off")
-        self.assertEqual(tmuxctl.key_hint(s), "Ctrl+b, then p(ause) Tab:goto h(elp) m(enu) q(uit)")
+        self.assertEqual(tmuxctl.key_hint(s),
+                         "Ctrl+b, then p(ause) Tab:goto i(nterrupt) h(elp) m(enu) q(uit)")
         self.assertEqual(tmuxctl.key_hint(dict(s, hold_key="x", menu_chord="F6"), "<%s>", "[%s]"),
-                         "[Ctrl+b], then <x>:pause <Tab>:goto <h>(elp) <m>(enu) <q>(uit) | F6:menu")
+                         "[Ctrl+b], then <x>:pause <Tab>:goto <i>(nterrupt) <h>(elp) <m>(enu) "
+                         "<q>(uit) | F6:menu")
+        self.assertEqual(tmuxctl.key_hint(dict(s, interrupt_key="C-x", interrupt_chord="F8")),
+                         "Ctrl+b, then p(ause) Tab:goto Ctrl+x:interrupt h(elp) m(enu) q(uit) "
+                         "| F8:interrupt")
 
 
 def render_condition(text, name, truth):
@@ -127,15 +132,16 @@ class StatusFormatTest(unittest.TestCase):
 
     def test_normal_format_is_plain_text(self):
         text = render(tmuxctl.status_format(dict(defaults(), shell="off"), "x"), False)
-        self.assertEqual(text, "Ctrl+b, then p(ause) Tab:goto h(elp) m(enu) q(uit)" + self.STATE)
+        self.assertEqual(text, "Ctrl+b, then p(ause) Tab:goto i(nterrupt) h(elp) m(enu) q(uit)"
+                         + self.STATE)
 
     def test_prefix_held_format_highlights_prefix_and_keys(self):
         text = render(tmuxctl.status_format(dict(defaults(), quit_chord="F12", shell="off"), "x"),
                       True)
         key = "#[%s]%%s#[default]" % tmuxctl.PREFIX_KEY_STYLE
         self.assertEqual(text, "#[%s] Ctrl+b #[default], then " % tmuxctl.PREFIX_NAME_STYLE
-                         + "%s(ause) %s:goto %s(elp) %s(enu) %s(uit) | F12:quit" % (
-                             key % "p", key % "Tab", key % "h", key % "m", key % "q")
+                         + "%s(ause) %s:goto %s(nterrupt) %s(elp) %s(enu) %s(uit) | F12:quit" % (
+                             key % "p", key % "Tab", key % "i", key % "h", key % "m", key % "q")
                          + self.STATE)
 
     def test_format_without_keys_is_only_the_live_state(self):
@@ -335,7 +341,9 @@ class SplitLayoutTest(helpers.TmpDirCase):
                          ["-Z", "-t", "%4"])
         self.assertNotIn("select-window", hold)
         menu = tmux.menu_command(defaults(), ["ctl"])
-        self.assertEqual(len([a for a in menu if "select-pane -Z -t %4" in a]), 1)
+        expanding = [a for a in menu if "select-pane -Z -t %4" in a]
+        self.assertEqual([" hold 2>&1" in a or " interrupt 2>&1" in a for a in expanding],
+                         [True, True])
         self.assertEqual(len([a for a in menu if "goto --tmux tmux --panes %3,%4" in a]), 1)
         self.assertEqual(tmux.menu_flags(defaults(), ["ctl"]).count("--panes"), 1)
 

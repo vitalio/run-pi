@@ -1,6 +1,7 @@
 """Host-side `run-pi ctl`: write approval state files in the host-only dir."""
 import os
 import shlex
+import signal
 import sys
 
 from config import ConfigError, load_settings, state_dir  # build: local
@@ -11,15 +12,16 @@ from launcher import Layout, LauncherError  # build: local
 from runcli import hold_path, limit_path, sticky_path  # build: local
 from runcli import read_auto, touch, write_auto  # build: local
 from runcli import effective_settings, write_option  # build: local
+from runcli import process_start_time, read_step_pid  # build: local
 
-COMMANDS = ("hold", "goto", "sticky", "set", "menu", "help", "status", "config")
+COMMANDS = ("hold", "goto", "interrupt", "sticky", "set", "menu", "help", "status", "config")
 SWITCHES = ("auto_start", "auto_end", "auto_reopen", "focus")
 AUTO_KEYS = ("auto_start", "auto_end_bytes", "auto_reopen")
 STATUS_KEYS = AUTO_KEYS + ("auto_max_steps",)
 # Launch values of the switchable settings, passed by the menu to `set`.
 SWITCH_KEYS = AUTO_KEYS + ("focus",)
 MENU_KEYS = KEY_NAMES + ("menu_items",) + SWITCH_KEYS
-USAGE = ("usage: run-pi ctl -s SESSION hold | goto | sticky [on|off|toggle] | "
+USAGE = ("usage: run-pi ctl -s SESSION hold | goto | interrupt | sticky [on|off|toggle] | "
          "set NAME [on|off|toggle] | menu | help [--prefix K ...] | status | "
          "config [--KEY VALUE ...]\n")
 
@@ -38,6 +40,23 @@ def _hold_dir(env, session):
 def set_hold(hold_dir):
     """Hold the next step: create the one-shot hold file."""
     open(hold_path(hold_dir), "a").close()
+
+
+def interrupt_step(hold_dir):
+    """SIGINT to the recorded `run` child of the running step; True when sent.
+
+    Nothing is sent without `step-pid` or when the start time of that pid no
+    longer matches (the step ended and the pid may be reused); the step
+    processes are never signalled directly, stopping them belongs to `run`.
+    """
+    record = read_step_pid(hold_dir)
+    if record is None or process_start_time(record[0]) != record[1]:
+        return False
+    try:
+        os.kill(record[0], signal.SIGINT)
+    except ProcessLookupError:
+        return False
+    return True
 
 
 def set_sticky(hold_dir, mode):
@@ -124,6 +143,8 @@ def ctl_help_text(settings):
              "Press the prefix (%s), release, then the key:" % prefix]
     descr = {"hold": "pause: hold the next step and switch to the run window",
              "goto": "goto: select the window that needs attention (confirm, then reply)",
+             "interrupt": "interrupt: ask to confirm, then stop the running step "
+                          "(END STEP shows its output)",
              "help": "help: this screen",
              "quit": "quit: ask to confirm, then stop the agent and close the session",
              "menu": "menu: settings with check marks (this session only), help, quit",
@@ -137,9 +158,12 @@ def ctl_help_text(settings):
         lines += ["", "Chords (no prefix):"] + chords
     lines += ["",
               "Pause makes run-block wait for Enter even when auto-confirm applies.",
-              "Keys are set by config keys prefix, hold_key, help_key, menu_key, "
-              "quit_key, shell_key and hold_chord, help_chord, menu_chord, quit_chord, "
-              "shell_chord "
+              "Interrupt sends SIGINT to the run process of the running step (run 0.79.0 "
+              "or newer stops the step); Ctrl+C in the run pane does the same and no "
+              "longer closes the pane.",
+              "Keys are set by config keys prefix, hold_key, goto_key, interrupt_key, "
+              "help_key, menu_key, quit_key, shell_key and hold_chord, goto_chord, "
+              "interrupt_chord, help_chord, menu_chord, quit_chord, shell_chord "
               "('none' disables). menu_items lists the menu entries to show.",
               "",
               "The status line lights an orange auto indicator while auto-start or "
@@ -262,6 +286,9 @@ def ctl_main(argv, env, out=None):
         hold_dir = _hold_dir(env, session)
         if cmd == "hold":
             set_hold(hold_dir)
+        elif cmd == "interrupt":
+            if not interrupt_step(hold_dir):
+                out.write("no running step\n")
         elif cmd == "sticky":
             mode = rest[0] if rest else "toggle"
             if mode not in ("on", "off", "toggle"):

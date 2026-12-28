@@ -10,8 +10,8 @@ import re
 
 SECTION = "default"
 # Entries of the interactive tmux menu, in menu order.
-MENU_ITEMS = ("hold", "goto", "hold_all", "auto_start", "auto_end", "auto_reopen", "focus",
-              "settings", "help", "quit")
+MENU_ITEMS = ("hold", "goto", "interrupt", "hold_all", "auto_start", "auto_end",
+              "auto_reopen", "focus", "settings", "help", "quit")
 # Byte limit used when the menu switches auto-end on and auto_end_bytes is 0.
 DEFAULT_AUTO_END_BYTES = 20000
 # Window layouts: tabs (two windows), split (two panes), auto (split when wide).
@@ -127,18 +127,21 @@ SCHEMA = {
     "menu_key": ("m", _tmux_key),
     "quit_key": ("q", _tmux_key),
     "shell_key": ("s", _tmux_key),
+    "interrupt_key": ("i", _tmux_key),
     "hold_chord": (None, _tmux_key),
     "goto_chord": (None, _tmux_key),
     "help_chord": (None, _tmux_key),
     "menu_chord": (None, _tmux_key),
     "quit_chord": (None, _tmux_key),
     "shell_chord": (None, _tmux_key),
+    "interrupt_chord": (None, _tmux_key),
 }
 KEY_NAMES = ("prefix", "hold_key", "goto_key", "help_key", "menu_key", "quit_key",
-             "shell_key", "hold_chord", "goto_chord", "help_chord", "menu_chord",
-             "quit_chord", "shell_chord")
+             "shell_key", "interrupt_key", "hold_chord", "goto_chord", "help_chord",
+             "menu_chord", "quit_chord", "shell_chord", "interrupt_chord")
 # Keys bound in the prefix table and root-table chords, as (action, key, chord).
 BINDINGS = (("hold", "hold_key", "hold_chord"), ("goto", "goto_key", "goto_chord"),
+            ("interrupt", "interrupt_key", "interrupt_chord"),
             ("help", "help_key", "help_chord"),
             ("menu", "menu_key", "menu_chord"),
             ("quit", "quit_key", "quit_chord"),
@@ -284,6 +287,8 @@ STICKY_NAME = "sticky"
 LIMIT_NAME = "sticky-limit"
 AUTO_NAME = "auto-count"
 DONE_NAME = "completed"
+# Pid and start time of the `run` child of the running step (host-only).
+STEP_PID_NAME = "step-pid"
 OPTION_PREFIX = "opt-"
 # Settings the session menu may change for the running session only.
 SESSION_OPTIONS = ("auto_start", "auto_end_bytes", "auto_reopen", "focus")
@@ -385,6 +390,55 @@ def effective_settings(settings, hold_dir):
         except (OSError, ValueError, ConfigError):
             pass
     return out
+
+
+def step_pid_path(hold_dir):
+    return os.path.join(hold_dir, STEP_PID_NAME)
+
+
+def process_start_time(pid):
+    """Start time of a process (field 22 of /proc/<pid>/stat), or None when gone."""
+    try:
+        with open("/proc/%d/stat" % pid, encoding="ascii", errors="replace") as handle:
+            data = handle.read()
+    except (OSError, ValueError):
+        return None
+    # The command name (field 2) may contain spaces and parentheses; the
+    # fields after its last `)` start with field 3.
+    fields = data.rpartition(")")[2].split()
+    try:
+        return int(fields[22 - 3])
+    except (IndexError, ValueError):
+        return None
+
+
+def write_step_pid(hold_dir, pid):
+    """Record the running step's `run` child atomically; False when its start time is unknown."""
+    start = process_start_time(pid)
+    if start is None:
+        return False
+    path = step_pid_path(hold_dir)
+    with open(path + ".tmp", "w", encoding="ascii") as handle:
+        handle.write("%d %d\n" % (pid, start))
+    os.replace(path + ".tmp", path)
+    return True
+
+
+def read_step_pid(hold_dir):
+    """Return (pid, start time) of the running step's `run` child, or None."""
+    try:
+        with open(step_pid_path(hold_dir), encoding="ascii") as handle:
+            pid, start = (int(x) for x in handle.read().split())
+    except (OSError, ValueError):
+        return None
+    return (pid, start) if pid > 0 else None
+
+
+def clear_step_pid(hold_dir):
+    try:
+        os.unlink(step_pid_path(hold_dir))
+    except FileNotFoundError:
+        pass
 
 
 def done_path(work_dir):
@@ -506,14 +560,21 @@ class RunCli:
             args += ["--reasoning-file", reasoning_file]
         return self._json(args, stdin=script)
 
-    def execute(self, ref, sha256, json_out, fix=False):
-        """Run the proposed step on the inherited TTY; return the exit code."""
+    def execute(self, ref, sha256, json_out, fix=False, on_start=None):
+        """Run the proposed step on the inherited TTY; return the exit code.
+
+        `on_start(pid)` gets the pid of the `run` child before the wait.
+        """
         args = (["--fix"] if fix else []) + [
             "--expect-sha256", sha256, "--json-out", json_out, ref]
         try:
-            return subprocess.run([self.run_bin] + args, env=self.env).returncode
+            proc = subprocess.Popen([self.run_bin] + args, env=self.env)
         except OSError:
             raise RunError("cannot execute run")
+        with proc:
+            if on_start:
+                on_start(proc.pid)
+            return proc.wait()
 
     def reopen(self, session):
         """Reopen a completed or archived session on the inherited TTY.
@@ -1194,8 +1255,9 @@ class Broker:
         try:
             label = "--fix %s" % fix_target if fix_target else ref
             print_script(script, label, python=bool(fix_target))
-            self.cli.execute(ref, sha, path, bool(fix_target))
+            self.cli.execute(ref, sha, path, bool(fix_target), on_start=self._step_started)
         finally:
+            clear_step_pid(self._hold_dir())
             self._focus(WINDOW_PI)
             self._mark(WINDOW_RUN, "running")
             self._hold_release()
@@ -1206,6 +1268,13 @@ class Broker:
         except (OSError, ValueError):
             return None
         return doc if isinstance(doc, dict) else None
+
+    def _step_started(self, pid):
+        """Record the step's `run` child for `ctl interrupt`; a failure only disables it."""
+        try:
+            write_step_pid(self._hold_dir(), pid)
+        except OSError:
+            pass
 
     def _reject(self, ref):
         try:
@@ -1377,6 +1446,7 @@ NO_MARK = "  "
 MENU_TEXT = {
     "hold": ("Hold next step", "pause before the next step runs"),
     "goto": ("Go to waiting window", "select the window that needs attention"),
+    "interrupt": ("Interrupt step", "stop the running step"),
     "hold_all": ("Hold every step", "pause before each step until turned off"),
     "auto_start": ("Auto-start", "skip Enter on a START STEP without findings"),
     "auto_end": ("Auto-end", "confirm END STEP when the output is %s"),
@@ -1403,8 +1473,9 @@ class TmuxError(Exception):
 
 # Shell tail of a popup command: keep the output until Enter.
 CLOSE_PROMPT = "; printf 'Press Enter to close'; read -r _"
-ACTION_LABELS = {"hold": "pause", "goto": "goto", "help": "help", "menu": "menu", "quit": "quit",
-                 "shell": "shell"}
+ACTION_LABELS = {"hold": "pause", "goto": "goto", "interrupt": "interrupt", "help": "help",
+                 "menu": "menu", "quit": "quit", "shell": "shell"}
+INTERRUPT_PROMPT = "Interrupt the running step? (y/n)"
 
 
 def readable_key(name):
@@ -1553,9 +1624,14 @@ def pane_flags(panes):
     return ["--panes", ",".join(panes[w] for w in SPLIT_TABS if w in panes)] if panes else []
 
 
+def confirm_command(prompt, commands):
+    """`confirm-before` running the tmux command list `commands` after `y`."""
+    return ["confirm-before", "-p", prompt, _chain(commands, quoted=True)]
+
+
 def quit_command(tmux):
-    return ["confirm-before", "-p", "Quit run-pi and stop the agent? (y/n)",
-            shlex.join(["kill-session", "-t", tmux.name])]
+    return confirm_command("Quit run-pi and stop the agent? (y/n)",
+                           [["kill-session", "-t", tmux.name]])
 
 
 class Tmux:
@@ -1686,6 +1762,12 @@ class Tmux:
         body = commands[0] if len(commands) == 1 else "{ %s; }" % " && ".join(commands)
         return 'out=$(%s 2>&1); [ -z "$out" ] || %s "$out"; exit 0' % (body, notify)
 
+    def interrupt_command(self, ctl_interrupt):
+        """Ask first; then `ctl interrupt`, expand the run window or pane, show INTERRUPT."""
+        return confirm_command(INTERRUPT_PROMPT, [
+            ("run-shell", "-b", self._quiet([ctl_interrupt])),
+            self.expand_command(WINDOW_RUN), ("display-message", "INTERRUPT")])
+
     def menu_flags(self, settings, ctl):
         """Flags that let `ctl menu` rebuild the same menu (host-only, internal)."""
         return (key_flags(settings) + ["--menu-items", ",".join(settings["menu_items"])]
@@ -1714,6 +1796,7 @@ class Tmux:
         commands = {
             "hold": _chain(hold, quoted=True),
             "goto": shlex.join(["run-shell", "-b", self._quiet([goto])]),
+            "interrupt": shlex.join(self.interrupt_command(sh("interrupt"))),
             "hold_all": switch("sticky", "toggle"),
             "auto_start": switch("set", "auto_start", "toggle", *launch),
             "auto_end": switch("set", "auto_end", "toggle", *launch),
@@ -1726,7 +1809,8 @@ class Tmux:
         }
         shortcuts = dict(MENU_SHORTCUTS, hold=_shortcut(settings["hold_key"], "p"),
                          help=_shortcut(settings["help_key"], "?"),
-                         goto=_shortcut(settings["goto_key"], "g"))
+                         goto=_shortcut(settings["goto_key"], "g"),
+                         interrupt=_shortcut(settings["interrupt_key"], "i"))
         menu = ["display-menu", "-T", "run-pi"]
         for name in settings["menu_items"]:
             label, why = MENU_TEXT[name]
@@ -1754,6 +1838,7 @@ class Tmux:
         popup = sh("help", *key_flags(settings)) + CLOSE_PROMPT
         actions = {"hold": _chain(hold, bound=True),
                    "goto": ["run-shell", "-b", self._quiet([sh("goto", *self.tmux_flags())])],
+                   "interrupt": self.interrupt_command(sh("interrupt")),
                    "help": ["display-popup", "-E", popup],
                    "menu": ["run-shell", "-b", self._quiet([sh("menu", *self.menu_flags(settings, ctl))])],
                    "quit": quit_command(self)}
@@ -2356,8 +2441,12 @@ def serve_pane(handoff_path, base_env):
         print("run-pi: error: cannot start broker: %s" % exc, file=sys.stderr)
         return 1
     replay_log(runcli, session)
-    for sig in (signal.SIGHUP, signal.SIGTERM, signal.SIGINT):
+    for sig in (signal.SIGHUP, signal.SIGTERM):
         signal.signal(sig, lambda *_: broker.shutdown())
+    # Ctrl+C in the pane and `ctl interrupt` belong to `run` and the step. A
+    # no-op handler (not SIG_IGN, which `run` and the step would inherit)
+    # keeps the broker serving.
+    signal.signal(signal.SIGINT, lambda *_: None)
     try:
         broker.serve_forever()
     finally:
@@ -2368,17 +2457,18 @@ def serve_pane(handoff_path, base_env):
 """Host-side `run-pi ctl`: write approval state files in the host-only dir."""
 import os
 import shlex
+import signal
 import sys
 
 
-COMMANDS = ("hold", "goto", "sticky", "set", "menu", "help", "status", "config")
+COMMANDS = ("hold", "goto", "interrupt", "sticky", "set", "menu", "help", "status", "config")
 SWITCHES = ("auto_start", "auto_end", "auto_reopen", "focus")
 AUTO_KEYS = ("auto_start", "auto_end_bytes", "auto_reopen")
 STATUS_KEYS = AUTO_KEYS + ("auto_max_steps",)
 # Launch values of the switchable settings, passed by the menu to `set`.
 SWITCH_KEYS = AUTO_KEYS + ("focus",)
 MENU_KEYS = KEY_NAMES + ("menu_items",) + SWITCH_KEYS
-USAGE = ("usage: run-pi ctl -s SESSION hold | goto | sticky [on|off|toggle] | "
+USAGE = ("usage: run-pi ctl -s SESSION hold | goto | interrupt | sticky [on|off|toggle] | "
          "set NAME [on|off|toggle] | menu | help [--prefix K ...] | status | "
          "config [--KEY VALUE ...]\n")
 
@@ -2397,6 +2487,23 @@ def _hold_dir(env, session):
 def set_hold(hold_dir):
     """Hold the next step: create the one-shot hold file."""
     open(hold_path(hold_dir), "a").close()
+
+
+def interrupt_step(hold_dir):
+    """SIGINT to the recorded `run` child of the running step; True when sent.
+
+    Nothing is sent without `step-pid` or when the start time of that pid no
+    longer matches (the step ended and the pid may be reused); the step
+    processes are never signalled directly, stopping them belongs to `run`.
+    """
+    record = read_step_pid(hold_dir)
+    if record is None or process_start_time(record[0]) != record[1]:
+        return False
+    try:
+        os.kill(record[0], signal.SIGINT)
+    except ProcessLookupError:
+        return False
+    return True
 
 
 def set_sticky(hold_dir, mode):
@@ -2483,6 +2590,8 @@ def ctl_help_text(settings):
              "Press the prefix (%s), release, then the key:" % prefix]
     descr = {"hold": "pause: hold the next step and switch to the run window",
              "goto": "goto: select the window that needs attention (confirm, then reply)",
+             "interrupt": "interrupt: ask to confirm, then stop the running step "
+                          "(END STEP shows its output)",
              "help": "help: this screen",
              "quit": "quit: ask to confirm, then stop the agent and close the session",
              "menu": "menu: settings with check marks (this session only), help, quit",
@@ -2496,9 +2605,12 @@ def ctl_help_text(settings):
         lines += ["", "Chords (no prefix):"] + chords
     lines += ["",
               "Pause makes run-block wait for Enter even when auto-confirm applies.",
-              "Keys are set by config keys prefix, hold_key, help_key, menu_key, "
-              "quit_key, shell_key and hold_chord, help_chord, menu_chord, quit_chord, "
-              "shell_chord "
+              "Interrupt sends SIGINT to the run process of the running step (run 0.79.0 "
+              "or newer stops the step); Ctrl+C in the run pane does the same and no "
+              "longer closes the pane.",
+              "Keys are set by config keys prefix, hold_key, goto_key, interrupt_key, "
+              "help_key, menu_key, quit_key, shell_key and hold_chord, goto_chord, "
+              "interrupt_chord, help_chord, menu_chord, quit_chord, shell_chord "
               "('none' disables). menu_items lists the menu entries to show.",
               "",
               "The status line lights an orange auto indicator while auto-start or "
@@ -2621,6 +2733,9 @@ def ctl_main(argv, env, out=None):
         hold_dir = _hold_dir(env, session)
         if cmd == "hold":
             set_hold(hold_dir)
+        elif cmd == "interrupt":
+            if not interrupt_step(hold_dir):
+                out.write("no running step\n")
         elif cmd == "sticky":
             mode = rest[0] if rest else "toggle"
             if mode not in ("on", "off", "toggle"):
@@ -2803,6 +2918,9 @@ _COMMANDS = [
     ("ctl -s S hold", "Hold the next step (host only; also the hold key)."),
     ("ctl -s S goto", "Select the window that needs attention: confirm first, then reply; "
      "nothing happens when none waits (goto key)."),
+    ("ctl -s S interrupt", "Send SIGINT to the run process of the running step "
+     "(interrupt key, after a confirmation); prints 'no running step' and sends nothing "
+     "when none runs. Needs run 0.79.0 or newer to stop the step."),
     ("ctl -s S sticky [on|off]", "Hold every step on/off; no argument toggles."),
     ("ctl -s S set NAME [on|off]", "Switch auto_start, auto_end, auto_reopen or focus for this session only; "
      "no argument toggles (auto_end uses auto_end_bytes, or 20000 (<20KB) when it is 0)."),
@@ -2871,20 +2989,24 @@ _NOTES = [
     "auto_end_bytes, auto_reopen, auto_max_steps, large_output_bytes, card_frame, "
     "tool_result_max_bytes, menu_items, mouse, focus, layout, split_ratio, split_min_cols, shell, "
     "bell_confirm, bell_reply, prefix, "
-    "hold_key, goto_key, help_key, menu_key, quit_key, shell_key, hold_chord, goto_chord, "
-    "help_chord, menu_chord, quit_chord, shell_chord.",
+    "hold_key, goto_key, help_key, menu_key, quit_key, shell_key, interrupt_key, hold_chord, "
+    "goto_chord, help_chord, menu_chord, quit_chord, shell_chord, interrupt_chord.",
     "Keys inside the tmux session are pressed after the prefix (default C-b): "
     "hold_key (default p) holds the next step and shows the run window; goto_key (default "
-    "Tab) selects the window that needs attention (confirm first, then reply); help_key "
+    "Tab) selects the window that needs attention (confirm first, then reply); "
+    "interrupt_key (default i) asks to confirm, then sends SIGINT to the running step so "
+    "run stops it and shows END STEP (Ctrl+C in the run pane does the same and no longer "
+    "closes the pane); help_key "
     "(default h) opens the help popup; menu_key (default m) opens a menu that shows "
     "each setting with a check mark while it is on and changes it for this session only (" + ", ".join(MENU_ITEMS) + "; the settings entry shows every "
     "setting with its source; menu_items hides entries); quit_key (default q) asks to confirm, "
     "then stops the agent and closes the session; with shell = on shell_key (default s) "
     "expands or collapses the shell tab in split and selects the shell window in tabs. "
-    "'none' disables a key. The optional hold_chord, help_chord, menu_chord, "
+    "'none' disables a key. The optional hold_chord, goto_chord, interrupt_chord, "
+    "help_chord, menu_chord, "
     "quit_chord and shell_chord bind the same actions without the prefix "
     "(default none). The status line shows the prefix as Ctrl+b, the keys as p(ause) "
-    "Tab:goto h(elp) m(enu) q(uit) (and s(hell) with shell = on) and the effective "
+    "Tab:goto i(nterrupt) h(elp) m(enu) q(uit) (and s(hell) with shell = on) and the effective "
     "auto-start (off|clean) and auto-end "
     "(off or a limit such as <50KB, KB = 1000 bytes) settings; "
     "while the prefix is held the prefix name, the keys that can be pressed next "

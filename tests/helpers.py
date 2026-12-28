@@ -38,12 +38,20 @@ class TmpDirCase(unittest.TestCase):
 
 
 FAKE_RUN = '''#!%(py)s
-import json, os, sys
+import json, os, sys, time
 a = sys.argv[1:]
 mode = os.environ.get("FAKE_RUN_MODE", "accept")
 hold = os.environ.get("RUN_BLOCK_AUTO_CONFIRM_HOLD_FILE")
 entry = {"args": a, "hold_exists": bool(hold and os.path.exists(hold)),
-         "env": {k: v for k, v in os.environ.items() if k.startswith("RUN_BLOCK_")}}
+         "env": {k: v for k, v in os.environ.items() if k.startswith("RUN_BLOCK_")},
+         "pid": os.getpid()}
+step_pid = os.path.join(os.path.dirname(hold), "step-pid") if hold else None
+if step_pid and os.environ.get("FAKE_RUN_STEP_PID") and "--expect-sha256" in a:
+    for _ in range(500):
+        if os.path.exists(step_pid):
+            break
+        time.sleep(0.01)
+    entry["step_pid"] = open(step_pid).read() if os.path.exists(step_pid) else None
 if "--reasoning-file" in a:
     with open(a[a.index("--reasoning-file") + 1]) as f:
         entry["reasoning"] = f.read()
@@ -126,8 +134,12 @@ elif "--json-out" in a:
         doc.update(outcome="aborted", output="[S/3] NOT RUN: aborted")
     elif mode == "big":
         doc["output"] = "x" * 5000
+    elif mode == "interrupted":
+        doc.update(outcome="interrupted", output="partial\\n")
     with open(path, "w") as f:
         json.dump(doc, f)
+    if mode == "interrupted":
+        sys.exit(130)
 '''
 
 

@@ -1,4 +1,6 @@
-### 🎯 [NEXT] F56: Interrupt a running step from a host tmux key
+### 🔎 [REVIEW] F56: Interrupt a running step from a host tmux key
+
+> - **Note:** Interrupt key, ctl interrupt, step-pid tracking and SIGINT-safe broker implemented with tests and docs
 
 Design: `docs/adr/0002-step-interrupt.md`.
 

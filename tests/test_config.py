@@ -83,7 +83,7 @@ class LoadSettingsTest(TmpDirCase):
     def test_default_keys(self):
         s = self.settings("")
         self.assertEqual([s[k] for k in config.KEY_NAMES],
-                         ["C-b", "p", "Tab", "h", "m", "q", "s"] + [None] * 6)
+                         ["C-b", "p", "Tab", "h", "m", "q", "s", "i"] + [None] * 7)
 
     def test_focus_has_one_default_for_every_layout(self):
         self.assertEqual(config.defaults()["focus"], "auto")
@@ -179,7 +179,8 @@ class LoadSettingsTest(TmpDirCase):
 
     def test_duplicate_keys_rejected(self):
         for text in ("hold_key = x\nmenu_key = x\n", "hold_key = h\n",
-                     "hold_chord = F5\nmenu_chord = F5\n"):
+                     "hold_chord = F5\nmenu_chord = F5\n", "interrupt_key = p\n",
+                     "hold_key = i\n", "interrupt_chord = F5\nquit_chord = F5\n"):
             with self.subTest(text=text):
                 with self.assertRaises(ConfigError) as cm:
                     self.settings("[default]\n" + text)
@@ -199,6 +200,8 @@ class MenuItemsTest(TmpDirCase):
     def test_default_all_and_order_kept(self):
         self.assertEqual(config.defaults()["menu_items"], list(config.MENU_ITEMS))
         self.assertEqual(config.parse_value("menu_items", "quit, help,quit"), ["quit", "help"])
+        self.assertEqual(config.parse_value("menu_items", "interrupt,quit"), ["interrupt", "quit"])
+        self.assertEqual(config.MENU_ITEMS.index("interrupt"), config.MENU_ITEMS.index("goto") + 1)
 
     def test_unknown_or_empty_is_a_usage_error(self):
         for raw in ("hold,bogus", " , "):

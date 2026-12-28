@@ -102,9 +102,11 @@ session and never pass `--confirm`.
     hold_key = p           ; prefix-table keys; tmux key name, none = off
     help_key = h
     menu_key = m
+    interrupt_key = i
     hold_chord = none      ; optional root-table chords (no prefix)
     help_chord = none
     menu_chord = none
+    interrupt_chord = none
 
 ### Approval levels
 
@@ -259,6 +261,10 @@ Starting a session with a card and a machine-readable result needs
   without a second copy in a tmux option; `1:run` prints the same hint at
   start; `Help` opens a popup
   (`run-pi ctl help`); `--help` and the README list the keys.
+- Interrupt: `interrupt_key` (default `i`) asks to confirm, then
+  `run-pi ctl interrupt` sends SIGINT to the `run` child of the running step
+  (recorded as `step-pid` in the hold dir); the broker no longer stops on
+  SIGINT. Design: `docs/adr/0002-step-interrupt.md`.
 - `run-pi ctl hold|sticky|help` is the same executable, invoked by tmux on the
   host. It only writes state files in a host-only dir (not mounted into the
   container); the broker reads them before each `run` call.
@@ -389,4 +395,6 @@ network access); revisit if a candidate appears.
 - run-pi depends on `run-block` >= the release that adds `handoff=tool`,
   `--start --json-out`, `auto_confirm_reopen`, `auto_confirm_hold_file`, and
   the `output` / `prompt` result fields; until then labels say `Copy to clipboard?`.
+- The interrupt key needs `run-block` 0.79.0 or newer, which stops the running
+  step on SIGINT (`docs/adr/0002-step-interrupt.md`).
 - The wrapper must translate host paths from the env contract for its container.

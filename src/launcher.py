@@ -436,8 +436,12 @@ def serve_pane(handoff_path, base_env):
         print("run-pi: error: cannot start broker: %s" % exc, file=sys.stderr)
         return 1
     replay_log(runcli, session)
-    for sig in (signal.SIGHUP, signal.SIGTERM, signal.SIGINT):
+    for sig in (signal.SIGHUP, signal.SIGTERM):
         signal.signal(sig, lambda *_: broker.shutdown())
+    # Ctrl+C in the pane and `ctl interrupt` belong to `run` and the step. A
+    # no-op handler (not SIG_IGN, which `run` and the step would inherit)
+    # keeps the broker serving.
+    signal.signal(signal.SIGINT, lambda *_: None)
     try:
         broker.serve_forever()
     finally:

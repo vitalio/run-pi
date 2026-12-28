@@ -1,6 +1,7 @@
 import json
 import os
 import unittest
+from unittest import mock
 
 import helpers
 import config
@@ -182,6 +183,52 @@ class RunCliTest(helpers.TmpDirCase):
             rows = [json.loads(line) for line in handle]
         for row in rows:
             self.assertNotIn("--confirm", row["args"])
+
+    def test_step_pid_round_trip(self):
+        hold = os.path.join(self.tmp, "hold")
+        os.makedirs(hold)
+        start = runcli.process_start_time(os.getpid())
+        self.assertIsInstance(start, int)
+        self.assertTrue(runcli.write_step_pid(hold, os.getpid()))
+        self.assertEqual(runcli.read_step_pid(hold), (os.getpid(), start))
+        self.assertEqual(os.listdir(hold), ["step-pid"])
+        runcli.clear_step_pid(hold)
+        runcli.clear_step_pid(hold)
+        self.assertIsNone(runcli.read_step_pid(hold))
+        for text in ("x 1", "1", "0 5", ""):
+            with self.subTest(text=text):
+                with open(runcli.step_pid_path(hold), "w") as handle:
+                    handle.write(text)
+                self.assertIsNone(runcli.read_step_pid(hold))
+
+    def test_step_pid_not_written_for_a_gone_process(self):
+        hold = self.tmp
+        self.assertIsNone(runcli.process_start_time(2 ** 31 - 1))
+        self.assertFalse(runcli.write_step_pid(hold, 2 ** 31 - 1))
+        self.assertFalse(os.path.exists(runcli.step_pid_path(hold)))
+
+    def test_start_time_is_read_after_the_command_name(self):
+        fields = ["S"] + [str(n) for n in range(4, 22)] + ["4242", "0"]
+        stat = "77 (a) b (c)) " + " ".join(fields) + "\n"
+        with mock.patch("builtins.open", mock.mock_open(read_data=stat)):
+            self.assertEqual(runcli.process_start_time(77), 4242)
+        with mock.patch("builtins.open", mock.mock_open(read_data="77 (x) S 1\n")):
+            self.assertIsNone(runcli.process_start_time(77))
+
+    def test_execute_reports_the_child_pid_before_waiting(self):
+        run = helpers.make_fake_run(self.tmp)
+        log = os.path.join(self.tmp, "log")
+        out = os.path.join(self.tmp, "out.json")
+        cli = runcli.RunCli(self.settings(), {"FAKE_RUN_LOG": log}, run_bin=run)
+        seen = []
+        self.assertEqual(cli.execute("S/3", "abc", out, on_start=seen.append), 0)
+        with open(log) as handle:
+            (row,) = [json.loads(line) for line in handle]
+        self.assertEqual(seen, [row["pid"]])
+        cli = runcli.RunCli(self.settings(), {}, run_bin=os.path.join(self.tmp, "none"))
+        with self.assertRaises(runcli.RunError):
+            cli.execute("S/3", "abc", out, on_start=seen.append)
+        self.assertEqual(len(seen), 1)
 
     def test_missing_binary(self):
         cli = runcli.RunCli(self.settings(), {}, run_bin=os.path.join(self.tmp, "none"))

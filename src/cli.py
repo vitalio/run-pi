@@ -30,6 +30,9 @@ _COMMANDS = [
     ("ctl -s S hold", "Hold the next step (host only; also the hold key)."),
     ("ctl -s S goto", "Select the window that needs attention: confirm first, then reply; "
      "nothing happens when none waits (goto key)."),
+    ("ctl -s S interrupt", "Send SIGINT to the run process of the running step "
+     "(interrupt key, after a confirmation); prints 'no running step' and sends nothing "
+     "when none runs. Needs run 0.79.0 or newer to stop the step."),
     ("ctl -s S sticky [on|off]", "Hold every step on/off; no argument toggles."),
     ("ctl -s S set NAME [on|off]", "Switch auto_start, auto_end, auto_reopen or focus for this session only; "
      "no argument toggles (auto_end uses auto_end_bytes, or 20000 (<20KB) when it is 0)."),
@@ -98,20 +101,24 @@ _NOTES = [
     "auto_end_bytes, auto_reopen, auto_max_steps, large_output_bytes, card_frame, "
     "tool_result_max_bytes, menu_items, mouse, focus, layout, split_ratio, split_min_cols, shell, "
     "bell_confirm, bell_reply, prefix, "
-    "hold_key, goto_key, help_key, menu_key, quit_key, shell_key, hold_chord, goto_chord, "
-    "help_chord, menu_chord, quit_chord, shell_chord.",
+    "hold_key, goto_key, help_key, menu_key, quit_key, shell_key, interrupt_key, hold_chord, "
+    "goto_chord, help_chord, menu_chord, quit_chord, shell_chord, interrupt_chord.",
     "Keys inside the tmux session are pressed after the prefix (default C-b): "
     "hold_key (default p) holds the next step and shows the run window; goto_key (default "
-    "Tab) selects the window that needs attention (confirm first, then reply); help_key "
+    "Tab) selects the window that needs attention (confirm first, then reply); "
+    "interrupt_key (default i) asks to confirm, then sends SIGINT to the running step so "
+    "run stops it and shows END STEP (Ctrl+C in the run pane does the same and no longer "
+    "closes the pane); help_key "
     "(default h) opens the help popup; menu_key (default m) opens a menu that shows "
     "each setting with a check mark while it is on and changes it for this session only (" + ", ".join(MENU_ITEMS) + "; the settings entry shows every "
     "setting with its source; menu_items hides entries); quit_key (default q) asks to confirm, "
     "then stops the agent and closes the session; with shell = on shell_key (default s) "
     "expands or collapses the shell tab in split and selects the shell window in tabs. "
-    "'none' disables a key. The optional hold_chord, help_chord, menu_chord, "
+    "'none' disables a key. The optional hold_chord, goto_chord, interrupt_chord, "
+    "help_chord, menu_chord, "
     "quit_chord and shell_chord bind the same actions without the prefix "
     "(default none). The status line shows the prefix as Ctrl+b, the keys as p(ause) "
-    "Tab:goto h(elp) m(enu) q(uit) (and s(hell) with shell = on) and the effective "
+    "Tab:goto i(nterrupt) h(elp) m(enu) q(uit) (and s(hell) with shell = on) and the effective "
     "auto-start (off|clean) and auto-end "
     "(off or a limit such as <50KB, KB = 1000 bytes) settings; "
     "while the prefix is held the prefix name, the keys that can be pressed next "

@@ -142,6 +142,7 @@ NO_MARK = "  "
 MENU_TEXT = {
     "hold": ("Hold next step", "pause before the next step runs"),
     "goto": ("Go to waiting window", "select the window that needs attention"),
+    "interrupt": ("Interrupt step", "stop the running step"),
     "hold_all": ("Hold every step", "pause before each step until turned off"),
     "auto_start": ("Auto-start", "skip Enter on a START STEP without findings"),
     "auto_end": ("Auto-end", "confirm END STEP when the output is %s"),
@@ -168,8 +169,9 @@ class TmuxError(Exception):
 
 # Shell tail of a popup command: keep the output until Enter.
 CLOSE_PROMPT = "; printf 'Press Enter to close'; read -r _"
-ACTION_LABELS = {"hold": "pause", "goto": "goto", "help": "help", "menu": "menu", "quit": "quit",
-                 "shell": "shell"}
+ACTION_LABELS = {"hold": "pause", "goto": "goto", "interrupt": "interrupt", "help": "help",
+                 "menu": "menu", "quit": "quit", "shell": "shell"}
+INTERRUPT_PROMPT = "Interrupt the running step? (y/n)"
 
 
 def readable_key(name):
@@ -318,9 +320,14 @@ def pane_flags(panes):
     return ["--panes", ",".join(panes[w] for w in SPLIT_TABS if w in panes)] if panes else []
 
 
+def confirm_command(prompt, commands):
+    """`confirm-before` running the tmux command list `commands` after `y`."""
+    return ["confirm-before", "-p", prompt, _chain(commands, quoted=True)]
+
+
 def quit_command(tmux):
-    return ["confirm-before", "-p", "Quit run-pi and stop the agent? (y/n)",
-            shlex.join(["kill-session", "-t", tmux.name])]
+    return confirm_command("Quit run-pi and stop the agent? (y/n)",
+                           [["kill-session", "-t", tmux.name]])
 
 
 class Tmux:
@@ -451,6 +458,12 @@ class Tmux:
         body = commands[0] if len(commands) == 1 else "{ %s; }" % " && ".join(commands)
         return 'out=$(%s 2>&1); [ -z "$out" ] || %s "$out"; exit 0' % (body, notify)
 
+    def interrupt_command(self, ctl_interrupt):
+        """Ask first; then `ctl interrupt`, expand the run window or pane, show INTERRUPT."""
+        return confirm_command(INTERRUPT_PROMPT, [
+            ("run-shell", "-b", self._quiet([ctl_interrupt])),
+            self.expand_command(WINDOW_RUN), ("display-message", "INTERRUPT")])
+
     def menu_flags(self, settings, ctl):
         """Flags that let `ctl menu` rebuild the same menu (host-only, internal)."""
         return (key_flags(settings) + ["--menu-items", ",".join(settings["menu_items"])]
@@ -479,6 +492,7 @@ class Tmux:
         commands = {
             "hold": _chain(hold, quoted=True),
             "goto": shlex.join(["run-shell", "-b", self._quiet([goto])]),
+            "interrupt": shlex.join(self.interrupt_command(sh("interrupt"))),
             "hold_all": switch("sticky", "toggle"),
             "auto_start": switch("set", "auto_start", "toggle", *launch),
             "auto_end": switch("set", "auto_end", "toggle", *launch),
@@ -491,7 +505,8 @@ class Tmux:
         }
         shortcuts = dict(MENU_SHORTCUTS, hold=_shortcut(settings["hold_key"], "p"),
                          help=_shortcut(settings["help_key"], "?"),
-                         goto=_shortcut(settings["goto_key"], "g"))
+                         goto=_shortcut(settings["goto_key"], "g"),
+                         interrupt=_shortcut(settings["interrupt_key"], "i"))
         menu = ["display-menu", "-T", "run-pi"]
         for name in settings["menu_items"]:
             label, why = MENU_TEXT[name]
@@ -519,6 +534,7 @@ class Tmux:
         popup = sh("help", *key_flags(settings)) + CLOSE_PROMPT
         actions = {"hold": _chain(hold, bound=True),
                    "goto": ["run-shell", "-b", self._quiet([sh("goto", *self.tmux_flags())])],
+                   "interrupt": self.interrupt_command(sh("interrupt")),
                    "help": ["display-popup", "-E", popup],
                    "menu": ["run-shell", "-b", self._quiet([sh("menu", *self.menu_flags(settings, ctl))])],
                    "quit": quit_command(self)}

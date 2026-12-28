@@ -12,6 +12,7 @@ from protocol import MAX_REQUEST_BYTES, ProtocolError  # build: local
 from protocol import cap_text, parse_request  # build: local
 from runcli import ReopenDeclined, RunError, done_path, sticky_path  # build: local
 from runcli import effective_settings  # build: local
+from runcli import clear_step_pid, write_step_pid  # build: local
 from runcli import clear_auto, limit_path, read_auto, touch, write_auto  # build: local
 from replay import pending_step  # build: local
 from scriptview import print_script  # build: local
@@ -355,8 +356,9 @@ class Broker:
         try:
             label = "--fix %s" % fix_target if fix_target else ref
             print_script(script, label, python=bool(fix_target))
-            self.cli.execute(ref, sha, path, bool(fix_target))
+            self.cli.execute(ref, sha, path, bool(fix_target), on_start=self._step_started)
         finally:
+            clear_step_pid(self._hold_dir())
             self._focus(WINDOW_PI)
             self._mark(WINDOW_RUN, "running")
             self._hold_release()
@@ -367,6 +369,13 @@ class Broker:
         except (OSError, ValueError):
             return None
         return doc if isinstance(doc, dict) else None
+
+    def _step_started(self, pid):
+        """Record the step's `run` child for `ctl interrupt`; a failure only disables it."""
+        try:
+            write_step_pid(self._hold_dir(), pid)
+        except OSError:
+            pass
 
     def _reject(self, ref):
         try:

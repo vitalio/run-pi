@@ -502,10 +502,25 @@ class ServePaneTest(LauncherCase):
                        "run": self.run_bin, "tmux": self.tmux,
                        "agent_pane": agent_pane}, handle)
         with mock.patch.object(launcher, "Broker") as broker, \
-                mock.patch.object(launcher.signal, "signal"), \
+                mock.patch.object(launcher.signal, "signal") as handlers, \
                 contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(launcher.serve_pane(path, env), 0)
+        self.served = broker.return_value, handlers
         return broker.call_args.args[3]
+
+    def test_sigint_keeps_the_broker_and_sigterm_stops_it(self):
+        signal = launcher.signal
+        self.served_runcli(None, self.env)
+        served, calls = self.served
+        handlers = {c.args[0]: c.args[1] for c in calls.call_args_list}
+        self.assertEqual(set(handlers), {signal.SIGHUP, signal.SIGTERM, signal.SIGINT})
+        # SIG_IGN would be inherited by `run` and the step, so Ctrl+C would not stop it.
+        self.assertNotIn(handlers[signal.SIGINT], (signal.SIG_IGN, signal.SIG_DFL))
+        handlers[signal.SIGINT](signal.SIGINT, None)
+        served.shutdown.assert_not_called()
+        for sig in (signal.SIGTERM, signal.SIGHUP):
+            handlers[sig](sig, None)
+        self.assertEqual(served.shutdown.call_count, 2)
 
     def test_replay_printed_before_serving(self):
         steps = [{"step": "1", "outcome": "ok", "status": "ok (1s)"}]
