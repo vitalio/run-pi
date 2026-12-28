@@ -57,13 +57,21 @@ class RunCliTest(helpers.TmpDirCase):
                 env = runcli.build_env({}, self.settings(auto_reopen=value))
                 self.assertEqual(env["RUN_BLOCK_AUTO_CONFIRM_REOPEN"], want)
 
+    def test_card_frame_exported_only_when_enabled(self):
+        for kw in ({}, {"card_frame": "open"}):
+            with self.subTest(kw=kw):
+                env = runcli.build_env({}, self.settings(**kw))
+                self.assertNotIn("RUN_BLOCK_CARD_FRAME", env)
+        inherited = runcli.build_env({"RUN_BLOCK_CARD_FRAME": "custom"}, self.settings())
+        self.assertEqual(inherited["RUN_BLOCK_CARD_FRAME"], "custom")
+
     def test_card_frame_setting_and_env_precedence(self):
         cases = (({}, {}, "full"), ({}, {"card_frame": "open"}, "open"),
                  ({"RUN_BLOCK_CARD_FRAME": "open"}, {}, "open"),
                  ({"RUN_BLOCK_CARD_FRAME": "custom"}, {"card_frame": "full"}, "custom"))
         for base, kw, want in cases:
             with self.subTest(base=base, kw=kw):
-                env = runcli.build_env(base, self.settings(**kw))
+                env = runcli.build_env(base, self.settings(**kw), card_frame=True)
                 self.assertEqual(env["RUN_BLOCK_CARD_FRAME"], want)
 
     def test_calls_reach_run_with_env(self):
@@ -83,7 +91,18 @@ class RunCliTest(helpers.TmpDirCase):
         self.assertIn("--no-archive", rows[2]["args"])
         self.assertEqual(rows[0]["env"]["RUN_BLOCK_AUTO_CONFIRM_REOPEN"], "1")
         for row in rows:
-            self.assertEqual(row["env"]["RUN_BLOCK_CARD_FRAME"], "full")
+            self.assertNotIn("RUN_BLOCK_CARD_FRAME", row["env"])
+
+    def test_framed_calls_reach_run_with_card_frame(self):
+        run = helpers.make_fake_run(self.tmp)
+        log = os.path.join(self.tmp, "log")
+        cli = runcli.RunCli(self.settings(), {"FAKE_RUN_LOG": log}, run_bin=run,
+                            card_frame=True)
+        cli.propose("S", "echo", None, None)
+        cli.done("S", "n")
+        with open(log) as handle:
+            rows = [json.loads(line) for line in handle]
+        self.assertEqual([r["env"]["RUN_BLOCK_CARD_FRAME"] for r in rows], ["full", "full"])
 
     def test_show_argv_per_scope(self):
         run = helpers.make_fake_run(self.tmp)

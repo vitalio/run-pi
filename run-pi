@@ -345,10 +345,12 @@ def done_path(work_dir):
     return os.path.join(work_dir, DONE_NAME)
 
 
-def build_env(base, settings, hold_file=None):
+def build_env(base, settings, hold_file=None, card_frame=False):
     """Return the environment for every `run` call (settings win over files).
 
-    RUN_BLOCK_CARD_FRAME already present in `base` wins over `card_frame`.
+    `card_frame` exports the `card_frame` setting as RUN_BLOCK_CARD_FRAME (only
+    the run pane of the split layout); one already present in `base` always
+    passes through unchanged and wins.
     """
     env = {k: v for k, v in base.items()
            if k not in _STRIP_EXACT and not k.startswith(_STRIP_PREFIX)}
@@ -360,7 +362,8 @@ def build_env(base, settings, hold_file=None):
         "RUN_BLOCK_LARGE_OUTPUT_BYTES": str(settings["large_output_bytes"]),
         "RUN_BLOCK_HANDOFF": "tool",
     })
-    env.setdefault("RUN_BLOCK_CARD_FRAME", settings["card_frame"])
+    if card_frame:
+        env.setdefault("RUN_BLOCK_CARD_FRAME", settings["card_frame"])
     env.pop("RUN_BLOCK_AUTO_CONFIRM_HOLD_FILE", None)
     if hold_file:
         env["RUN_BLOCK_AUTO_CONFIRM_HOLD_FILE"] = hold_file
@@ -373,8 +376,10 @@ def _short(text):
 
 
 class RunCli:
-    def __init__(self, settings, base_env, hold_file=None, run_bin="run", timeout=120):
+    def __init__(self, settings, base_env, hold_file=None, run_bin="run", timeout=120,
+                 card_frame=False):
         self.hold_file = hold_file
+        self.card_frame = card_frame
         self.run_bin = run_bin
         self.timeout = timeout
         self.settings = settings
@@ -385,7 +390,7 @@ class RunCli:
         """Environment for `run`, rebuilt per call so menu changes apply to the next step."""
         hold_dir = os.path.dirname(self.hold_file) if self.hold_file else None
         return build_env(self.base_env, effective_settings(self.settings, hold_dir),
-                         self.hold_file)
+                         self.hold_file, self.card_frame)
 
     def _exec(self, args, stdin=None):
         try:
@@ -2014,7 +2019,7 @@ def serve_pane(handoff_path, base_env):
         return 1
     tmux = Tmux(session, doc.get("tmux", "tmux"), panes)
     runcli = RunCli(settings, base_env, hold_file=hold_path(layout.hold),
-                    run_bin=run_bin)
+                    run_bin=run_bin, card_frame=panes is not None)
     broker = Broker(session, token, layout.socket, runcli, settings, layout.work,
                     select_window=tmux.select, set_state=tmux.set_state, ring=tmux.ring,
                     startup_attention=bool(doc.get("wrapped")))
@@ -2503,7 +2508,7 @@ _ENV = [
 _NOTES = [
     "Precedence: flag > [default] section of the config file > built-in default.",
     "Config keys: model, thinking, extensions, auto_start, auto_allow, "
-    "auto_end_bytes, auto_reopen, auto_max_steps, large_output_bytes, "
+    "auto_end_bytes, auto_reopen, auto_max_steps, large_output_bytes, card_frame, "
     "tool_result_max_bytes, menu_items, mouse, focus, layout, split_ratio, split_min_cols, "
     "bell_confirm, bell_reply, prefix, "
     "hold_key, goto_key, help_key, menu_key, quit_key, hold_chord, goto_chord, help_chord, "

@@ -85,7 +85,7 @@ _ENV = [
 _NOTES = [
     "Precedence: flag > [default] section of the config file > built-in default.",
     "Config keys: model, thinking, extensions, auto_start, auto_allow, "
-    "auto_end_bytes, auto_reopen, auto_max_steps, large_output_bytes, "
+    "auto_end_bytes, auto_reopen, auto_max_steps, large_output_bytes, card_frame, "
     "tool_result_max_bytes, menu_items, mouse, focus, layout, split_ratio, split_min_cols, "
     "bell_confirm, bell_reply, prefix, "
     "hold_key, goto_key, help_key, menu_key, quit_key, hold_chord, goto_chord, help_chord, "

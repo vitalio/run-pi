@@ -487,8 +487,30 @@ class ServePaneTest(LauncherCase):
             self.assertEqual(launcher.serve_pane(os.path.join(self.tmp, "none"), self.env), 1)
         self.assertIn("launch state", err.getvalue())
 
+    def served_runcli(self, agent_pane, env):
+        path = os.path.join(self.tmp, "serve.json")
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump({"settings": self.settings, "session": "S1", "token": "t",
+                       "run": self.run_bin, "tmux": self.tmux,
+                       "agent_pane": agent_pane}, handle)
+        with mock.patch.object(launcher, "Broker") as broker, \
+                mock.patch.object(launcher.signal, "signal"), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(launcher.serve_pane(path, env), 0)
+        return broker.call_args.args[3]
 
-
+    def test_card_frame_only_in_split_run_pane(self):
+        split_env = dict(self.env, TMUX_PANE="%1")
+        cases = ((None, self.env, {}, None),
+                 ("%0", split_env, {}, "full"),
+                 ("%0", split_env, {"card_frame": "open"}, "open"),
+                 (None, dict(self.env, RUN_BLOCK_CARD_FRAME="x"), {}, "x"),
+                 ("%0", dict(split_env, RUN_BLOCK_CARD_FRAME="x"), {"card_frame": "open"}, "x"))
+        for agent, env, kw, want in cases:
+            with self.subTest(agent=agent, kw=kw, inherited=env.get("RUN_BLOCK_CARD_FRAME")):
+                self.settings.update(defaults(), state_dir=self.state, config_path="x", **kw)
+                frame = self.served_runcli(agent, env).env.get("RUN_BLOCK_CARD_FRAME")
+                self.assertEqual(frame, want)
 
 
 class SessionFlowTest(LauncherCase):
@@ -510,6 +532,24 @@ class SessionFlowTest(LauncherCase):
         self.assertEqual(rows[0]["stdin"], "the bundle")
         self.assertEqual(rows[1]["args"][:2], ["--show", "N1"])
         self.assertTrue(os.path.isdir(os.path.join(self.state, "N1", "ro")))
+
+    def test_start_card_gets_no_card_frame(self):
+        self.env["FAKE_RUN_START_SESSION"] = "N1"
+        self.settings.update(layout="split")
+        for inherited in (None, "x"):
+            with self.subTest(inherited=inherited):
+                if inherited:
+                    self.env["RUN_BLOCK_CARD_FRAME"] = inherited
+                if os.path.exists(self.env["FAKE_RUN_LOG"]):
+                    os.unlink(self.env["FAKE_RUN_LOG"])
+                with contextlib.redirect_stdout(io.StringIO()):
+                    launcher.launch(self.settings, None, None, self.env, run_bin=self.run_bin,
+                                    pi_bin=self.pi, tmux_bin=self.tmux, serve_argv=["serve"],
+                                    bundle="the bundle")
+                rows = self.run_log()
+                self.assertEqual(rows[0]["args"][0], "--start")
+                for row in rows:
+                    self.assertEqual(row["env"].get("RUN_BLOCK_CARD_FRAME"), inherited)
 
     def test_attach_gets_terminal_stdin_for_piped_bundle(self):
         self.env["FAKE_RUN_START_SESSION"] = "N1"

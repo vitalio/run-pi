@@ -398,7 +398,7 @@ def serve_pane(handoff_path, base_env):
         return 1
     tmux = Tmux(session, doc.get("tmux", "tmux"), panes)
     runcli = RunCli(settings, base_env, hold_file=hold_path(layout.hold),
-                    run_bin=run_bin)
+                    run_bin=run_bin, card_frame=panes is not None)
     broker = Broker(session, token, layout.socket, runcli, settings, layout.work,
                     select_window=tmux.select, set_state=tmux.set_state, ring=tmux.ring,
                     startup_attention=bool(doc.get("wrapped")))

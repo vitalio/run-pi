@@ -1,6 +1,6 @@
-### 🔵 [WIP] F48: Draw a full card frame in the run pane of the split layout
+### 🔎 [REVIEW] F48: Draw a full card frame in the run pane of the split layout
 
-> - **Note:** Rework: full frame only in the run pane of the split layout; start card and tabs as before
+> - **Note:** Card frame exported only for broker run calls in the split run pane; start card, tabs and host calls untouched; launch env passes through
 
 Draw inline `run` cards with a full frame only where they render in the run
 pane of the `split` layout; everywhere else run-pi leaves the card frame to
