@@ -200,8 +200,8 @@ def ctl_help_text(settings):
               "Auto-focus (config key focus, menu entry, ctl set focus) shows the run "
               "window or pane while a card needs input and the agent afterwards; "
               "default on in both layouts.",
-              "While the prefix is held the prefix name, the keys that can be pressed next "
-              "and the whole status bar are highlighted."]
+              "While the prefix is held the prefix name and the whole status bar "
+              "are highlighted."]
     return "\n".join(lines) + "\n"
 
 

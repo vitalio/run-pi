@@ -1,3 +1,15 @@
+### 🔎 [REVIEW] F62: Show the hint letter underlined and bold without a background in both prefix states
+
+> - **Note:** Hint letter is bold and underlined without a background in both prefix states
+
+Wish: the hint letter keeps the word text color, is bold and underlined, and has no background, whether the prefix is held or not; only the bar and the prefix name label change while it is held.
+Acceptance criteria:
+- One hint key style with `underscore bold` and no `fg`/`bg`, used in both states; `PREFIX_KEY_STYLE` is removed.
+- README, `--help` and comments describe the new look.
+- Verification commands and the test suite pass.
+
+---
+
 ### 🎯 [NEXT] F58: Auto-focus always switches and scrolls the target to the bottom
 
 > - **Note:** Bump: PATCH

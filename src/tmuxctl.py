@@ -71,9 +71,8 @@ def _shortcut(key, fallback):
 # these constants only. Bar, inactive tabs and the active tab differ pairwise;
 # collapsed tabs share the inactive tab style and differ only by their glyph.
 # While the tmux prefix is held the bar turns to the comment color, the prefix
-# name is padded and highlighted like a tab, and each key that can be pressed
-# next keeps its text color and gets a dark background; the tab styles never
-# change.
+# name is padded and highlighted like a tab; hint key letters look the same
+# whether the prefix is held or not; the tab styles never change.
 DRACULA_BACKGROUND = "#282a36"
 DRACULA_CURRENT_LINE = "#44475a"
 DRACULA_COMMENT = "#6272a4"
@@ -87,13 +86,11 @@ STATUS_STYLE = "fg=%s,bg=#{?client_prefix,%s,%s}" % (DRACULA_FOREGROUND, PREFIX_
 TAB_STYLE = "fg=%s,bg=%s" % (DRACULA_FOREGROUND, DRACULA_CURRENT_LINE)
 CURRENT_TAB_STYLE = "fg=%s,bg=%s,bold" % (DRACULA_BACKGROUND, DRACULA_PURPLE)
 # Styles used inside `#{?client_prefix,...}` separate attributes with spaces:
-# a comma would end the conditional branch. Key letters keep the bar text
-# color and stay bold, and get the dark bar background (which contrasts with
-# the held-prefix bar) while the prefix is held.
+# a comma would end the conditional branch.
 PREFIX_NAME_STYLE = "fg=%s bg=%s bold" % (DRACULA_BACKGROUND, DRACULA_PINK)
-PREFIX_KEY_STYLE = "bg=%s bold" % DRACULA_BACKGROUND
-# Hint keys while the prefix is not held: bold bar text on a calm background.
-HINT_KEY_STYLE = "bg=%s bold" % DRACULA_CURRENT_LINE
+# Hint key letters: bold and underlined bar text, no color or background, so
+# they read the same on the normal and the held-prefix bar.
+HINT_KEY_STYLE = "underscore bold"
 # Status line indicator label while auto-start or auto-end confirms steps by itself.
 AUTO_STYLE = "fg=%s,bg=%s,bold" % (DRACULA_BACKGROUND, DRACULA_ORANGE)
 AUTO_MARK = "#[%s] auto #[default]" % AUTO_STYLE
@@ -159,12 +156,10 @@ TAB_RANGE_CONDITION = "#{==:#{mouse_status_range},%s}"
 # Formats around one `%s` text, which stays outside the conditionals (a key
 # name may contain a comma). The prefix name is a padded label without its
 # colon while the prefix is held, else plain text with a colon; a key letter
-# is bold on a calm background, on a dark one while the prefix is held; its
-# text color never changes.
+# is bold and underlined in both states; its colors never change.
 PREFIX_NAME_MARK = "#{?client_prefix,#[%s] ,}%%s#{?client_prefix, #[default],:}" % (
     PREFIX_NAME_STYLE)
-PREFIX_KEY_MARK = "#{?client_prefix,#[%s],#[%s]}%%s#[default]" % (
-    PREFIX_KEY_STYLE, HINT_KEY_STYLE)
+PREFIX_KEY_MARK = "#[%s]%%s#[default]" % HINT_KEY_STYLE
 MODIFIERS = {"C": "Ctrl", "M": "Alt", "S": "Shift"}
 
 
@@ -288,7 +283,7 @@ def hint_line(settings, split=False):
 def status_format(settings, status_cmd, split=False):
     """status-right text: key hints, then the live state printed by `status_cmd`.
 
-    The prefix name and keys are highlighted while the prefix is held. The
+    The prefix name is highlighted while the prefix is held. The
     auto marker and hold state come from `status_cmd` on every refresh, so
     session changes from the menu show up without a restart; a space (not
     `|`) separates them so an empty state leaves no dangling separator.
