@@ -8,6 +8,7 @@ from config import SCHEMA, raw_value  # build: local
 
 WINDOW_PI = "agent"
 WINDOW_RUN = "run"
+WINDOW_SHELL = "shell"
 CSI_U_VERSION = (3, 5)
 HISTORY_LIMIT = "50000"
 STATE_OPTION = "@runpi_state"
@@ -307,14 +308,16 @@ class Tmux:
                 "status %%s; press Enter\\n' $rc; read -r _; fi; %s"
                 % (shlex.join(runner), kill))
 
-    def start_commands(self, runner, serve, cwd, split_ratio=None):
-        """Return the tmux argv lists that create both windows (agent window selected).
+    def start_commands(self, runner, serve, cwd, split_ratio=None, shell=None):
+        """Return the tmux argv lists that create the windows (agent window selected).
 
         The run window is created detached and the agent window is selected
         explicitly, so focus starts on the agent output. With `split_ratio`
         (percent of the width for the agent) the run pane is split off the
         agent window to the right instead, detached so the agent pane keeps
         the focus; both creating commands then print their pane id.
+        With `shell` (the argv of the operator shell) a detached `shell`
+        window follows the last window, also started in `cwd`.
         """
         print_id = ["-P", "-F", "#{pane_id}"] if split_ratio else []
         # history-limit must be set before the first pane exists, so it shares
@@ -332,8 +335,12 @@ class Tmux:
         else:
             second = self.argv("new-window", "-d", "-t", "%s:1" % self.name, "-n", WINDOW_RUN,
                                "-c", cwd, shlex.join(serve))
-        return [self.argv(*first), second,
-                self.argv("select-window", "-t", self._window(WINDOW_PI))]
+        cmds = [self.argv(*first), second]
+        if shell:
+            index = "%s:%d" % (self.name, 1 if split_ratio else 2)
+            cmds.append(self.argv("new-window", "-d", "-t", index, "-n", WINDOW_SHELL,
+                                  "-c", cwd, shlex.join(shell)))
+        return cmds + [self.argv("select-window", "-t", self._window(WINDOW_PI))]
 
     def version(self, env=None):
         """Return the (major, minor) tmux version, or None when unknown."""
@@ -391,12 +398,25 @@ class Tmux:
             cmds += [self.argv("set-option", "-p", "-t", self.panes[w], PANE_NAME_OPTION, w)
                      for w in (WINDOW_PI, WINDOW_RUN)]
             cmds.append(self.argv("bind-key", "-n", TAB_CLICK_KEY, *self.tab_click_command()))
+            if settings["shell"] == "on":
+                cmds += self.shell_look_commands()
         if xclip:
             for table in COPY_TABLES:
                 cmds.append(self.argv("bind-key", "-T", table, "MouseDragEnd1Pane",
                                       "send-keys", "-X", "copy-pipe-and-cancel",
                                       CLIPBOARD_COPY))
         return cmds
+
+    def shell_look_commands(self):
+        """Split: the shell window keeps a plain window tab and no pane border title."""
+        target = self._window(WINDOW_SHELL)
+        options = (("window-status-format", TAB_FORMAT),
+                   ("window-status-current-format", TAB_FORMAT),
+                   ("window-status-style", TAB_STYLE),
+                   ("window-status-current-style", CURRENT_TAB_STYLE),
+                   ("pane-border-status", "off"))
+        return [self.argv("set-option", "-w", "-t", target, name, value)
+                for name, value in options]
 
     def _quiet(self, commands):
         """Shell text running ctl commands with their output shown as a tmux message.

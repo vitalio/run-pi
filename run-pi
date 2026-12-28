@@ -117,6 +117,7 @@ SCHEMA = {
     "layout": ("auto", _choice(LAYOUTS)),
     "split_ratio": (50, _int(10, 90)),
     "split_min_cols": (160, _int(1)),
+    "shell": ("off", _choice(("off", "on"))),
     "bell_confirm": ("off", _choice(("on", "off"))),
     "bell_reply": ("off", _choice(("on", "off"))),
     "prefix": ("C-b", _tmux_key),
@@ -1238,6 +1239,7 @@ import subprocess
 
 WINDOW_PI = "agent"
 WINDOW_RUN = "run"
+WINDOW_SHELL = "shell"
 CSI_U_VERSION = (3, 5)
 HISTORY_LIMIT = "50000"
 STATE_OPTION = "@runpi_state"
@@ -1537,14 +1539,16 @@ class Tmux:
                 "status %%s; press Enter\\n' $rc; read -r _; fi; %s"
                 % (shlex.join(runner), kill))
 
-    def start_commands(self, runner, serve, cwd, split_ratio=None):
-        """Return the tmux argv lists that create both windows (agent window selected).
+    def start_commands(self, runner, serve, cwd, split_ratio=None, shell=None):
+        """Return the tmux argv lists that create the windows (agent window selected).
 
         The run window is created detached and the agent window is selected
         explicitly, so focus starts on the agent output. With `split_ratio`
         (percent of the width for the agent) the run pane is split off the
         agent window to the right instead, detached so the agent pane keeps
         the focus; both creating commands then print their pane id.
+        With `shell` (the argv of the operator shell) a detached `shell`
+        window follows the last window, also started in `cwd`.
         """
         print_id = ["-P", "-F", "#{pane_id}"] if split_ratio else []
         # history-limit must be set before the first pane exists, so it shares
@@ -1562,8 +1566,12 @@ class Tmux:
         else:
             second = self.argv("new-window", "-d", "-t", "%s:1" % self.name, "-n", WINDOW_RUN,
                                "-c", cwd, shlex.join(serve))
-        return [self.argv(*first), second,
-                self.argv("select-window", "-t", self._window(WINDOW_PI))]
+        cmds = [self.argv(*first), second]
+        if shell:
+            index = "%s:%d" % (self.name, 1 if split_ratio else 2)
+            cmds.append(self.argv("new-window", "-d", "-t", index, "-n", WINDOW_SHELL,
+                                  "-c", cwd, shlex.join(shell)))
+        return cmds + [self.argv("select-window", "-t", self._window(WINDOW_PI))]
 
     def version(self, env=None):
         """Return the (major, minor) tmux version, or None when unknown."""
@@ -1621,12 +1629,25 @@ class Tmux:
             cmds += [self.argv("set-option", "-p", "-t", self.panes[w], PANE_NAME_OPTION, w)
                      for w in (WINDOW_PI, WINDOW_RUN)]
             cmds.append(self.argv("bind-key", "-n", TAB_CLICK_KEY, *self.tab_click_command()))
+            if settings["shell"] == "on":
+                cmds += self.shell_look_commands()
         if xclip:
             for table in COPY_TABLES:
                 cmds.append(self.argv("bind-key", "-T", table, "MouseDragEnd1Pane",
                                       "send-keys", "-X", "copy-pipe-and-cancel",
                                       CLIPBOARD_COPY))
         return cmds
+
+    def shell_look_commands(self):
+        """Split: the shell window keeps a plain window tab and no pane border title."""
+        target = self._window(WINDOW_SHELL)
+        options = (("window-status-format", TAB_FORMAT),
+                   ("window-status-current-format", TAB_FORMAT),
+                   ("window-status-style", TAB_STYLE),
+                   ("window-status-current-style", CURRENT_TAB_STYLE),
+                   ("pane-border-status", "off"))
+        return [self.argv("set-option", "-w", "-t", target, name, value)
+                for name, value in options]
 
     def _quiet(self, commands):
         """Shell text running ctl commands with their output shown as a tmux message.
@@ -1823,6 +1844,7 @@ import contextlib
 import fcntl
 import json
 import os
+import pwd
 import re
 import secrets
 import shlex
@@ -2045,6 +2067,23 @@ def _child_env(base, contract):
     return env
 
 
+def shell_argv(env):
+    """argv of the operator login shell without the env contract.
+
+    The shell window inherits the tmux server environment, which carries the
+    contract (socket and session paths); `env -u` drops every contract key.
+    """
+    shell = env.get("SHELL")
+    if not shell:
+        try:
+            shell = pwd.getpwuid(os.getuid()).pw_shell
+        except KeyError:
+            shell = None
+    if not shell:
+        raise LauncherError("cannot find the login shell for shell = on: set SHELL")
+    return ["env"] + [x for key in CONTRACT_KEYS for x in ("-u", key)] + [shell, "-l"]
+
+
 def resolve_bin(binary, env):
     """Absolute path of `binary` on the caller PATH in `env`; fail when it is missing.
 
@@ -2140,7 +2179,9 @@ def _launch_bound(settings, session, cmd, env, dry_run, run_bin, pi_bin, tmux_bi
     ctl = ["env", "RUN_PI_STATE_DIR=" + os.path.abspath(settings["state_dir"])]
     ctl += list(serve_argv or [sys.executable, os.path.abspath(sys.argv[0])])
     ctl += ["ctl", "-s", session]
-    start = tmux.start_commands(runner, serve, cwd, settings["split_ratio"] if split else None)
+    shell = shell_argv(env) if settings["shell"] == "on" else None
+    start = tmux.start_commands(runner, serve, cwd, settings["split_ratio"] if split else None,
+                                shell)
     version, xclip = tmux.version(env), bool(shutil.which("xclip"))
 
     def finish(panes):
@@ -2387,6 +2428,9 @@ def ctl_help_text(settings):
               "expanded tab (shown in a pane) is styled like the active tab, a collapsed "
               "one (hidden while the window is zoomed on the other pane) is dimmed; a "
               "click on a tab shows its pane in its place, as focus, hold and goto do.",
+              "With config key shell = on a third tab [2] shell runs the operator login "
+              "shell on the host in the session workdir (a separate window in split); "
+              "it is not part of the session steps and shows no state.",
               "Auto-focus (config key focus, menu entry, ctl set focus) shows the run "
               "window or pane while a card needs input and the agent afterwards; "
               "default on in both layouts.",
@@ -2658,7 +2702,7 @@ _USAGE = [
 _COMMANDS = [
     ("config [options]", "Print the config file path, then every config key with its "
      "value and source (flag, config or default); takes the setting flags of a launch "
-     "(-m, -t, -e, --auto-*, --focus, --layout, --menu-items)."),
+     "(-m, -t, -e, --auto-*, --focus, --layout, --shell, --menu-items)."),
     ("ctl -s S hold", "Hold the next step (host only; also the hold key)."),
     ("ctl -s S goto", "Select the window that needs attention: confirm first, then reply; "
      "nothing happens when none waits (goto key)."),
@@ -2701,6 +2745,9 @@ _OPTIONS = [
      "with the agent pane left (split_ratio percent, default 50) and the run pane right; "
      "auto: split when the terminal has at least split_min_cols columns (default 160) at "
      "launch, else tabs (config: layout; default auto)."),
+    ("--shell on|off", "on adds a third tab, shell: the operator login shell on the host, "
+     "started in the session workdir without the RUN_PI_* contract; it is not part of "
+     "the session steps (config: shell; default off). In split it is a separate window."),
     ("--menu-items LIST", "Comma list of menu entries to show: %s "
      "(config: menu_items; default all)." % ", ".join(MENU_ITEMS)),
     ("-n, --dry-run", "Print the env contract, the resolved run and runner paths, "
@@ -2724,7 +2771,7 @@ _NOTES = [
     "'run-pi config' shows which one set each value.",
     "Config keys: model, thinking, extensions, auto_start, auto_allow, "
     "auto_end_bytes, auto_reopen, auto_max_steps, large_output_bytes, card_frame, "
-    "tool_result_max_bytes, menu_items, mouse, focus, layout, split_ratio, split_min_cols, "
+    "tool_result_max_bytes, menu_items, mouse, focus, layout, split_ratio, split_min_cols, shell, "
     "bell_confirm, bell_reply, prefix, "
     "hold_key, goto_key, help_key, menu_key, quit_key, hold_chord, goto_chord, help_chord, "
     "menu_chord, quit_chord.",
@@ -2819,6 +2866,7 @@ def _build_parser():
     p.add_argument("--menu-items")
     p.add_argument("--focus")
     p.add_argument("--layout")
+    p.add_argument("--shell")
     p.add_argument("-n", "--dry-run", action="store_true")
     p.add_argument("--update", action="store_true")
     p.add_argument("--uninstall", action="store_true")
@@ -2877,6 +2925,7 @@ def flag_values(ns):
         "menu_items": ns.menu_items,
         "focus": ns.focus,
         "layout": ns.layout,
+        "shell": ns.shell,
     }
 
 

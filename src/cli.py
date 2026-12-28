@@ -26,7 +26,7 @@ _USAGE = [
 _COMMANDS = [
     ("config [options]", "Print the config file path, then every config key with its "
      "value and source (flag, config or default); takes the setting flags of a launch "
-     "(-m, -t, -e, --auto-*, --focus, --layout, --menu-items)."),
+     "(-m, -t, -e, --auto-*, --focus, --layout, --shell, --menu-items)."),
     ("ctl -s S hold", "Hold the next step (host only; also the hold key)."),
     ("ctl -s S goto", "Select the window that needs attention: confirm first, then reply; "
      "nothing happens when none waits (goto key)."),
@@ -69,6 +69,9 @@ _OPTIONS = [
      "with the agent pane left (split_ratio percent, default 50) and the run pane right; "
      "auto: split when the terminal has at least split_min_cols columns (default 160) at "
      "launch, else tabs (config: layout; default auto)."),
+    ("--shell on|off", "on adds a third tab, shell: the operator login shell on the host, "
+     "started in the session workdir without the RUN_PI_* contract; it is not part of "
+     "the session steps (config: shell; default off). In split it is a separate window."),
     ("--menu-items LIST", "Comma list of menu entries to show: %s "
      "(config: menu_items; default all)." % ", ".join(MENU_ITEMS)),
     ("-n, --dry-run", "Print the env contract, the resolved run and runner paths, "
@@ -92,7 +95,7 @@ _NOTES = [
     "'run-pi config' shows which one set each value.",
     "Config keys: model, thinking, extensions, auto_start, auto_allow, "
     "auto_end_bytes, auto_reopen, auto_max_steps, large_output_bytes, card_frame, "
-    "tool_result_max_bytes, menu_items, mouse, focus, layout, split_ratio, split_min_cols, "
+    "tool_result_max_bytes, menu_items, mouse, focus, layout, split_ratio, split_min_cols, shell, "
     "bell_confirm, bell_reply, prefix, "
     "hold_key, goto_key, help_key, menu_key, quit_key, hold_chord, goto_chord, help_chord, "
     "menu_chord, quit_chord.",
@@ -187,6 +190,7 @@ def _build_parser():
     p.add_argument("--menu-items")
     p.add_argument("--focus")
     p.add_argument("--layout")
+    p.add_argument("--shell")
     p.add_argument("-n", "--dry-run", action="store_true")
     p.add_argument("--update", action="store_true")
     p.add_argument("--uninstall", action="store_true")
@@ -245,6 +249,7 @@ def flag_values(ns):
         "menu_items": ns.menu_items,
         "focus": ns.focus,
         "layout": ns.layout,
+        "shell": ns.shell,
     }
 
 

@@ -1,7 +1,7 @@
-### 🎯 [NEXT] F49: Host shell tab in the session workdir
+### 🔎 [REVIEW] F49: Host shell tab in the session workdir
 
 > - **Depends on:** `F23`, `F44`, `F46`
-> - **Note:** Bump: MINOR
+> - **Note:** Shell tab: config key and --shell flag, login shell window in the session workdir without the RUN_PI_* contract; separate window in split; README, help and popup updated
 
 Wish: besides the agent and run tabs, a third tab with a plain host terminal started in the session workdir, so the operator can run commands without leaving the session. First stage of `F27`.
 

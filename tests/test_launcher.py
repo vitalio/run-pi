@@ -26,7 +26,7 @@ if "new-session" in cmd:
     cmd = cmd[cmd.index("new-session"):]
 entry = {"argv": a, "has_tmux_env": "TMUX" in os.environ,
          "env": {k: v for k, v in os.environ.items() if k.startswith("RUN_PI_")}}
-if cmd[0] in ("new-window", "split-window"):
+if cmd[0] in ("new-window", "split-window") and "--serve-pane" in cmd[-1]:
     path = shlex.split(cmd[-1])[-1]
     with open(path) as f:
         entry["handoff"] = json.load(f)
@@ -39,6 +39,8 @@ if cmd[0] == "new-session":
     if os.environ.get("FAKE_TMUX_FAIL"):
         print("duplicate session: x", file=sys.stderr)
         sys.exit(1)
+    subprocess.run(["sh", "-c", cmd[-1]], check=False)
+if cmd[:2] == ["new-window", "-d"] and cmd[4:6] == ["-n", "shell"]:
     subprocess.run(["sh", "-c", cmd[-1]], check=False)
 if "-P" in cmd:
     print("%%1" if cmd[0] == "split-window" else "%%0")
@@ -67,6 +69,12 @@ def read(path):
 def read_json(path):
     return json.loads(read(path))
 
+
+SHELL = '''#!%(py)s
+import json, os
+with open(os.environ["SHELL_LOG"], "w") as f:
+    json.dump(dict(os.environ), f)
+'''
 
 REAL_OPEN_TTY = launcher.open_tty
 
@@ -733,6 +741,73 @@ class SessionFlowTest(LauncherCase):
             with self.assertRaisesRegex(LauncherError, "already running"):
                 self.launch()
         self.assertEqual(self.launch(), 0)
+
+
+class ShellWindowTest(LauncherCase):
+    def setUp(self):
+        super().setUp()
+        self.shell = make_script(os.path.join(self.tmp, "shell"), SHELL)
+        self.shell_log = os.path.join(self.tmp, "shell.json")
+        self.env.update(SHELL=self.shell, SHELL_LOG=self.shell_log)
+
+    def shell_windows(self):
+        return [e["argv"][2:] for e in self.log()
+                if e["argv"][2:3] == ["new-window"] and "shell" in e["argv"]]
+
+    def test_shell_off_leaves_session_unchanged(self):
+        self.assertEqual(self.launch(), 0)
+        self.assertEqual(self.shell_windows(), [])
+        self.assertFalse(os.path.exists(self.shell_log))
+        self.assertEqual([c for c in (e["argv"] for e in self.log()) if "shell" in c], [])
+
+    def test_shell_on_starts_third_tab_in_workdir(self):
+        self.settings["shell"] = "on"
+        self.assertEqual(self.launch(), 0)
+        (window,) = self.shell_windows()
+        self.assertEqual(window[:7], ["new-window", "-d", "-t", "run-pi-S1:2", "-n", "shell",
+                                      "-c"])
+        self.assertEqual(window[7], os.getcwd())
+        argv = shlex.split(window[-1])
+        self.assertEqual(argv[0], "env")
+        self.assertEqual(argv[-2:], [self.shell, "-l"])
+        self.assertEqual(argv[1:-2:2], ["-u"] * len(launcher.CONTRACT_KEYS))
+        self.assertEqual(argv[2:-2:2], list(launcher.CONTRACT_KEYS))
+        cmds = [e["argv"][2:] for e in self.log()]
+        self.assertGreater([c[0] for c in cmds].index("select-window"), cmds.index(window))
+
+    def test_shell_environment_has_no_token_or_socket(self):
+        self.settings["shell"] = "on"
+        self.assertEqual(self.launch(), 0)
+        env = read_json(self.shell_log)
+        lay = self.layout()
+        token = read_json(lay.bridge)["token"]
+        self.assertEqual([k for k in env if k.startswith("RUN_PI_")], [])
+        for secret in (token, lay.socket, lay.rw, lay.ro):
+            with self.subTest(secret=secret):
+                self.assertEqual([k for k, v in env.items() if secret in v], [])
+
+    def test_split_keeps_shell_as_separate_window(self):
+        self.settings.update(shell="on", layout="split")
+        self.assertEqual(self.launch(), 0)
+        (window,) = self.shell_windows()
+        self.assertEqual(window[3], "run-pi-S1:1")
+        cmds = [e["argv"][2:] for e in self.log()]
+        self.assertIn(["set-option", "-w", "-t", "run-pi-S1:shell", "pane-border-status", "off"],
+                      cmds)
+
+    def test_missing_login_shell_fails_before_state(self):
+        self.settings["shell"] = "on"
+        del self.env["SHELL"]
+        with mock.patch.object(launcher.pwd, "getpwuid", side_effect=KeyError):
+            with self.assertRaisesRegex(LauncherError, "login shell"):
+                self.launch()
+        self.assertFalse(os.path.exists(self.state))
+
+    def test_account_shell_without_shell_variable(self):
+        del self.env["SHELL"]
+        entry = mock.Mock(pw_shell="/bin/acct")
+        with mock.patch.object(launcher.pwd, "getpwuid", return_value=entry):
+            self.assertEqual(launcher.shell_argv(self.env)[-2:], ["/bin/acct", "-l"])
 
 
 if __name__ == "__main__":

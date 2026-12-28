@@ -3,6 +3,7 @@ import contextlib
 import fcntl
 import json
 import os
+import pwd
 import re
 import secrets
 import shlex
@@ -229,6 +230,23 @@ def _child_env(base, contract):
     return env
 
 
+def shell_argv(env):
+    """argv of the operator login shell without the env contract.
+
+    The shell window inherits the tmux server environment, which carries the
+    contract (socket and session paths); `env -u` drops every contract key.
+    """
+    shell = env.get("SHELL")
+    if not shell:
+        try:
+            shell = pwd.getpwuid(os.getuid()).pw_shell
+        except KeyError:
+            shell = None
+    if not shell:
+        raise LauncherError("cannot find the login shell for shell = on: set SHELL")
+    return ["env"] + [x for key in CONTRACT_KEYS for x in ("-u", key)] + [shell, "-l"]
+
+
 def resolve_bin(binary, env):
     """Absolute path of `binary` on the caller PATH in `env`; fail when it is missing.
 
@@ -324,7 +342,9 @@ def _launch_bound(settings, session, cmd, env, dry_run, run_bin, pi_bin, tmux_bi
     ctl = ["env", "RUN_PI_STATE_DIR=" + os.path.abspath(settings["state_dir"])]
     ctl += list(serve_argv or [sys.executable, os.path.abspath(sys.argv[0])])
     ctl += ["ctl", "-s", session]
-    start = tmux.start_commands(runner, serve, cwd, settings["split_ratio"] if split else None)
+    shell = shell_argv(env) if settings["shell"] == "on" else None
+    start = tmux.start_commands(runner, serve, cwd, settings["split_ratio"] if split else None,
+                                shell)
     version, xclip = tmux.version(env), bool(shutil.which("xclip"))
 
     def finish(panes):

@@ -158,6 +158,9 @@ def ctl_help_text(settings):
               "expanded tab (shown in a pane) is styled like the active tab, a collapsed "
               "one (hidden while the window is zoomed on the other pane) is dimmed; a "
               "click on a tab shows its pane in its place, as focus, hold and goto do.",
+              "With config key shell = on a third tab [2] shell runs the operator login "
+              "shell on the host in the session workdir (a separate window in split); "
+              "it is not part of the session steps and shows no state.",
               "Auto-focus (config key focus, menu entry, ctl set focus) shows the run "
               "window or pane while a card needs input and the agent afterwards; "
               "default on in both layouts.",

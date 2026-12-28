@@ -65,6 +65,12 @@ class LoadSettingsTest(TmpDirCase):
         with self.assertRaises(config.ConfigError):
             self.settings("[default]\nmouse = maybe\n")
 
+    def test_shell_values(self):
+        self.assertEqual(self.settings("")["shell"], "off")
+        self.assertEqual(self.settings("[default]\nshell = on\n")["shell"], "on")
+        with self.assertRaises(config.ConfigError):
+            self.settings("[default]\nshell = yes\n")
+
     def test_card_frame_values(self):
         self.assertEqual(self.settings("")["card_frame"], "full")
         s = self.settings("[default]\ncard_frame = open\n")

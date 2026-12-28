@@ -225,6 +225,30 @@ class SplitLayoutTest(helpers.TmpDirCase):
         self.assertNotIn("-P", tabs[0])
         self.assertEqual(tabs[1][3], "new-window")
 
+    def test_shell_start_commands(self):
+        tmux = tmuxctl.Tmux("S1")
+        for ratio, index in ((None, "run-pi-S1:2"), (70, "run-pi-S1:1")):
+            with self.subTest(ratio=ratio):
+                plain = tmux.start_commands(["pi"], ["serve"], "/w", ratio)
+                cmds = tmux.start_commands(["pi"], ["serve"], "/w", ratio, ["env", "sh", "-l"])
+                self.assertEqual(cmds[:2] + cmds[3:], plain)
+                self.assertEqual(cmds[2][3:], ["new-window", "-d", "-t", index, "-n", "shell",
+                                               "-c", "/w", "env sh -l"])
+
+    def test_shell_window_look_only_in_split_with_shell(self):
+        on = dict(defaults(), shell="on")
+        def shell_cmds(tmux, settings):
+            return [c[3:] for c in tmux.look_commands(settings) if "run-pi-S1:shell" in c]
+        split = shell_cmds(tmuxctl.Tmux("S1", panes=self.PANES), on)
+        self.assertEqual([c[4] for c in split], ["window-status-format",
+                                                 "window-status-current-format",
+                                                 "window-status-style",
+                                                 "window-status-current-style",
+                                                 "pane-border-status"])
+        self.assertEqual(split[0][5], tmuxctl.TAB_FORMAT)
+        self.assertEqual(shell_cmds(tmuxctl.Tmux("S1", panes=self.PANES), defaults()), [])
+        self.assertEqual(shell_cmds(tmuxctl.Tmux("S1"), on), [])
+
     def test_split_state_select_and_ring_target_panes(self):
         tmux = self.split()
         tmux.set_state("run", "confirm")

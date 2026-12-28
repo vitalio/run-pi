@@ -112,6 +112,7 @@ SCHEMA = {
     "layout": ("auto", _choice(LAYOUTS)),
     "split_ratio": (50, _int(10, 90)),
     "split_min_cols": (160, _int(1)),
+    "shell": ("off", _choice(("off", "on"))),
     "bell_confirm": ("off", _choice(("on", "off"))),
     "bell_reply": ("off", _choice(("on", "off"))),
     "prefix": ("C-b", _tmux_key),

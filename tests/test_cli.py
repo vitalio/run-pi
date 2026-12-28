@@ -177,6 +177,12 @@ class LayoutFlagTest(unittest.TestCase):
         self.assertEqual(cli.flag_values(ns)["layout"], "split")
         self.assertIsNone(cli.flag_values(cli.parse_args([])[0])["layout"])
 
+    def test_shell_flag_maps_to_config_key(self):
+        import cli
+        ns, _ = cli.parse_args(["--shell", "on"])
+        self.assertEqual(cli.flag_values(ns)["shell"], "on")
+        self.assertIsNone(cli.flag_values(cli.parse_args([])[0])["shell"])
+
 
 class ConfigCommandTest(TmpDirCase):
     def test_prints_flag_config_and_default_sources(self):

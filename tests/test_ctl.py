@@ -496,6 +496,10 @@ class HelpTabsTest(unittest.TestCase):
         self.assertEqual(text.count("a click on a tab shows its pane in its place"), 1)
         self.assertEqual(text.count("is dimmed"), 1)
 
+    def test_help_describes_shell_tab(self):
+        text = ctl.ctl_help_text(defaults())
+        self.assertEqual(text.count("third tab [2] shell"), 1)
+
 
 class SettingsViewTest(CtlCase):
     def rows(self, text):
