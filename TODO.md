@@ -1,32 +1,44 @@
-### 🔎 [REVIEW] F48: Run inline cards with a full frame by default
+### 🔵 [WIP] F48: Draw a full card frame in the run pane of the split layout
 
-> - **Note:** card_frame key (default full) exported as RUN_BLOCK_CARD_FRAME; launch env wins; README and tests updated
+> - **Note:** Rework: full frame only in the run pane of the split layout; start card and tabs as before
 
-Launch `run` so inline cards draw a full frame on all sides unless the user
-chose otherwise. The `run` side contract is the `card_frame` setting, exported
+Draw inline `run` cards with a full frame only where they render in the run
+pane of the `split` layout; everywhere else run-pi leaves the card frame to
+`run` as before. The `run` side contract is the `card_frame` setting, exported
 as `RUN_BLOCK_CARD_FRAME`, with values `open` (run default) and `full`.
 
 - Bump: MINOR
 
 Scope:
-- `src/config.py`: new key `card_frame` (choice `open|full`, default `full`).
-- `src/runcli.py` `build_env`: export `RUN_BLOCK_CARD_FRAME` from the setting
-  unless the variable is already present in the base environment, which wins.
+- `src/config.py`: key `card_frame` (choice `open|full`, default `full`) stays;
+  it applies only to the run pane of the `split` layout.
+- `src/runcli.py` `build_env` / `RunCli`: export `RUN_BLOCK_CARD_FRAME` from
+  the setting only for the `run` calls of the broker in the run pane of the
+  `split` layout; all other calls (the `START SESSION` card of `RunCli.start`
+  in the launch terminal, the `tabs` layout, host-side calls) get no
+  `RUN_BLOCK_CARD_FRAME` from run-pi.
+- `src/launcher.py` `serve_pane`: enable the frame export when the handoff
+  carries the split panes.
+- A `RUN_BLOCK_CARD_FRAME` already present in the launch environment always
+  passes through unchanged and wins over `card_frame`.
 - No command-line flag; the `run` user config is never read or modified.
-- `README.md` Configuration table: document the key, its precedence
-  (environment, then run-pi config, then `full`) and that `card_frame` in the
-  `run` config has no effect under run-pi.
+- `README.md` Configuration table: the key applies only to the run pane in
+  `split`; precedence there is environment, then run-pi config, then `full`;
+  elsewhere the `run` configuration applies as without run-pi.
 
 Acceptance criteria:
-- Default launch: every `run` call, including the run window, gets
-  `RUN_BLOCK_CARD_FRAME=full`.
-- `card_frame = open` in the run-pi config exports `open`; an invalid value
-  fails with a clear config error.
+- The `START SESSION` card and every `run` call in the `tabs` layout get no
+  `RUN_BLOCK_CARD_FRAME` from run-pi (only one inherited from the launch
+  environment).
+- In `split` the broker's `run` calls get `RUN_BLOCK_CARD_FRAME=full` by
+  default and `open` with `card_frame = open`; an invalid value fails with a
+  clear config error.
 - A `RUN_BLOCK_CARD_FRAME` set in the launch environment passes through
-  unchanged.
-- Tests in `tests/test_runcli.py` and `tests/test_config.py` cover the three
-  cases; README and help tables stay consistent; `python3 build.py --check`
-  and the test suite pass.
+  unchanged in every case.
+- Tests in `tests/test_runcli.py`, `tests/test_launcher.py` and
+  `tests/test_config.py` cover start, tabs, split default, split `open` and
+  the environment override; README and help tables stay consistent;
+  `python3 build.py --check` and the test suite pass.
 
 ---
 
