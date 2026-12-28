@@ -1,25 +1,3 @@
-### 🔎 [REVIEW] F55: Enable the host shell tab by default
-
-> - **Note:** Shell tab defaults to on; launcher tests pin shell off and fake tmux never reads the TTY
-
-Wish: the host shell tab is on by default, like `auto_reopen` since F51; today `shell` defaults to `off` (`src/config.py`, `run-pi config` shows `shell default off`), so the tab stays hidden unless a flag or config line enables it.
-
-Affected: the `shell` default in `src/config.py`; the `--shell` help row in `src/cli.py` and README together; the `shell` row of the README config table; statements on the shell default in `docs/adr/0001-architecture.md`; `tests/test_config.py` and any test that expects the default off.
-
-Acceptance criteria:
-- A fresh launch without `shell` set resolves to `on` (`run-pi config` shows `shell default on`): `tabs` gets the third window `[2] shell`, `split` the collapsed shell tab.
-- `--shell off` and `shell = off` in the config turn it off.
-- `--help`, README and the ADR state the new default; the README help parity tests pass.
-- `python3 build.py --check` and the test suite pass.
-
-Test isolation (found while working on this task): with `shell` on by default every `LauncherCase` launch in `tests/test_launcher.py` resolves the real account shell (`shell_argv` falls back to `pwd`, since `self.env` has no `SHELL`), and `FAKE_TMUX` runs the `shell` / `collapsed` window command through `subprocess.run(["sh", "-c", ...])` with the inherited stdin, so a real login shell takes over the TTY of the pane running the suite and the suite hangs.
-- `LauncherCase.setUp` pins `shell = off` (tests that need the shell set it, as `ShellWindowTest` does with its stub `SHELL`).
-- `FAKE_TMUX` runs window commands with `stdin=subprocess.DEVNULL`, so no test can read the TTY.
-- `test_shell_off_leaves_session_unchanged` sets `shell = off` explicitly instead of relying on the default.
-- Acceptance: the suite passes without starting an interactive shell and without reading the TTY (for example `python3 -m unittest discover -s tests < /dev/null` finishes).
-
----
-
 ### 🎯 [NEXT] F54: Three tab states shared by both layouts and a more visible prefix bar
 
 > - **Note:** Bump: MINOR

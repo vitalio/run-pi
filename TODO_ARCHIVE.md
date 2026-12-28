@@ -1,3 +1,25 @@
+### ✅ [DONE] F55: Enable the host shell tab by default
+
+> - **Note:** 2026-12-28, Review passed: default on in config, help, README, ADR; suite (352 tests) and build check pass with stdin from /dev/null. Released as MINOR.
+
+Wish: the host shell tab is on by default, like `auto_reopen` since F51; today `shell` defaults to `off` (`src/config.py`, `run-pi config` shows `shell default off`), so the tab stays hidden unless a flag or config line enables it.
+
+Affected: the `shell` default in `src/config.py`; the `--shell` help row in `src/cli.py` and README together; the `shell` row of the README config table; statements on the shell default in `docs/adr/0001-architecture.md`; `tests/test_config.py` and any test that expects the default off.
+
+Acceptance criteria:
+- A fresh launch without `shell` set resolves to `on` (`run-pi config` shows `shell default on`): `tabs` gets the third window `[2] shell`, `split` the collapsed shell tab.
+- `--shell off` and `shell = off` in the config turn it off.
+- `--help`, README and the ADR state the new default; the README help parity tests pass.
+- `python3 build.py --check` and the test suite pass.
+
+Test isolation (found while working on this task): with `shell` on by default every `LauncherCase` launch in `tests/test_launcher.py` resolves the real account shell (`shell_argv` falls back to `pwd`, since `self.env` has no `SHELL`), and `FAKE_TMUX` runs the `shell` / `collapsed` window command through `subprocess.run(["sh", "-c", ...])` with the inherited stdin, so a real login shell takes over the TTY of the pane running the suite and the suite hangs.
+- `LauncherCase.setUp` pins `shell = off` (tests that need the shell set it, as `ShellWindowTest` does with its stub `SHELL`).
+- `FAKE_TMUX` runs window commands with `stdin=subprocess.DEVNULL`, so no test can read the TTY.
+- `test_shell_off_leaves_session_unchanged` sets `shell = off` explicitly instead of relying on the default.
+- Acceptance: the suite passes without starting an interactive shell and without reading the TTY (for example `python3 -m unittest discover -s tests < /dev/null` finishes).
+
+---
+
 ### ✅ [DONE] B16: Reopen of a completed session still asks with auto_reopen on
 
 > - **Note:** 2026-12-28, review passed: auto_reopen exported as on/off; verified against run --config, build check and 351 tests; released as PATCH
@@ -397,31 +419,7 @@ Acceptance criteria:
 
 ---
 
-### ✅ [DONE] F39: Cancel threshold auto-compaction from the run-pi extension
-
-> - **Note:** 2026-12-28, Review passed: handler, tests, README and real-pi check verified; suite and build check pass
-
-Problem: pi compacts the context automatically when the fill passes its threshold, but the operator tracks the context limit and wants no automatic compaction. pi has no flag for it, and the zrun wrapper builds its own pi command, so launcher flags or a settings directory would not reach it.
-
-Required: in `src/ext/run_tool.js`, which both launch paths already load, handle `session_before_compact` and cancel it when `reason` is `threshold`; leave `manual` and `overflow` untouched. Describe the behavior in `README.md`.
-
-Acceptance criteria:
-- `tests/test_ext.py` covers cancel for `threshold` and no cancel for `manual` and `overflow`.
-- Manual check with a real pi: after the threshold cancel the session continues without a compaction retry loop; the result is noted in the task.
-- `python3 build.py --check` and the test suite pass.
-
-Progress: extension handler, harness/tests and README section committed; the manual check with a real pi (threshold cancel, no compaction retry loop) is still pending and needs an operator-run pi session.
-
-- Real-pi check (pi 1.11.0, offline localhost stub provider, contextWindow
-  4000, reserveTokens 500, usage inflated to 3800 prompt tokens, 3 tool
-  rounds): without the extension pi ran 3 threshold compactions with 3
-  summarization requests; with `src/ext/run_tool.js` all 4 threshold
-  compactions ended `aborted: true, willRetry: false`, the stub received no
-  summarization request (4 requests: 3 tool calls + final), and the session
-  completed normally (`agent_settled`, exit 0).
-
----
-
+- ✅ [DONE] F39: Cancel threshold auto-compaction from the run-pi extension — *2026-12-28, Review passed: handler, tests, README and real-pi check verified; suite and build check pass*
 - ✅ [DONE] D2: Restore run window history and the pending card when resuming a session — *2026-12-28, Design agreed: plain-text log replay and re-issue of the pending step, split into F40 and F41*
 - ✅ [DONE] F34: Prefix-mode look of the status line: highlighted Ctrl+b, accented keys, tinted bar — *2026-12-28, review passed: p(ause) hints, prefix-held highlight of name, keys and bar, PREFIX label removed; tests, build check pass; released v0.11.0* · depends: `F35`
 - ✅ [DONE] B11: Flaky test_wrong_peer_uid: client sendall hits BrokenPipe — *2026-12-28, Review passed: broker drains the request before the forbidden-peer reply; 237 tests pass, 200/200 stable runs; released as PATCH*
