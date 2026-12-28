@@ -1,3 +1,19 @@
+### ✅ [DONE] F46: Default focus auto in both layouts
+
+> - **Note:** 2026-12-28, review passed: single focus default auto verified by tests, help, README and ADR; Bump: MINOR
+
+Problem: in the split layout the focus default is `manual` (`DEFAULT_FOCUS` in `src/config.py`), so a card waiting for input does not take the keyboard; the operator wants the same automatic switching between run and agent as in `tabs`.
+
+Required: `focus` defaults to `auto` in both layouts as a single default in the config table (`SCHEMA` in `src/config.py`); remove the layout-dependent default (`DEFAULT_FOCUS`, `resolve_focus` and its call in `src/launcher.py`). An explicit `--focus manual`, the config key, the menu entry and `ctl set focus` keep working. Check whether the `ctl` rule "focus toggle needs the launch value" (`src/ctl.py`) is still needed once the value is never unset, and drop it if not.
+
+Acceptance criteria:
+- Without a flag or config value, focus is `auto` in `split` and `tabs`; `manual` from a flag or the config still disables switching in both.
+- `ctl set focus toggle` works without passing the launch value, or the rule is kept with the reason recorded in this task.
+- The `--focus` rows of `--help` (`src/cli.py`), the help popup (`src/ctl.py`), `README.md` and the focus paragraph of `docs/adr/0001-architecture.md` describe the single default; README tests pass.
+- `tests/test_config.py` and the affected ctl and launcher tests cover the new default.
+
+---
+
 ### ✅ [DONE] B14: Run the run binary and the runner resolved at launch inside the tmux windows
 
 > - **Note:** 2026-12-28, review passed: run and the runner resolved once and passed by absolute path; tests, build check pass
@@ -367,30 +383,7 @@ Acceptance criteria:
 
 ---
 
-### ✅ [DONE] F28: Session activity indication and goto key instead of automatic focus switching
-
-> - **Depends on:** `F26`
-> - **Note:** 2026-12-27, review passed: window states, bells, goto key, focus setting and startup attention verified; 221 tests pass
-
-Wish: the broker must not switch the visible window by itself; instead tmux shows what is happening and where attention is needed.
-
-Required:
-- Config key focus (manual|auto, default manual). manual: no automatic window switching at all; auto: today behavior (run window while a card needs input, agent window afterwards).
-- Per-window state shown on the tab label and in the status line: running (a step is executing), confirm (the run window waits for the operator: START STEP, END STEP, reopen), reply (the model finished its turn and waits for the operator in the chat). The state lives in a window option written by the broker; the tab formats read it.
-- The reply state comes from the pi extension: on the end-of-turn event it sends a state notification to the broker and clears it on the next tool call or turn start (use a turn-start event if pi exposes one). The socket action carries only a fixed enum of display states (no settings), stays token-authenticated and subject to the strict key allow-list.
-- Bell per state: config keys bell_confirm and bell_reply (on/off) ring the tmux bell on the matching window so the tab flashes; running never rings.
-- Goto key: config goto_key (default Tab, after the prefix) and goto_chord (default none) select the window that needs attention (confirm first, then reply); no-op when nothing waits.
-- Known limit: the broker cannot tell an interactive card from an auto-confirmed one, so with auto-confirm settings the confirm mark may flash briefly while a step runs; an exact signal would need support from the step runner and is out of scope here.
-
-Acceptance criteria:
-- manual mode never emits a select-window call from the broker; auto mode keeps the existing calls.
-- Tests with a stub tmux cover the three states, bells on and off, goto priority, the new socket action (valid, unknown value, wrong token), and clearing of the reply state.
-- --help rows, README tables, key help and the menu entry list (goto) change together.
-
-Startup attention: the wrapped agent launcher may print status lines and wait for Enter before the agent starts. While the agent window waits for such input, show an attention state on its tab (same marks and bell settings as the confirm state), so a waiting launcher is not mistaken for a hang.
-
----
-
+- ✅ [DONE] F28: Session activity indication and goto key instead of automatic focus switching — *2026-12-27, review passed: window states, bells, goto key, focus setting and startup attention verified; 221 tests pass* · depends: `F26`
 - ✅ [DONE] F26: Interactive session menu: checkmarks, inline help, per-session changes, hideable entries — *2026-12-27, review passed: check marks, inline help, per-session state, menu_items verified; follow-up F32 recorded. Bump: MINOR* · depends: `F24`
 - ✅ [DONE] L2: Remove the tool-agnostic content section from AGENTS.md — *2026-12-27, Review passed: section removed, no denylist or naming-ban mentions, other sections unchanged; tests and todo --check pass. No release: AGENTS.md is not a shipped deliverable.*
 - ✅ [DONE] F24: Clear status line and key help: Ctrl+b, p(ause), q(uit), readable settings — *2026-12-27, review pass: status line, quit key, prefix mode colors verified; tests, build check and tmux style validity ok* · depends: `B5`
