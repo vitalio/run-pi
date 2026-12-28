@@ -186,7 +186,7 @@ class Broker:
             self.ring(window)
 
     def _focus(self, window):
-        """Switch the visible window or pane while the live focus setting is auto."""
+        """Bring the window or pane to the front, scrolled to the bottom, while focus is auto."""
         if effective_settings(self.settings, self._hold_dir())["focus"] == "auto":
             self.select_window(window)
 

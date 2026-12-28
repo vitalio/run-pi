@@ -66,7 +66,8 @@ _OPTIONS = [
     ("--auto-max-steps N", "After N auto-confirmed steps in a row, hold every step until "
      "'ctl sticky off' (config: auto_max_steps; default 0 = no limit)."),
     ("--focus manual|auto", "manual never switches the visible window or pane; auto shows the run "
-     "window while a card needs input and the agent window afterwards (config: focus; "
+     "window while a card needs input and the agent window afterwards, leaving copy "
+     "mode there (config: focus; "
      "default auto in both layouts; the menu switches it per session)."),
     ("--layout tabs|split|auto", "tabs: agent and run windows as tabs; split: one window "
      "with the agent pane left (split_ratio percent, default 50) and the run pane right; "
@@ -134,7 +135,8 @@ _NOTES = [
     "tmux bell on the matching window. The broker cannot tell an interactive card from "
     "an auto-confirmed one, so confirm may flash briefly with auto-confirm settings. "
     "With focus = auto, the default in both layouts, the broker switches windows or "
-    "panes itself (run while a card needs input, agent afterwards); focus = manual "
+    "panes itself (run while a card needs input, agent afterwards), selects the pane "
+    "and leaves copy mode there so the newest output shows; focus = manual "
     "never switches, and the menu entry focus (ctl set focus) switches it for the "
     "running session.",
     "In layout = split the status line draws a tab per pane (agent, run) with "
@@ -150,9 +152,8 @@ _NOTES = [
     "goto select panes instead of windows. "
     "With shell = on a third tab shell is drawn: a click on it expands the shell "
     "pane in the right place and selects it, and agent and run share the left place "
-    "(their tab clicks, focus, hold and goto switch it; the hidden one waits in a "
-    "holding window); while the shell pane is active focus switches only that place "
-    "and the shell stays active. A click on the shell tab selects an inactive shell "
+    "(their tab clicks, focus, hold and goto switch it and select it; the hidden one "
+    "waits in a holding window). A click on the shell tab selects an inactive shell "
     "pane and collapses an active one (shell_key always toggles); the shell process "
     "keeps running, and agent and run return to their places. "
     "The width for layout = auto is checked once at launch.",

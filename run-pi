@@ -1089,7 +1089,7 @@ class Broker:
             self.ring(window)
 
     def _focus(self, window):
-        """Switch the visible window or pane while the live focus setting is auto."""
+        """Bring the window or pane to the front, scrolled to the bottom, while focus is auto."""
         if effective_settings(self.settings, self._hold_dir())["focus"] == "auto":
             self.select_window(window)
 
@@ -1351,6 +1351,7 @@ def _each_pane(item):
 PANE_STATE_LINE = _each_pane(_PANE_STATE_ITEM)
 PANE_ID_RE = re.compile(r"^%\d+$")
 COPY_TABLES = ("copy-mode", "copy-mode-vi")
+COPY_MODE_CONDITION = "#{==:#{pane_mode},copy-mode}"
 CLIPBOARD_COPY = "xclip -selection clipboard -in"
 
 
@@ -1435,7 +1436,6 @@ PANE_BORDER_STYLE = "fg=%s" % DRACULA_CURRENT_LINE
 # range. Other windows (the holding window) draw no entry.
 SPLIT_TABS = (WINDOW_PI, WINDOW_RUN, WINDOW_SHELL)
 HELD_CONDITION = "#{==:#{window_name},%s}" % WINDOW_HOLD
-SHOWN_CONDITION = "#{!=:#{window_name},%s}" % WINDOW_HOLD
 PANE_ACTIVE_CONDITION = "#{pane_active}"
 PANE_ZOOM_SHOWN = "#{?window_zoomed_flag,#{pane_active},1}"
 PANE_EXPANDED = "#{?%s,0,%s}" % (HELD_CONDITION, PANE_ZOOM_SHOWN)
@@ -1945,19 +1945,6 @@ class Tmux:
         While the shell is expanded (right place) agent and run share the left
         place: a tab held in the holding window swaps with the other one.
         """
-        return self._place_command(window, select=True)
-
-    def focus_command(self, window):
-        """Broker focus: like `expand_command`, without selecting while the shell is expanded.
-
-        Then only the left place switches between agent and run; `swap-pane
-        -d` keeps the active position, so the shell stays active while it is
-        the active pane, and the swapped-in pane becomes active once the
-        operator selected the left place.
-        """
-        return self._place_command(window, select=False)
-
-    def _place_command(self, window, select):
         if not self.panes:
             return ("select-window", "-t", self._window(window))
         target = self.panes[window]
@@ -1965,15 +1952,19 @@ class Tmux:
         if WINDOW_SHELL not in self.panes:
             return tuple(zoom)
         other = WINDOW_RUN if window == WINDOW_PI else WINDOW_PI
-        swap = self._swap(window, other)
-        if select:
-            held = _chain([swap, ["select-pane", "-t", target]], quoted=True)
-            shown = shlex.join(zoom)
-        else:
-            held = shlex.join(swap)
-            shown = shlex.join(["if-shell", "-F", "-t", self.panes[other], SHOWN_CONDITION,
-                                shlex.join(zoom)])
-        return ("if-shell", "-F", "-t", target, HELD_CONDITION, held, shown)
+        held = _chain([self._swap(window, other), ["select-pane", "-t", target]], quoted=True)
+        return ("if-shell", "-F", "-t", target, HELD_CONDITION, held, shlex.join(zoom))
+
+    def front_command(self, window):
+        """Broker focus and goto: `expand_command`, then leave copy mode in the target.
+
+        A target in copy mode shows old history; `send-keys -X cancel` returns
+        it to the bottom, so its newest output is visible.
+        """
+        target = self._target(window)
+        leave = ("if-shell", "-F", "-t", target, COPY_MODE_CONDITION,
+                 shlex.join(["send-keys", "-t", target, "-X", "cancel"]))
+        return tuple(_chain([self.expand_command(window), leave]))
 
     def _swap(self, source, target):
         """Swap two named panes keeping the active position (`-d`)."""
@@ -2075,13 +2066,13 @@ class Tmux:
         rows = [l.partition("\t")[::2] for l in proc.stdout.splitlines()]
         window = pick_attention(r for r in rows if not self.panes or r[0] in self.panes)
         if window:
-            self.execute(self.argv(*self.expand_command(window)), None)
+            self.execute(self.argv(*self.front_command(window)), None)
         return window
 
     def select(self, window):
-        """Broker focus (`focus_command`); failures are ignored (display only)."""
+        """Broker focus (`front_command`); failures are ignored (display only)."""
         try:
-            subprocess.run(self.argv(*self.focus_command(window)), capture_output=True)
+            subprocess.run(self.argv(*self.front_command(window)), capture_output=True)
         except OSError:
             pass
 
@@ -2721,11 +2712,12 @@ def ctl_help_text(settings):
               "shell on the host in the session workdir; it is not part of the session "
               "steps and shows no state. In split a click on its tab (or shell_key) "
               "expands the shell pane in the right place and selects it; agent and run "
-              "then share the left place, focus switches only that place while the "
-              "shell is active, and a click on the active shell tab collapses the shell "
+              "then share the left place, focus selects the one it shows, and a click "
+              "on the active shell tab collapses the shell "
               "(its process keeps running).",
               "Auto-focus (config key focus, menu entry, ctl set focus) shows the run "
-              "window or pane while a card needs input and the agent afterwards; "
+              "window or pane while a card needs input and the agent afterwards, "
+              "leaving copy mode there; "
               "default on in both layouts.",
               "While the prefix is held the prefix name and the whole status bar "
               "are highlighted."]
@@ -3038,7 +3030,8 @@ _OPTIONS = [
     ("--auto-max-steps N", "After N auto-confirmed steps in a row, hold every step until "
      "'ctl sticky off' (config: auto_max_steps; default 0 = no limit)."),
     ("--focus manual|auto", "manual never switches the visible window or pane; auto shows the run "
-     "window while a card needs input and the agent window afterwards (config: focus; "
+     "window while a card needs input and the agent window afterwards, leaving copy "
+     "mode there (config: focus; "
      "default auto in both layouts; the menu switches it per session)."),
     ("--layout tabs|split|auto", "tabs: agent and run windows as tabs; split: one window "
      "with the agent pane left (split_ratio percent, default 50) and the run pane right; "
@@ -3106,7 +3099,8 @@ _NOTES = [
     "tmux bell on the matching window. The broker cannot tell an interactive card from "
     "an auto-confirmed one, so confirm may flash briefly with auto-confirm settings. "
     "With focus = auto, the default in both layouts, the broker switches windows or "
-    "panes itself (run while a card needs input, agent afterwards); focus = manual "
+    "panes itself (run while a card needs input, agent afterwards), selects the pane "
+    "and leaves copy mode there so the newest output shows; focus = manual "
     "never switches, and the menu entry focus (ctl set focus) switches it for the "
     "running session.",
     "In layout = split the status line draws a tab per pane (agent, run) with "
@@ -3122,9 +3116,8 @@ _NOTES = [
     "goto select panes instead of windows. "
     "With shell = on a third tab shell is drawn: a click on it expands the shell "
     "pane in the right place and selects it, and agent and run share the left place "
-    "(their tab clicks, focus, hold and goto switch it; the hidden one waits in a "
-    "holding window); while the shell pane is active focus switches only that place "
-    "and the shell stays active. A click on the shell tab selects an inactive shell "
+    "(their tab clicks, focus, hold and goto switch it and select it; the hidden one "
+    "waits in a holding window). A click on the shell tab selects an inactive shell "
     "pane and collapses an active one (shell_key always toggles); the shell process "
     "keeps running, and agent and run return to their places. "
     "The width for layout = auto is checked once at launch.",

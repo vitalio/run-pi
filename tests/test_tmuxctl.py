@@ -68,7 +68,8 @@ class AttentionTest(helpers.TmpDirCase):
     def test_goto_selects_by_priority(self):
         self.assertEqual(self.goto("agent\treply\nrun\tconfirm\n"), "run")
         self.assertEqual(self.calls()[-1],
-                         ["-L", "run-pi-S1", "select-window", "-t", "run-pi-S1:run"])
+                         ["-L", "run-pi-S1", "select-window", "-t", "run-pi-S1:run", ";"]
+                         + leave_copy("run-pi-S1:run"))
 
     def test_goto_without_waiting_window_does_nothing(self):
         self.assertIsNone(self.goto("agent\t\nrun\trunning\n"))
@@ -79,7 +80,8 @@ class AttentionTest(helpers.TmpDirCase):
         out = io.StringIO()
         self.assertEqual(ctl.ctl_main(["-s", "S1", "goto", "--tmux", stub], {}, out), 0)
         self.assertEqual(out.getvalue(), "")
-        self.assertEqual(self.calls()[-1][2:], ["select-window", "-t", "run-pi-S1:agent"])
+        self.assertEqual(self.calls()[-1][2:], ["select-window", "-t", "run-pi-S1:agent", ";"]
+                         + leave_copy("run-pi-S1:agent"))
 
     def test_set_state_writes_and_clears_window_option(self):
         tmux = tmuxctl.Tmux("S1", helpers.make_stub_tmux(self.tmp))
@@ -321,14 +323,14 @@ class SplitLayoutTest(helpers.TmpDirCase):
         self.assertEqual(self.calls(), [
             ["set-option", "-p", "-t", "%4", "@runpi_state", "confirm"],
             ["set-option", "-p", "-u", "-t", "%4", "@runpi_state"],
-            ["select-pane", "-Z", "-t", "%3"],
+            ["select-pane", "-Z", "-t", "%3", ";"] + leave_copy("%3"),
             ["display-message", "-p", "-t", "%3", "#{pane_tty}"]])
 
     def test_split_goto_selects_pane(self):
         self.assertEqual(self.split("agent\treply\nrun\tconfirm\n\tconfirm\n").goto(), "run")
         calls = self.calls()
         self.assertEqual(calls[0][:4], ["list-panes", "-s", "-t", "run-pi-S1"])
-        self.assertEqual(calls[-1], ["select-pane", "-Z", "-t", "%4"])
+        self.assertEqual(calls[-1], ["select-pane", "-Z", "-t", "%4", ";"] + leave_copy("%4"))
 
     def test_split_goto_ignores_unnamed_panes(self):
         self.assertIsNone(self.split("\tconfirm\n").goto())
@@ -339,7 +341,8 @@ class SplitLayoutTest(helpers.TmpDirCase):
         out = io.StringIO()
         argv = ["-s", "S1", "goto", "--tmux", stub, "--panes", "%3,%4"]
         self.assertEqual(ctl.ctl_main(argv, {}, out), 0)
-        self.assertEqual(self.calls()[-1], ["select-pane", "-Z", "-t", "%3"])
+        self.assertEqual(self.calls()[-1],
+                         ["select-pane", "-Z", "-t", "%3", ";"] + leave_copy("%3"))
         with contextlib.redirect_stderr(io.StringIO()) as err:
             self.assertEqual(ctl.ctl_main(argv[:-1] + ["bad"], {}, out), 2)
         self.assertIn("--panes expects", err.getvalue())
@@ -476,6 +479,12 @@ class SplitLayoutTest(helpers.TmpDirCase):
         self.assertEqual(self.click(tmux, "window"), ["select-window", "-t", "="])
 
 
+def leave_copy(target):
+    """The tmux command `front_command` appends to leave copy mode in `target`."""
+    return ["if-shell", "-F", "-t", target, tmuxctl.COPY_MODE_CONDITION,
+            "send-keys -t %s -X cancel" % target]
+
+
 class PaneModel:
     """Split windows as tmux keeps them: pane order per window and the active position.
 
@@ -486,6 +495,7 @@ class PaneModel:
     def __init__(self, panes):
         self.windows = {"agent": [panes["agent"], panes["run"]], "collapsed": [panes["shell"]]}
         self.active = {"agent": 0, "collapsed": 0}
+        self.copy = set()
 
     def window_of(self, pane):
         (window,) = [w for w, panes in self.windows.items() if pane in panes]
@@ -503,14 +513,21 @@ class PaneModel:
             self.run(words[:end])
             words = words[end + 1:]
 
+    def run_chain(self, argv):
+        while argv:
+            end = argv.index(";") if ";" in argv else len(argv)
+            self.run(argv[:end])
+            argv = argv[end + 1:]
+
     def run(self, argv):
         name, args = argv[0], list(argv[1:])
         if name == "if-shell" and args[:2] == ["-F", "-t"]:
             window = self.window_of(args[2])
             held = window == tmuxctl.WINDOW_HOLD
             active = self.windows[window][self.active[window]] == args[2]
-            truth = {tmuxctl.HELD_CONDITION: held, tmuxctl.SHOWN_CONDITION: not held,
-                     tmuxctl.PANE_ACTIVE_CONDITION: active}[args[3]]
+            truth = {tmuxctl.HELD_CONDITION: held,
+                     tmuxctl.PANE_ACTIVE_CONDITION: active,
+                     tmuxctl.COPY_MODE_CONDITION: args[2] in self.copy}[args[3]]
             chosen = args[4] if truth else (args[5:] or [None])[0]
             if chosen:
                 self.run_text(chosen)
@@ -519,6 +536,8 @@ class PaneModel:
             ws, wt = self.window_of(source), self.window_of(target)
             i, j = self.windows[ws].index(source), self.windows[wt].index(target)
             self.windows[ws][i], self.windows[wt][j] = target, source
+        elif name == "send-keys" and args[2:] == ["-X", "cancel"]:
+            self.copy.remove(args[1])
         elif name == "select-pane":
             window = self.window_of(args[-1])
             self.active[window] = self.windows[window].index(args[-1])
@@ -545,7 +564,7 @@ class ShellPaneTest(helpers.TmpDirCase):
         self.tmux.select(window)
         with open(log) as handle:
             (argv,) = [json.loads(line)[2:] for line in handle]
-        self.model.run(argv)
+        self.model.run_chain(argv)
 
     def test_shell_tab_expands_right_and_collapses(self):
         self.click("shell")
@@ -581,11 +600,11 @@ class ShellPaneTest(helpers.TmpDirCase):
         self.click("shell")
         self.assertEqual(self.model.place(), ("%3", "%4", "%5", "%4"))
 
-    def test_focus_keeps_the_active_shell(self):
+    def test_focus_selects_the_target_over_the_active_shell(self):
         self.click("shell")
-        for window, want in (("run", ("%4", "%5", "%3", "%5")),
-                             ("agent", ("%3", "%5", "%4", "%5")),
-                             ("agent", ("%3", "%5", "%4", "%5"))):
+        for window, want in (("run", ("%4", "%5", "%3", "%4")),
+                             ("agent", ("%3", "%5", "%4", "%3")),
+                             ("agent", ("%3", "%5", "%4", "%3"))):
             with self.subTest(window=window):
                 self.focus(window)
                 self.assertEqual(self.model.place(), want)
@@ -597,6 +616,24 @@ class ShellPaneTest(helpers.TmpDirCase):
         self.assertEqual(self.model.place(), ("%4", "%5", "%3", "%4"))
         self.focus("agent")
         self.assertEqual(self.model.place(), ("%3", "%5", "%4", "%3"))
+
+    def test_focus_leaves_copy_mode_only_in_the_target(self):
+        for shell in (False, True):
+            with self.subTest(shell=shell):
+                self.model = PaneModel(self.PANES)
+                if shell:
+                    self.click("shell")
+                self.model.copy.update({"%3", "%4"})
+                self.focus("run")
+                self.assertEqual(self.model.copy, {"%3"})
+                self.focus("run")
+                self.assertEqual(self.model.copy, {"%3"})
+
+    def test_tabs_focus_leaves_copy_mode_in_the_window(self):
+        tmux = tmuxctl.Tmux("S1", helpers.make_stub_tmux(self.tmp))
+        self.assertEqual(list(tmux.front_command("run")),
+                         ["select-window", "-t", "run-pi-S1:run", ";"]
+                         + leave_copy("run-pi-S1:run"))
 
     def test_focus_with_collapsed_shell_selects_the_pane(self):
         self.focus("run")

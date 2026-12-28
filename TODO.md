@@ -1,6 +1,6 @@
-### 🎯 [NEXT] F58: Auto-focus always switches and scrolls the target to the bottom
+### 🔎 [REVIEW] F58: Auto-focus always switches and scrolls the target to the bottom
 
-> - **Note:** Bump: PATCH
+> - **Note:** Auto-focus and goto bring the target to the front, select it in split with an expanded shell, and leave copy mode there
 
 Wish: with `focus = auto` the broker always shows the window or pane that waits for the operator, and the operator sees the newest output there.
 

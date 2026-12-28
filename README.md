@@ -97,7 +97,7 @@ run-pi --update --check
 | `--auto-end-bytes N` | Auto-confirm END STEP up to N bytes (config: auto_end_bytes; default 0). |
 | `--auto-reopen on\|off` | Reopen a completed or archived bound session without asking (config: auto_reopen; default on). |
 | `--auto-max-steps N` | After N auto-confirmed steps in a row, hold every step until 'ctl sticky off' (config: auto_max_steps; default 0 = no limit). |
-| `--focus manual\|auto` | manual never switches the visible window or pane; auto shows the run window while a card needs input and the agent window afterwards (config: focus; default auto in both layouts; the menu switches it per session). |
+| `--focus manual\|auto` | manual never switches the visible window or pane; auto shows the run window while a card needs input and the agent window afterwards, leaving copy mode there (config: focus; default auto in both layouts; the menu switches it per session). |
 | `--layout tabs\|split\|auto` | tabs: agent and run windows as tabs; split: one window with the agent pane left (split_ratio percent, default 50) and the run pane right; auto: split when the terminal has at least split_min_cols columns (default 160) at launch, else tabs (config: layout; default auto). |
 | `--shell on\|off` | on adds a third tab, shell: the operator login shell on the host, started in the session workdir without the RUN_PI_* contract; it is not part of the session steps (config: shell; default on). In split a click on its tab (or shell_key) expands its pane in the right place and a second one collapses it. |
 | `--menu-items LIST` | Comma list of menu entries to show: hold, goto, interrupt, hold_all, auto_start, auto_end, auto_reopen, focus, settings, help, quit (config: menu_items; default all). |
@@ -151,7 +151,7 @@ auto_allow = docs, tests
 | `tool_result_max_bytes` | `524288` | Cap on a tool result returned to pi. |
 | `menu_items` | all | Menu entries to show (comma list of hold, goto, interrupt, hold_all, auto_start, auto_end, auto_reopen, focus, settings, help, quit). |
 | `mouse` | `on` | tmux mouse support (`on`/`off`). |
-| `focus` | `auto` | `auto` shows the run window while a card needs input and the agent window afterwards; `manual` never switches the visible window or pane. The value applies to both layouts; the menu entry `focus` switches it for the running session. |
+| `focus` | `auto` | `auto` shows the run window while a card needs input and the agent window afterwards, leaving copy mode there so the newest output shows; `manual` never switches the visible window or pane. The value applies to both layouts; the menu entry `focus` switches it for the running session. |
 | `layout` | `auto` | `tabs`: windows `0:agent` and `1:run`; `split`: one window, agent pane left (focused at start), run pane right; `auto`: `split` when the terminal is at least `split_min_cols` columns wide at launch, else `tabs`. |
 | `split_ratio` | `50` | Percent of the width taken by the agent pane in `split` (10-90), applied once at launch. |
 | `split_min_cols` | `160` | Terminal columns at launch from which `auto` picks `split`. |
@@ -277,11 +277,9 @@ window `collapsed`, which draws no tab. A click on the shell tab (or
 `shell_key`, default `s` after the prefix) expands it in the right place and
 selects the shell pane, while run moves to the holding window. Agent and run
 then share the left place: a click on their tab expands it there and
-collapses the one that held it, and hold and goto do the same. While the
-shell pane is the active pane, focus switching only changes which of agent
-and run is shown in the left place and the shell keeps the keyboard; once you
-select the left pane (a tab click or tmux keys), focus moves the keyboard
-again as usual. A click on the expanded shell tab only selects the shell pane
+collapses the one that held it, and hold, goto and focus switching do the
+same and select that pane, so a card waiting for input takes the keyboard
+from the shell. A click on the expanded shell tab only selects the shell pane
 while another pane is active; once the shell is active, a click collapses it
 (the shell key always toggles): agent returns to the left place and run to
 the right one, and the shell process keeps running in the holding window.
@@ -341,7 +339,8 @@ from `run --show SESSION --json` (`outcome`, `proposed_sha256`,
 ## Window states
 
 With `focus = auto`, the default in both layouts, the broker switches the
-visible window or pane itself (run while a card needs input, agent afterwards).
+visible window or pane itself (run while a card needs input, agent afterwards),
+selects it and leaves copy mode there, so the newest output shows.
 With `focus = manual` it never does. In every mode tmux shows where attention
 is needed: the tab label and the status line carry the state of a window, kept
 in the window option `@runpi_state` (a pane option shown on the pane border
@@ -358,9 +357,10 @@ with `layout = split`).
 its tab flashes; `[running]` never rings. The goto key (`goto_key`, default
 `g` after the prefix; `goto_chord` for a prefix-less binding; also the menu
 entry `goto` and `run-pi ctl -s SESSION goto`) selects the window that needs
-attention, confirm first, then reply, and does nothing when none waits. With
-`-- CMD...` the agent tab shows `[confirm]` from the start until the agent
-reports in, so a launcher waiting for Enter is not mistaken for a hang.
+attention, confirm first, then reply, leaves copy mode there, and does nothing
+when none waits. With `-- CMD...` the agent tab shows `[confirm]` from the
+start until the agent reports in, so a launcher waiting for Enter is not
+mistaken for a hang.
 `focus = manual` (or the menu entry `focus`) turns automatic switching off.
 
 Known limit: the broker cannot tell an interactive card from an

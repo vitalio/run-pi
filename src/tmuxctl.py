@@ -43,6 +43,7 @@ def _each_pane(item):
 PANE_STATE_LINE = _each_pane(_PANE_STATE_ITEM)
 PANE_ID_RE = re.compile(r"^%\d+$")
 COPY_TABLES = ("copy-mode", "copy-mode-vi")
+COPY_MODE_CONDITION = "#{==:#{pane_mode},copy-mode}"
 CLIPBOARD_COPY = "xclip -selection clipboard -in"
 
 
@@ -127,7 +128,6 @@ PANE_BORDER_STYLE = "fg=%s" % DRACULA_CURRENT_LINE
 # range. Other windows (the holding window) draw no entry.
 SPLIT_TABS = (WINDOW_PI, WINDOW_RUN, WINDOW_SHELL)
 HELD_CONDITION = "#{==:#{window_name},%s}" % WINDOW_HOLD
-SHOWN_CONDITION = "#{!=:#{window_name},%s}" % WINDOW_HOLD
 PANE_ACTIVE_CONDITION = "#{pane_active}"
 PANE_ZOOM_SHOWN = "#{?window_zoomed_flag,#{pane_active},1}"
 PANE_EXPANDED = "#{?%s,0,%s}" % (HELD_CONDITION, PANE_ZOOM_SHOWN)
@@ -637,19 +637,6 @@ class Tmux:
         While the shell is expanded (right place) agent and run share the left
         place: a tab held in the holding window swaps with the other one.
         """
-        return self._place_command(window, select=True)
-
-    def focus_command(self, window):
-        """Broker focus: like `expand_command`, without selecting while the shell is expanded.
-
-        Then only the left place switches between agent and run; `swap-pane
-        -d` keeps the active position, so the shell stays active while it is
-        the active pane, and the swapped-in pane becomes active once the
-        operator selected the left place.
-        """
-        return self._place_command(window, select=False)
-
-    def _place_command(self, window, select):
         if not self.panes:
             return ("select-window", "-t", self._window(window))
         target = self.panes[window]
@@ -657,15 +644,19 @@ class Tmux:
         if WINDOW_SHELL not in self.panes:
             return tuple(zoom)
         other = WINDOW_RUN if window == WINDOW_PI else WINDOW_PI
-        swap = self._swap(window, other)
-        if select:
-            held = _chain([swap, ["select-pane", "-t", target]], quoted=True)
-            shown = shlex.join(zoom)
-        else:
-            held = shlex.join(swap)
-            shown = shlex.join(["if-shell", "-F", "-t", self.panes[other], SHOWN_CONDITION,
-                                shlex.join(zoom)])
-        return ("if-shell", "-F", "-t", target, HELD_CONDITION, held, shown)
+        held = _chain([self._swap(window, other), ["select-pane", "-t", target]], quoted=True)
+        return ("if-shell", "-F", "-t", target, HELD_CONDITION, held, shlex.join(zoom))
+
+    def front_command(self, window):
+        """Broker focus and goto: `expand_command`, then leave copy mode in the target.
+
+        A target in copy mode shows old history; `send-keys -X cancel` returns
+        it to the bottom, so its newest output is visible.
+        """
+        target = self._target(window)
+        leave = ("if-shell", "-F", "-t", target, COPY_MODE_CONDITION,
+                 shlex.join(["send-keys", "-t", target, "-X", "cancel"]))
+        return tuple(_chain([self.expand_command(window), leave]))
 
     def _swap(self, source, target):
         """Swap two named panes keeping the active position (`-d`)."""
@@ -767,12 +758,12 @@ class Tmux:
         rows = [l.partition("\t")[::2] for l in proc.stdout.splitlines()]
         window = pick_attention(r for r in rows if not self.panes or r[0] in self.panes)
         if window:
-            self.execute(self.argv(*self.expand_command(window)), None)
+            self.execute(self.argv(*self.front_command(window)), None)
         return window
 
     def select(self, window):
-        """Broker focus (`focus_command`); failures are ignored (display only)."""
+        """Broker focus (`front_command`); failures are ignored (display only)."""
         try:
-            subprocess.run(self.argv(*self.focus_command(window)), capture_output=True)
+            subprocess.run(self.argv(*self.front_command(window)), capture_output=True)
         except OSError:
             pass

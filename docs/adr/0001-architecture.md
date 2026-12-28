@@ -274,7 +274,8 @@ Starting a session with a card and a machine-readable result needs
 - Attention without focus switching: the broker writes a display state
   (`running`, `confirm`, `reply`) to the window option `@runpi_state`; tab and
   status formats read it, `goto` selects the waiting window (confirm first),
-  and `focus = auto` switches the window or pane automatically,
+  and `focus = auto` switches the window or pane automatically
+  (selecting it and leaving copy mode, so its newest output shows),
   `focus = manual` never does. The default is `auto` in both layouts, so a
   card waiting for input takes the keyboard in `split` as in `tabs`; one
   default keeps the value always set. The value is a live host-side session
@@ -344,9 +345,10 @@ collapses only an active shell; a shown inactive one only gets the focus
 (`select-pane -Z`), like the other tabs, while the shell key keeps toggling.
 Each operation is a
 tmux-side `if-shell -F -t <pane>` test on the window of a pane, so clicks need
-no host process. Broker focus uses the same commands without `select-pane`
-while the shell is expanded: `swap-pane -d` keeps the active position, so an
-active shell keeps the keyboard and a selected left place follows the swap.
+no host process. Broker focus and goto use the same expand commands, so a
+card waiting for input takes the keyboard from an expanded shell too, and
+then leave copy mode in the target (`send-keys -X cancel` when `pane_mode`
+is `copy-mode`), so its last line is visible.
 Rejected: tracking the placement in a tmux option (drifts when the operator
 moves panes by hand) and a `ctl` round trip per click (a host process per
 click).

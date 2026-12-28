@@ -194,11 +194,12 @@ def ctl_help_text(settings):
               "shell on the host in the session workdir; it is not part of the session "
               "steps and shows no state. In split a click on its tab (or shell_key) "
               "expands the shell pane in the right place and selects it; agent and run "
-              "then share the left place, focus switches only that place while the "
-              "shell is active, and a click on the active shell tab collapses the shell "
+              "then share the left place, focus selects the one it shows, and a click "
+              "on the active shell tab collapses the shell "
               "(its process keeps running).",
               "Auto-focus (config key focus, menu entry, ctl set focus) shows the run "
-              "window or pane while a card needs input and the agent afterwards; "
+              "window or pane while a card needs input and the agent afterwards, "
+              "leaving copy mode there; "
               "default on in both layouts.",
               "While the prefix is held the prefix name and the whole status bar "
               "are highlighted."]
