@@ -196,7 +196,11 @@ Starting a session with a card and a machine-readable result needs
   are bound by default. The prefix is set only on the private server.
 - Discoverability: the tmux status line always shows the key hints and the
   effective settings (`C-b: p pause | h help | m menu | start=clean end=20000`,
-  plus `HOLD`; highlighted while the prefix is pressed); `1:run` prints the same hint at start; `Help` opens a popup
+  plus `HOLD`; highlighted while the prefix is pressed); the settings part is
+  printed by `run-pi ctl status` on every refresh from the launch values plus
+  the per-session overrides in the hold dir, so menu changes show at once
+  without a second copy in a tmux option; `1:run` prints the same hint at
+  start; `Help` opens a popup
   (`run-pi ctl help`); `--help` and the README list the keys.
 - `run-pi ctl hold|sticky|help` is the same executable, invoked by tmux on the
   host. It only writes state files in a host-only dir (not mounted into the

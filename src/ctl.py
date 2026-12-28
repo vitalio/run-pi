@@ -5,7 +5,7 @@ import sys
 
 from config import ConfigError, load_settings, state_dir  # build: local
 from config import BINDINGS, DEFAULT_AUTO_END_BYTES, KEY_NAMES  # build: local
-from tmuxctl import Tmux, TmuxError, readable_key  # build: local
+from tmuxctl import Tmux, TmuxError, readable_key, state_text  # build: local
 from launcher import Layout, LauncherError  # build: local
 from runcli import hold_path, limit_path, sticky_path  # build: local
 from runcli import read_auto, touch, write_auto  # build: local
@@ -14,6 +14,7 @@ from runcli import effective_settings, write_option  # build: local
 COMMANDS = ("hold", "goto", "sticky", "set", "menu", "help", "status")
 SWITCHES = ("auto_start", "auto_end", "auto_reopen")
 AUTO_KEYS = ("auto_start", "auto_end_bytes", "auto_reopen")
+STATUS_KEYS = AUTO_KEYS + ("auto_max_steps",)
 MENU_KEYS = KEY_NAMES + ("menu_items",) + AUTO_KEYS
 USAGE = ("usage: run-pi ctl -s SESSION hold | goto | sticky [on|off|toggle] | "
          "set NAME [on|off|toggle] | menu | help [--prefix K ...] | status\n")
@@ -99,6 +100,13 @@ def status_text(hold_dir):
     return text
 
 
+def live_status_text(hold_dir, settings):
+    """Status line text: live approval settings, then the hold state."""
+    hold = status_text(hold_dir)
+    text = state_text(effective_settings(settings, hold_dir))
+    return "%s %s" % (text, hold) if hold else text
+
+
 def ctl_help_text(settings):
     prefix = readable_key(settings["prefix"]) if settings["prefix"] else "none"
     lines = ["run-pi key bindings (tmux, host only)",
@@ -159,6 +167,11 @@ def _set_command(session, rest, env, out):
     out.write("%s %s\n" % (rest[0].replace("_", "-"), "on" if on else "off"))
 
 
+def _status_command(session, rest, env, out):
+    settings = load_settings(env, _flags(rest, STATUS_KEYS))
+    out.write(live_status_text(_hold_dir(env, session), settings) + "\n")
+
+
 def _menu_command(session, rest, env):
     flags = _flags(rest, MENU_KEYS, ("tmux", "ctl_cmd"))
     tmux_bin, ctl_cmd = flags.pop("tmux", "tmux"), flags.pop("ctl_cmd", None)
@@ -188,6 +201,9 @@ def ctl_main(argv, env, out=None):
         if cmd == "menu":
             _menu_command(session, rest, env)
             return 0
+        if cmd == "status":
+            _status_command(session, rest, env, out)
+            return 0
         if cmd == "goto":
             Tmux(session, _flags(rest, (), ("tmux",)).get("tmux", "tmux")).goto()
             return 0
@@ -201,8 +217,6 @@ def ctl_main(argv, env, out=None):
             if mode not in ("on", "off", "toggle"):
                 raise CtlError("sticky expects on, off, or toggle")
             out.write("sticky %s\n" % ("on" if set_sticky(hold_dir, mode) else "off"))
-        else:
-            out.write(status_text(hold_dir) + "\n")
         return 0
     except (CtlError, ConfigError, LauncherError, TmuxError) as exc:
         print("run-pi: error: %s" % exc, file=sys.stderr)

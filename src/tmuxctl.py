@@ -92,6 +92,8 @@ MENU_SHORTCUTS = {"hold_all": "o", "auto_start": "s", "auto_end": "e",
                   "auto_reopen": "r", "quit": "q"}
 AUTO_FLAGS = (("--auto-start", "auto_start"), ("--auto-end-bytes", "auto_end_bytes"),
               ("--auto-reopen", "auto_reopen"))
+# Launch values `ctl status` needs to print the live approval settings.
+STATUS_FLAGS = AUTO_FLAGS + (("--auto-max-steps", "auto_max_steps"),)
 
 
 class TmuxError(Exception):
@@ -162,10 +164,14 @@ def hint_line(settings):
 
 
 def status_format(settings, status_cmd):
-    """status-right text; the prefix name and keys are highlighted while the prefix is held."""
+    """status-right text: key hints, then the live state printed by `status_cmd`.
+
+    The prefix name and keys are highlighted while the prefix is held. The
+    approval settings come from `status_cmd` on every refresh, so session
+    changes from the menu show up without a restart.
+    """
     keys = key_hint(settings, PREFIX_KEY_MARK, PREFIX_NAME_MARK)
-    text = "%s | %s" % (keys, state_text(settings)) if keys else state_text(settings)
-    return "%s #(%s)" % (text, status_cmd)
+    return "%s | #(%s)" % (keys, status_cmd) if keys else "#(%s)" % status_cmd
 
 
 def key_flags(settings):
@@ -179,6 +185,11 @@ def key_flags(settings):
 def auto_flags(settings):
     """Launch values of the approval settings the menu can switch for the session."""
     return [x for flag, key in AUTO_FLAGS for x in (flag, str(settings[key]))]
+
+
+def status_flags(settings):
+    """Launch values `ctl status` merges with the session overrides."""
+    return [x for flag, key in STATUS_FLAGS for x in (flag, str(settings[key]))]
 
 
 def pick_attention(rows):
@@ -348,7 +359,7 @@ class Tmux:
             self.argv("set-option", "status-interval", "1"),
             self.argv("set-option", "status-right-length", "200"),
             self.argv("set-option", "status-right",
-                      STATE_LINE + status_format(settings, sh("status"))),
+                      STATE_LINE + status_format(settings, sh("status", *status_flags(settings)))),
         ]
         if settings["prefix"]:
             cmds.append(self.argv("set-option", "prefix", settings["prefix"]))

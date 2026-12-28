@@ -1,3 +1,19 @@
+### 🔎 [REVIEW] F32: Status line shows launch settings after session menu changes
+
+> - **Depends on:** `F34`
+> - **Note:** Status line settings text is printed live by ctl status from launch values plus session overrides
+
+Problem: the approval settings text in the status line (`auto-start`, `auto-end`, `auto-reopen`, `auto-max`) is built once at launch in `status_format` (`src/tmuxctl.py`), so after a per-session change from the menu it no longer matches the live state until restart.
+
+Required: the live approval state text is printed by the `status` command of `src/ctl.py` from the hold directory state (the single source of truth, `switch_state`), which the status line already runs every second; `status_format` keeps only the key hints. The text format stays the one produced by `state_text`, built from the live values instead of the launch values.
+
+Acceptance criteria:
+- After toggling `auto-start`, `auto-end` or `auto-reopen` from the menu or `ctl set`, the status line shows the new value within one refresh without a restart.
+- No second copy of the state is stored (no tmux user option).
+- Tests in `tests/test_ctl.py` and `tests/test_tmuxctl.py` cover the live text and the launch-time status-right format; `README.md` and `--help` rows stay consistent.
+
+---
+
 ### 🎯 [NEXT] F40: Replay the run window log when a session is bound again
 
 > - **Note:** Bump: MINOR
@@ -10,22 +26,6 @@ Acceptance criteria:
 - A resumed session shows every finished step (script and output) in order before the first new card; a new session shows nothing extra.
 - A step without output or with a missing artifact does not abort the replay.
 - Tests with a stub `run` cover the replay order and the empty-session case; `README.md` is updated.
-
----
-
-### 🎯 [NEXT] F32: Status line shows launch settings after session menu changes
-
-> - **Depends on:** `F34`
-> - **Note:** Bump: PATCH
-
-Problem: the approval settings text in the status line (`auto-start`, `auto-end`, `auto-reopen`, `auto-max`) is built once at launch in `status_format` (`src/tmuxctl.py`), so after a per-session change from the menu it no longer matches the live state until restart.
-
-Required: the live approval state text is printed by the `status` command of `src/ctl.py` from the hold directory state (the single source of truth, `switch_state`), which the status line already runs every second; `status_format` keeps only the key hints. The text format stays the one produced by `state_text`, built from the live values instead of the launch values.
-
-Acceptance criteria:
-- After toggling `auto-start`, `auto-end` or `auto-reopen` from the menu or `ctl set`, the status line shows the new value within one refresh without a restart.
-- No second copy of the state is stored (no tmux user option).
-- Tests in `tests/test_ctl.py` and `tests/test_tmuxctl.py` cover the live text and the launch-time status-right format; `README.md` and `--help` rows stay consistent.
 
 ---
 

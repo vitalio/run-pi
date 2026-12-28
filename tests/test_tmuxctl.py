@@ -112,7 +112,7 @@ def render(text, prefix):
 
 
 class StatusFormatTest(unittest.TestCase):
-    STATE = " | auto-start: off | auto-end: off | auto-reopen: off #(x)"
+    STATE = " | #(x)"
 
     def test_normal_format_is_plain_text(self):
         text = render(tmuxctl.status_format(defaults(), "x"), False)
@@ -125,6 +125,22 @@ class StatusFormatTest(unittest.TestCase):
                          + "%s(ause) %s:goto %s(elp) %s(enu) %s(uit) | F12:quit" % (
                              key % "p", key % "Tab", key % "h", key % "m", key % "q")
                          + self.STATE)
+
+    def test_format_without_keys_is_only_the_live_state(self):
+        keys = {k: None for k in tmuxctl.KEY_NAMES}
+        self.assertEqual(tmuxctl.status_format(dict(defaults(), **keys), "x"), "#(x)")
+
+    def test_launch_format_has_no_approval_settings(self):
+        s = dict(defaults(), auto_start="clean", auto_max_steps=3)
+        for prefix in (False, True):
+            with self.subTest(prefix=prefix):
+                self.assertNotIn("auto-", render(tmuxctl.status_format(s, "x"), prefix))
+
+    def test_status_flags_carry_launch_values(self):
+        s = dict(defaults(), auto_start="clean", auto_end_bytes=500, auto_max_steps=3)
+        self.assertEqual(tmuxctl.status_flags(s),
+                         ["--auto-start", "clean", "--auto-end-bytes", "500",
+                          "--auto-reopen", "off", "--auto-max-steps", "3"])
 
     def test_prefix_held_bar_is_lighter(self):
         style = tmuxctl.STATUS_STYLE
