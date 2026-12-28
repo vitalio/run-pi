@@ -9,6 +9,7 @@ SCRIPT_DIM = "\x1b[2m"
 SCRIPT_RESET = "\x1b[0m"
 HIGHLIGHT_TIMEOUT = 10
 SCRIPT_RULE = "\u2500"
+HIGHLIGHT_STYLE = ("-O", "style=dracula")
 
 
 def script_border(label, width):
@@ -19,18 +20,22 @@ def script_border(label, width):
 
 
 def highlight_script(script, python, env):
-    """Return the script highlighted by pygmentize, or None when unavailable."""
+    """Return the script highlighted by pygmentize (Dracula style when known), or None."""
     binary = shutil.which("pygmentize", path=env.get("PATH"))
     if not binary:
         return None
-    lexer = "python" if python else "bash"
-    try:
-        proc = subprocess.run([binary, "-l", lexer, "-f", "terminal256"], input=script,
-                              capture_output=True, text=True, encoding="utf-8",
-                              errors="replace", env=env, timeout=HIGHLIGHT_TIMEOUT)
-    except (OSError, subprocess.SubprocessError):
-        return None
-    return proc.stdout if proc.returncode == 0 else None
+    argv = [binary, "-l", "python" if python else "bash", "-f", "terminal256"]
+    # Pygments without the Dracula style exits non-zero; retry with its default.
+    for extra in (HIGHLIGHT_STYLE, ()):
+        try:
+            proc = subprocess.run(argv + list(extra), input=script, capture_output=True,
+                                  text=True, encoding="utf-8", errors="replace",
+                                  env=env, timeout=HIGHLIGHT_TIMEOUT)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        if proc.returncode == 0:
+            return proc.stdout
+    return None
 
 
 def print_script(script, label, python=False, stream=None, env=None, width=None):

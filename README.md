@@ -175,10 +175,13 @@ the config values. Auto-end switched on uses `auto_end_bytes`, or 20000 bytes
 key bindings and `ctl` commands are unchanged. Menu actions never write into
 the agent pane.
 
-While the prefix is held the prefix name turns into a highlighted label
-like a tab, the keys that can be pressed next (the first letters and `Tab`)
-are highlighted, and the whole bar turns slightly lighter; tabs keep their
-colors, and the highlight ends after the key. Tabs read `[0] agent` and
+The status line uses the Dracula palette: a dark bar (`#282a36`) with light
+text (`#f8f8f2`), inactive tabs on `#44475a`, and the active tab in bold dark
+text on purple (`#bd93f9`). While the prefix is held the prefix name turns
+into a bold dark label on green (`#50fa7b`), the keys that can be pressed next
+(the first letters and `Tab`) turn bold underlined cyan (`#8be9fd`) without a
+background, and the whole bar turns slightly lighter (`#343746`); tabs keep
+their colors, and the highlight ends after the key. Tabs read `[0] agent` and
 `[1] run`. With the mouse on, terminal text selection needs Shift+drag.
 Shift+Enter inserts a new line; use Ctrl+J if the terminal cannot report
 modifiers.
@@ -192,10 +195,12 @@ bottom line of `─` of the same length. `<ref>` is `session/N`, or
 columns. The script is never truncated or modified.
 
 When stdout is a terminal, `NO_COLOR` is unset, and `pygmentize` is in `PATH`,
-the script is highlighted (`bash`, or `python` for a fix step) and the border
-lines are dim. Otherwise, or when `pygmentize` fails, the script is printed as
-plain text without an error. `pygmentize` is an optional external program;
-`run-pi` itself uses only the Python standard library.
+the script is highlighted (`bash`, or `python` for a fix step) in the
+`dracula` style and the border lines are dim. When that style is not available
+(older Pygments), the default style is used. Otherwise, or when `pygmentize`
+fails, the script is printed as plain text without an error. `pygmentize` is
+an optional external program; `run-pi` itself uses only the Python standard
+library.
 
 ## Window states
 

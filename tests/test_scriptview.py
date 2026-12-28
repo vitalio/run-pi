@@ -16,8 +16,12 @@ class TtyStream(io.StringIO):
 
 
 class ScriptViewTest(helpers.TmpDirCase):
-    def stub(self, code=0):
-        """Install a stub pygmentize in <tmp>/bin; return the env using it."""
+    def stub(self, code=0, style_code=None):
+        """Install a stub pygmentize in <tmp>/bin; return the env using it.
+
+        `style_code` is the exit status when a style option is passed.
+        """
+        style_code = code if style_code is None else style_code
         bindir = os.path.join(self.tmp, "bin")
         os.makedirs(bindir, exist_ok=True)
         self.log = os.path.join(self.tmp, "pyg.log")
@@ -25,8 +29,9 @@ class ScriptViewTest(helpers.TmpDirCase):
         with open(path, "w", encoding="utf-8") as handle:
             handle.write("#!%s\nimport json, sys\ndata = sys.stdin.read()\n"
                          "with open(%r, 'a') as f:\n    f.write(json.dumps(sys.argv[1:]) + '\\n')\n"
-                         "sys.stdout.write('<HL>' + data)\nsys.exit(%d)\n"
-                         % (sys.executable, self.log, code))
+                         "sys.stdout.write('<HL>' + data)\n"
+                         "sys.exit(%d if '-O' in sys.argv else %d)\n"
+                         % (sys.executable, self.log, style_code, code))
         os.chmod(path, 0o755)
         return {"PATH": bindir}
 
@@ -57,7 +62,14 @@ class ScriptViewTest(helpers.TmpDirCase):
                 dim, reset = scriptview.SCRIPT_DIM, scriptview.SCRIPT_RESET
                 self.assertEqual(out, "%s%s%s\n<HL>%s%s%s%s\n"
                                  % (dim, top, reset, SCRIPT, dim, bottom, reset))
-                self.assertEqual(self.calls()[-1], ["-l", lexer, "-f", "terminal256"])
+                self.assertEqual(self.calls()[-1], ["-l", lexer, "-f", "terminal256",
+                                                    "-O", "style=dracula"])
+
+    def test_retry_without_style_when_style_fails(self):
+        out = self.show(self.stub(style_code=1))
+        self.assertEqual(out.count("<HL>"), 1)
+        self.assertEqual(self.calls(), [["-l", "bash", "-f", "terminal256", "-O", "style=dracula"],
+                                        ["-l", "bash", "-f", "terminal256"]])
 
     def test_plain_without_tty(self):
         self.assertEqual(self.show(self.stub(), tty=False), self.plain())
@@ -75,7 +87,7 @@ class ScriptViewTest(helpers.TmpDirCase):
 
     def test_plain_when_pygmentize_fails(self):
         self.assertEqual(self.show(self.stub(code=1)), self.plain())
-        self.assertEqual(len(self.calls()), 1)
+        self.assertEqual(len(self.calls()), 2)
 
     def test_missing_final_newline_is_terminated(self):
         out = self.show({"PATH": ""}, tty=False, script="echo hi")

@@ -42,17 +42,27 @@ def _shortcut(key, fallback):
     return key if key and len(key) == 1 else fallback
 
 
-# Status bar look: bar, inactive tabs and the active tab differ pairwise.
+# Status bar look from the Dracula palette; every style below is built from
+# these constants only. Bar, inactive tabs and the active tab differ pairwise.
 # While the tmux prefix is held the bar turns slightly lighter, the prefix
 # name is padded and highlighted like a tab, and each key that can be pressed
 # next is highlighted; the tab styles never change.
-BAR_BG = "colour234"
-PREFIX_BAR_BG = "colour236"
-STATUS_STYLE = "fg=colour250,bg=#{?client_prefix,%s,%s}" % (PREFIX_BAR_BG, BAR_BG)
-TAB_STYLE = "fg=colour252,bg=colour238"
-CURRENT_TAB_STYLE = "fg=colour231,bg=colour27,bold"
-PREFIX_NAME_STYLE = "fg=colour231 bg=colour100"
-PREFIX_KEY_STYLE = "fg=colour16 bg=colour231"
+DRACULA_BACKGROUND = "#282a36"
+DRACULA_PREFIX_BACKGROUND = "#343746"
+DRACULA_CURRENT_LINE = "#44475a"
+DRACULA_FOREGROUND = "#f8f8f2"
+DRACULA_PURPLE = "#bd93f9"
+DRACULA_GREEN = "#50fa7b"
+DRACULA_CYAN = "#8be9fd"
+BAR_BG = DRACULA_BACKGROUND
+PREFIX_BAR_BG = DRACULA_PREFIX_BACKGROUND
+STATUS_STYLE = "fg=%s,bg=#{?client_prefix,%s,%s}" % (DRACULA_FOREGROUND, PREFIX_BAR_BG, BAR_BG)
+TAB_STYLE = "fg=%s,bg=%s" % (DRACULA_FOREGROUND, DRACULA_CURRENT_LINE)
+CURRENT_TAB_STYLE = "fg=%s,bg=%s,bold" % (DRACULA_BACKGROUND, DRACULA_PURPLE)
+# Styles used inside `#{?client_prefix,...}` separate attributes with spaces:
+# a comma would end the conditional branch. Keys keep the bar background.
+PREFIX_NAME_STYLE = "fg=%s bg=%s bold" % (DRACULA_BACKGROUND, DRACULA_GREEN)
+PREFIX_KEY_STYLE = "fg=%s bold underscore" % DRACULA_CYAN
 
 
 def _prefix_mark(style, pad=""):

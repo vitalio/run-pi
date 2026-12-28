@@ -132,6 +132,26 @@ class StatusFormatTest(unittest.TestCase):
         self.assertIn("bg=%s" % tmuxctl.PREFIX_BAR_BG, render(style, True))
         self.assertNotEqual(tmuxctl.BAR_BG, tmuxctl.PREFIX_BAR_BG)
 
+    def test_styles_use_the_dracula_palette(self):
+        style = tmuxctl.STATUS_STYLE
+        self.assertEqual(render(style, False), "fg=#f8f8f2,bg=#282a36")
+        self.assertEqual(render(style, True), "fg=#f8f8f2,bg=#343746")
+        self.assertEqual(tmuxctl.TAB_STYLE, "fg=#f8f8f2,bg=#44475a")
+        self.assertEqual(tmuxctl.CURRENT_TAB_STYLE, "fg=#282a36,bg=#bd93f9,bold")
+        self.assertEqual(tmuxctl.PREFIX_NAME_STYLE, "fg=#282a36 bg=#50fa7b bold")
+        self.assertEqual(tmuxctl.PREFIX_KEY_STYLE, "fg=#8be9fd bold underscore")
+
+    def test_color_literals_only_in_palette_constants(self):
+        with open(tmuxctl.__file__, encoding="utf-8") as handle:
+            lines = handle.read().splitlines()
+        color = re.compile(r"#[0-9a-fA-F]{6}\b|colour\d+")
+        palette = re.compile(r'DRACULA_[A-Z_]+ = "#[0-9a-f]{6}"')
+        found = [l for l in lines if color.search(l)]
+        self.assertEqual(len(found), 7)
+        for line in found:
+            with self.subTest(line=line):
+                self.assertTrue(palette.fullmatch(line))
+
     def test_no_prefix_label_in_look(self):
         cmds = tmuxctl.Tmux("S1").look_commands(defaults())
         self.assertEqual([a for c in cmds for a in c if "PREFIX" in a], [])
