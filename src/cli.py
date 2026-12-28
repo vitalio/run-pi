@@ -62,7 +62,7 @@ _OPTIONS = [
     ("--layout tabs|split|auto", "tabs: agent and run windows as tabs; split: one window "
      "with the agent pane left (split_ratio percent, default 50) and the run pane right; "
      "auto: split when the terminal has at least split_min_cols columns (default 160) at "
-     "launch (config: layout; default tabs)."),
+     "launch, else tabs (config: layout; default auto)."),
     ("--menu-items LIST", "Comma list of menu entries to show: hold, goto, hold_all, auto_start, "
      "auto_end, auto_reopen, help, quit (config: menu_items; default all)."),
     ("-n, --dry-run", "Print the env contract, runner, and tmux commands; change nothing."),
@@ -111,7 +111,9 @@ _NOTES = [
     "while a card needs input, agent window afterwards); focus = manual never "
     "switches the visible window.",
     "In layout = split the pane borders show the titles agent and run with the same "
-    "state labels as the tabs; focus, hold and goto select panes instead of windows. "
+    "state labels as the tabs; the active pane title is styled like the active tab, the "
+    "other like an inactive tab, and both border lines keep one color; focus, hold and "
+    "goto select panes instead of windows. "
     "The width for layout = auto is checked once at launch.",
     "mouse (on|off, default on) sets the tmux mouse option: tabs are clickable and the "
     "wheel scrolls tmux history. With the mouse on, terminal text selection needs "

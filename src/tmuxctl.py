@@ -20,7 +20,6 @@ STATE_LINE = "#{W:%s,%s}" % (_STATE_ITEM, _STATE_ITEM)
 # Split layout: pane option naming the pane (agent, run); the pane border
 # title and the status prefix read it next to the pane state.
 PANE_NAME_OPTION = "@runpi_name"
-PANE_BORDER_FORMAT = " #{%s}#{?#{%s}, [#{%s}],} " % (PANE_NAME_OPTION, STATE_OPTION, STATE_OPTION)
 _PANE_STATE_ITEM = "#{?#{%s},#{%s}: #{%s} | ,}" % (STATE_OPTION, PANE_NAME_OPTION, STATE_OPTION)
 PANE_STATE_LINE = "#{P:%s,%s}" % (_PANE_STATE_ITEM, _PANE_STATE_ITEM)
 PANE_ID_RE = re.compile(r"^%\d+$")
@@ -74,9 +73,14 @@ PREFIX_KEY_STYLE = "fg=%s bold underscore" % DRACULA_CYAN
 # Status line indicator label while auto-start or auto-end confirms steps by itself.
 AUTO_STYLE = "fg=%s,bg=%s,bold" % (DRACULA_BACKGROUND, DRACULA_ORANGE)
 AUTO_MARK = "#[%s] auto #[default]" % AUTO_STYLE
-# Split layout pane borders: inactive like an inactive tab, active like the active tab.
+# Split layout: the pane title marks the active pane like the active tab and
+# the other one like an inactive tab; the styles sit inside `#{?pane_active,...}`,
+# so their attributes are separated by spaces. Border lines keep one color.
+PANE_TITLE_STYLE = "#{?pane_active,%s,%s}" % (CURRENT_TAB_STYLE.replace(",", " "),
+                                              TAB_STYLE.replace(",", " "))
+PANE_BORDER_FORMAT = "#[%s] #{%s}#{?#{%s}, [#{%s}],} #[default]" % (
+    PANE_TITLE_STYLE, PANE_NAME_OPTION, STATE_OPTION, STATE_OPTION)
 PANE_BORDER_STYLE = "fg=%s" % DRACULA_CURRENT_LINE
-PANE_ACTIVE_BORDER_STYLE = "fg=%s" % DRACULA_PURPLE
 
 
 def _prefix_mark(style, pad=""):
@@ -343,8 +347,7 @@ class Tmux:
                 self.argv("set-option", "-wg", "pane-border-status", "top"),
                 self.argv("set-option", "-wg", "pane-border-format", PANE_BORDER_FORMAT),
                 self.argv("set-option", "-wg", "pane-border-style", PANE_BORDER_STYLE),
-                self.argv("set-option", "-wg", "pane-active-border-style",
-                          PANE_ACTIVE_BORDER_STYLE),
+                self.argv("set-option", "-wg", "pane-active-border-style", PANE_BORDER_STYLE),
             ]
             cmds += [self.argv("set-option", "-p", "-t", self.panes[w], PANE_NAME_OPTION, w)
                      for w in (WINDOW_PI, WINDOW_RUN)]

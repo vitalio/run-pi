@@ -111,7 +111,7 @@ SCHEMA = {
     "menu_items": (list(MENU_ITEMS), _menu_items),
     "mouse": ("on", _choice(("on", "off"))),
     "focus": ("auto", _choice(("manual", "auto"))),
-    "layout": ("tabs", _choice(LAYOUTS)),
+    "layout": ("auto", _choice(LAYOUTS)),
     "split_ratio": (50, _int(10, 90)),
     "split_min_cols": (160, _int(1)),
     "bell_confirm": ("off", _choice(("on", "off"))),
@@ -1042,7 +1042,6 @@ STATE_LINE = "#{W:%s,%s}" % (_STATE_ITEM, _STATE_ITEM)
 # Split layout: pane option naming the pane (agent, run); the pane border
 # title and the status prefix read it next to the pane state.
 PANE_NAME_OPTION = "@runpi_name"
-PANE_BORDER_FORMAT = " #{%s}#{?#{%s}, [#{%s}],} " % (PANE_NAME_OPTION, STATE_OPTION, STATE_OPTION)
 _PANE_STATE_ITEM = "#{?#{%s},#{%s}: #{%s} | ,}" % (STATE_OPTION, PANE_NAME_OPTION, STATE_OPTION)
 PANE_STATE_LINE = "#{P:%s,%s}" % (_PANE_STATE_ITEM, _PANE_STATE_ITEM)
 PANE_ID_RE = re.compile(r"^%\d+$")
@@ -1096,9 +1095,14 @@ PREFIX_KEY_STYLE = "fg=%s bold underscore" % DRACULA_CYAN
 # Status line indicator label while auto-start or auto-end confirms steps by itself.
 AUTO_STYLE = "fg=%s,bg=%s,bold" % (DRACULA_BACKGROUND, DRACULA_ORANGE)
 AUTO_MARK = "#[%s] auto #[default]" % AUTO_STYLE
-# Split layout pane borders: inactive like an inactive tab, active like the active tab.
+# Split layout: the pane title marks the active pane like the active tab and
+# the other one like an inactive tab; the styles sit inside `#{?pane_active,...}`,
+# so their attributes are separated by spaces. Border lines keep one color.
+PANE_TITLE_STYLE = "#{?pane_active,%s,%s}" % (CURRENT_TAB_STYLE.replace(",", " "),
+                                              TAB_STYLE.replace(",", " "))
+PANE_BORDER_FORMAT = "#[%s] #{%s}#{?#{%s}, [#{%s}],} #[default]" % (
+    PANE_TITLE_STYLE, PANE_NAME_OPTION, STATE_OPTION, STATE_OPTION)
 PANE_BORDER_STYLE = "fg=%s" % DRACULA_CURRENT_LINE
-PANE_ACTIVE_BORDER_STYLE = "fg=%s" % DRACULA_PURPLE
 
 
 def _prefix_mark(style, pad=""):
@@ -1365,8 +1369,7 @@ class Tmux:
                 self.argv("set-option", "-wg", "pane-border-status", "top"),
                 self.argv("set-option", "-wg", "pane-border-format", PANE_BORDER_FORMAT),
                 self.argv("set-option", "-wg", "pane-border-style", PANE_BORDER_STYLE),
-                self.argv("set-option", "-wg", "pane-active-border-style",
-                          PANE_ACTIVE_BORDER_STYLE),
+                self.argv("set-option", "-wg", "pane-active-border-style", PANE_BORDER_STYLE),
             ]
             cmds += [self.argv("set-option", "-p", "-t", self.panes[w], PANE_NAME_OPTION, w)
                      for w in (WINDOW_PI, WINDOW_RUN)]
@@ -2379,7 +2382,7 @@ _OPTIONS = [
     ("--layout tabs|split|auto", "tabs: agent and run windows as tabs; split: one window "
      "with the agent pane left (split_ratio percent, default 50) and the run pane right; "
      "auto: split when the terminal has at least split_min_cols columns (default 160) at "
-     "launch (config: layout; default tabs)."),
+     "launch, else tabs (config: layout; default auto)."),
     ("--menu-items LIST", "Comma list of menu entries to show: hold, goto, hold_all, auto_start, "
      "auto_end, auto_reopen, help, quit (config: menu_items; default all)."),
     ("-n, --dry-run", "Print the env contract, runner, and tmux commands; change nothing."),
@@ -2428,7 +2431,9 @@ _NOTES = [
     "while a card needs input, agent window afterwards); focus = manual never "
     "switches the visible window.",
     "In layout = split the pane borders show the titles agent and run with the same "
-    "state labels as the tabs; focus, hold and goto select panes instead of windows. "
+    "state labels as the tabs; the active pane title is styled like the active tab, the "
+    "other like an inactive tab, and both border lines keep one color; focus, hold and "
+    "goto select panes instead of windows. "
     "The width for layout = auto is checked once at launch.",
     "mouse (on|off, default on) sets the tmux mouse option: tabs are clickable and the "
     "wheel scrolls tmux history. With the mouse on, terminal text selection needs "

@@ -1,6 +1,6 @@
-### 🎯 [NEXT] F43: Default layout auto and highlighted active pane title instead of border color
+### 🔎 [REVIEW] F43: Default layout auto and highlighted active pane title instead of border color
 
-> - **Note:** changes requested: not implemented; only the planning commit exists
+> - **Note:** Default layout auto; active pane marked by title style, equal border colors
 
 Problem: the default layout is `tabs`, and in split layout the active pane is shown only by the border line color, which is easy to miss.
 

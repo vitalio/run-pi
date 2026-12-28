@@ -110,12 +110,15 @@ class AttentionTest(helpers.TmpDirCase):
                          "[Ctrl+b], then <x>:pause <Tab>:goto <h>(elp) <m>(enu) <q>(uit) | F6:menu")
 
 
-PREFIX_BRANCH = re.compile(r"#\{\?client_prefix,([^,{}]*),([^,{}]*)\}")
+def render_condition(text, name, truth):
+    """Resolve the `#{?name,...}` conditionals as tmux does for one truth value."""
+    branch = re.compile(r"#\{\?%s,([^,{}]*),([^,{}]*)\}" % re.escape(name))
+    return branch.sub(lambda m: m.group(1 if truth else 2), text)
 
 
 def render(text, prefix):
-    """Resolve the client_prefix conditionals as tmux does for one client state."""
-    return PREFIX_BRANCH.sub(lambda m: m.group(1 if prefix else 2), text)
+    """Resolve the client_prefix conditionals for one client state."""
+    return render_condition(text, "client_prefix", prefix)
 
 
 class StatusFormatTest(unittest.TestCase):
@@ -259,17 +262,29 @@ class SplitLayoutTest(helpers.TmpDirCase):
         for cmd in (["set-option", "-wg", "pane-border-status", "top"],
                     ["set-option", "-wg", "pane-border-format", tmuxctl.PANE_BORDER_FORMAT],
                     ["set-option", "-wg", "pane-border-style", "fg=#44475a"],
-                    ["set-option", "-wg", "pane-active-border-style", "fg=#bd93f9"],
+                    ["set-option", "-wg", "pane-active-border-style", "fg=#44475a"],
                     ["set-option", "-p", "-t", "%3", "@runpi_name", "agent"],
                     ["set-option", "-p", "-t", "%4", "@runpi_name", "run"]):
             with self.subTest(cmd=cmd[2]):
                 self.assertEqual(look.count(cmd), 1)
         self.assertIn("#{@runpi_name}", tmuxctl.PANE_BORDER_FORMAT)
         self.assertIn("#{@runpi_state}", tmuxctl.PANE_BORDER_FORMAT)
+        self.assertFalse(hasattr(tmuxctl, "PANE_ACTIVE_BORDER_STYLE"))
         tabs = tmuxctl.Tmux("S1").look_commands(defaults())
         self.assertEqual([c for c in tabs if any("pane-" in a for a in c)], [])
         (status,) = [c for c in tmux.ui_commands(defaults(), ["ctl"]) if "status-right" in c]
         self.assertTrue(status[-1].startswith(tmuxctl.PANE_STATE_LINE))
+
+    def test_pane_title_style_follows_pane_active(self):
+        self.assertEqual(tmuxctl.PANE_TITLE_STYLE,
+                         "#{?pane_active,fg=#282a36 bg=#bd93f9 bold,fg=#f8f8f2 bg=#44475a}")
+        fmt = tmuxctl.PANE_BORDER_FORMAT
+        self.assertTrue(fmt.startswith("#[%s] " % tmuxctl.PANE_TITLE_STYLE))
+        self.assertTrue(fmt.endswith(" #[default]"))
+        for active, want in ((True, tmuxctl.CURRENT_TAB_STYLE), (False, tmuxctl.TAB_STYLE)):
+            with self.subTest(active=active):
+                title = render_condition(fmt, "pane_active", active)
+                self.assertTrue(title.startswith("#[%s] " % want.replace(",", " ")))
 
     def test_split_hold_and_goto_pass_pane_ids(self):
         tmux = tmuxctl.Tmux("S1", panes=self.PANES)

@@ -193,7 +193,7 @@ class LayoutKeysTest(unittest.TestCase):
     def test_layout_defaults_and_choices(self):
         from config import ConfigError, defaults, parse_value
         d = defaults()
-        self.assertEqual((d["layout"], d["split_ratio"], d["split_min_cols"]), ("tabs", 50, 160))
+        self.assertEqual((d["layout"], d["split_ratio"], d["split_min_cols"]), ("auto", 50, 160))
         for value in ("tabs", "split", "auto"):
             with self.subTest(value=value):
                 self.assertEqual(parse_value("layout", value), value)

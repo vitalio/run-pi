@@ -220,8 +220,8 @@ Starting a session with a card and a machine-readable result needs
 
 ### Window layout
 
-`layout = tabs` (default) keeps two windows. `layout = split` (or `auto` on a
-terminal at least `split_min_cols` wide at launch, checked once) splits the
+`layout = tabs` keeps two windows. `layout = split` (or the default `auto` on
+a terminal at least `split_min_cols` wide at launch, checked once) splits the
 run pane off the agent window with `split-window -h -d -l <100-ratio>%`.
 Focus, hold, goto, state labels and bells then target tmux pane ids (`%N`),
 which follow the pane content, instead of window names. The ids exist only
@@ -231,8 +231,10 @@ pane id; the broker reads its own (run) pane id from `TMUX_PANE`. Key
 bindings and the menu are created after both panes exist and pass the ids to
 `ctl` as `--panes AGENT,RUN`. `@runpi_state` becomes a pane option, and the
 pane option `@runpi_name` names the pane in the border title (programs in
-the pane cannot overwrite it, unlike the pane title). `--dry-run` prints
-placeholder ids.
+the pane cannot overwrite it, unlike the pane title). The border format picks
+the title style by `#{?pane_active,...}` (the active and inactive tab styles)
+while both border lines share one color, so focus shows in the title rather
+than in an easy-to-miss line color. `--dry-run` prints placeholder ids.
 
 ### Security invariants
 

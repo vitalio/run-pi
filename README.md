@@ -87,7 +87,7 @@ run-pi --update --check
 | `--auto-reopen on\|off` | Reopen a completed or archived bound session without asking (config: auto_reopen; default off). |
 | `--auto-max-steps N` | After N auto-confirmed steps in a row, hold every step until 'ctl sticky off' (config: auto_max_steps; default 0 = no limit). |
 | `--focus manual\|auto` | manual never switches the visible window; auto shows the run window while a card needs input and the agent window afterwards (config: focus; default auto). |
-| `--layout tabs\|split\|auto` | tabs: agent and run windows as tabs; split: one window with the agent pane left (split_ratio percent, default 50) and the run pane right; auto: split when the terminal has at least split_min_cols columns (default 160) at launch (config: layout; default tabs). |
+| `--layout tabs\|split\|auto` | tabs: agent and run windows as tabs; split: one window with the agent pane left (split_ratio percent, default 50) and the run pane right; auto: split when the terminal has at least split_min_cols columns (default 160) at launch, else tabs (config: layout; default auto). |
 | `--menu-items LIST` | Comma list of menu entries to show: hold, goto, hold_all, auto_start, auto_end, auto_reopen, help, quit (config: menu_items; default all). |
 | `-n, --dry-run` | Print the env contract, runner, and tmux commands; change nothing. |
 | `--check` | With --update: report only; exit 10 when a newer version exists. |
@@ -138,7 +138,7 @@ auto_allow = docs, tests
 | `menu_items` | all | Menu entries to show (comma list of hold, goto, hold_all, auto_start, auto_end, auto_reopen, help, quit). |
 | `mouse` | `on` | tmux mouse support (`on`/`off`). |
 | `focus` | `auto` | `auto` shows the run window while a card needs input and the agent window afterwards; `manual` never switches the visible window. |
-| `layout` | `tabs` | `tabs`: windows `0:agent` and `1:run`; `split`: one window, agent pane left (focused at start), run pane right; `auto`: `split` when the terminal is at least `split_min_cols` columns wide at launch, else `tabs`. |
+| `layout` | `auto` | `tabs`: windows `0:agent` and `1:run`; `split`: one window, agent pane left (focused at start), run pane right; `auto`: `split` when the terminal is at least `split_min_cols` columns wide at launch, else `tabs`. |
 | `split_ratio` | `50` | Percent of the width taken by the agent pane in `split` (10-90), applied once at launch. |
 | `split_min_cols` | `160` | Terminal columns at launch from which `auto` picks `split`. |
 | `bell_confirm` | `off` | `on` rings the tmux bell on the run window when it waits for you (`[confirm]`). |
@@ -195,9 +195,11 @@ modifiers.
 
 With `layout = split` both panes share one window, divided vertically. The
 pane borders carry the titles `agent` and `run` with the same state labels as
-the tabs (`[running]`, `[confirm]`, `[reply]`); the active border is purple
-(`#bd93f9`), the other one `#44475a`. Focus switching, the hold key and goto
-select panes by their tmux pane ids instead of windows. The width for
+the tabs (`[running]`, `[confirm]`, `[reply]`). The title of the active pane
+is styled like the active tab (bold dark text on purple `#bd93f9`), the other
+title like an inactive tab (on `#44475a`); both border lines stay `#44475a`
+whatever the focus. Focus switching, the hold key and goto select panes by
+their tmux pane ids instead of windows. The width for
 `layout = auto` is checked once at launch; a later resize keeps the layout.
 
 ## Script preview
