@@ -1,3 +1,47 @@
+### ✅ [DONE] F48: Draw a full card frame in the run pane of the split layout
+
+> - **Note:** 2026-12-28, Review passed: frame exported only for split run pane broker calls; env override, start card and tabs verified; tests and build check pass
+
+Draw inline `run` cards with a full frame only where they render in the run
+pane of the `split` layout; everywhere else run-pi leaves the card frame to
+`run` as before. The `run` side contract is the `card_frame` setting, exported
+as `RUN_BLOCK_CARD_FRAME`, with values `open` (run default) and `full`.
+
+- Bump: MINOR
+
+Scope:
+- `src/config.py`: key `card_frame` (choice `open|full`, default `full`) stays;
+  it applies only to the run pane of the `split` layout.
+- `src/runcli.py` `build_env` / `RunCli`: export `RUN_BLOCK_CARD_FRAME` from
+  the setting only for the `run` calls of the broker in the run pane of the
+  `split` layout; all other calls (the `START SESSION` card of `RunCli.start`
+  in the launch terminal, the `tabs` layout, host-side calls) get no
+  `RUN_BLOCK_CARD_FRAME` from run-pi.
+- `src/launcher.py` `serve_pane`: enable the frame export when the handoff
+  carries the split panes.
+- A `RUN_BLOCK_CARD_FRAME` already present in the launch environment always
+  passes through unchanged and wins over `card_frame`.
+- No command-line flag; the `run` user config is never read or modified.
+- `README.md` Configuration table: the key applies only to the run pane in
+  `split`; precedence there is environment, then run-pi config, then `full`;
+  elsewhere the `run` configuration applies as without run-pi.
+
+Acceptance criteria:
+- The `START SESSION` card and every `run` call in the `tabs` layout get no
+  `RUN_BLOCK_CARD_FRAME` from run-pi (only one inherited from the launch
+  environment).
+- In `split` the broker's `run` calls get `RUN_BLOCK_CARD_FRAME=full` by
+  default and `open` with `card_frame = open`; an invalid value fails with a
+  clear config error.
+- A `RUN_BLOCK_CARD_FRAME` set in the launch environment passes through
+  unchanged in every case.
+- Tests in `tests/test_runcli.py`, `tests/test_launcher.py` and
+  `tests/test_config.py` cover start, tabs, split default, split `open` and
+  the environment override; README and help tables stay consistent;
+  `python3 build.py --check` and the test suite pass.
+
+---
+
 ### ✅ [DONE] B13: Session menu overrides survive a relaunch
 
 > - **Note:** 2026-12-28, Review passed: overrides cleared at launch, tests cover relaunch and first launch
@@ -361,26 +405,7 @@ Acceptance criteria:
 
 ---
 
-### ✅ [DONE] F31: Print the full script with syntax highlighting before the step card
-
-> - **Depends on:** `B7`
-> - **Note:** 2026-12-27, Review passed: full script printed between SCRIPT borders after window selection and before execute; optional pygmentize highlighting with plain fallbacks; tests and build pass. Release MINOR
-
-Problem: the run window shows the `START STEP` card without the full script that is about to run, so the operator cannot review the whole script before confirming.
-
-Required:
-- Before the interactive step starts, print the full proposed script in the run window, between a top line `--- SCRIPT <ref> ---` and a bottom line of `-` of the same length. `<ref>` is `session/N`, or `--fix <target>` for a fix step. Width follows the terminal, at least 40 columns.
-- Print in `Broker._interactive` in `src/broker.py`, after the run window is selected and before `cli.execute`; keep the printing in a separate helper in `src/`. The script is never truncated or modified.
-- Highlighting: when stdout is a TTY, `NO_COLOR` is unset, and `pygmentize` is in `PATH`, pipe the script through `pygmentize -l bash -f terminal256` (`-l python` for a fix step) and draw the border lines dim. Otherwise, or when `pygmentize` fails, print plain text without an error. `pygmentize` stays an optional dependency; no new flag or config key.
-- Document the optional highlighting and `NO_COLOR` in `README.md`; keep the standard-library-only statement true.
-
-Acceptance criteria:
-- Tests with a stub `pygmentize` in `PATH` cover: highlighted output on a TTY, plain output without a TTY, with `NO_COLOR`, without `pygmentize`, and when it exits non-zero.
-- A broker test checks that the script block is printed after window selection and before `cli.execute`, for a normal step and for a fix step.
-- `python3 build.py`, `python3 build.py --check`, and `sh install.sh --yes >/dev/null` pass.
-
----
-
+- ✅ [DONE] F31: Print the full script with syntax highlighting before the step card — *2026-12-27, Review passed: full script printed between SCRIPT borders after window selection and before execute; optional pygmentize highlighting with plain fallbacks; tests and build pass. Release MINOR* · depends: `B7`
 - ✅ [DONE] F33: Clearer tab labels, key hint wording and prefix highlight — *2026-12-27, Review passed: tab labels, hint words and key-segment prefix highlight verified; tests, build check ok*
 - ✅ [DONE] F28: Session activity indication and goto key instead of automatic focus switching — *2026-12-27, review passed: window states, bells, goto key, focus setting and startup attention verified; 221 tests pass* · depends: `F26`
 - ✅ [DONE] F26: Interactive session menu: checkmarks, inline help, per-session changes, hideable entries — *2026-12-27, review passed: check marks, inline help, per-session state, menu_items verified; follow-up F32 recorded. Bump: MINOR* · depends: `F24`
