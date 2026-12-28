@@ -1,54 +1,15 @@
-### 🔎 [REVIEW] B18: Launcher spawns one tmux process per command
-
-> - **Note:** Post-pane tmux options and bindings run as one batched invocation; launch makes 5 tmux calls; test_launcher ~29s (was ~87s)
-
-Problem: `launcher.launch()` starts a separate `tmux` process for every look
-option and key binding (34 child processes per launch). In the tests each one
-starts the Python fake tmux, so one `launch()` takes about 1.45 s and
-`tests/test_launcher.py` takes most of the suite time (about two thirds of
-130 s); a real launch also pays the process cost.
-
-Impact: slow test feedback; extra process spawns on every launch.
-
-Decision: keep the current failure behavior. `Tmux.execute` already raises
-`TmuxError` on the first failing command, so a batched sequence that stops at
-the first failure changes nothing. Version-dependent options stay selected by
-`tmux.version` (as `key_commands(version)` does), not by ignoring errors.
-
-Scope:
-- `src/launcher.py` (`_run_locked`): run the commands returned by `finish()`
-  except the last (`attach`) as one tmux invocation joined with `;`; pane ids
-  are still resolved before the batch; `attach` stays a separate call with the
-  tty. A failure raises `LauncherError` with the first stderr line, as now.
-- `src/tmuxctl.py`: a helper that joins argv lists with `;` (single place for
-  the join); `Tmux.execute` is reused.
-- `tests/helpers.py`, `tests/test_launcher.py`: read the stub tmux log with
-  batches split back into single commands so existing assertions keep their
-  meaning.
-- `docs/adr/0001-architecture.md`: update the launch sequence description if
-  it mentions per-command calls.
-
-Acceptance criteria:
-- A launch makes a small constant number of tmux invocations (no per-option
-  calls); a test asserts the invocation count.
-- The commands, their order, and the dry-run plan output are unchanged.
-- A failing command in the batch aborts the launch with `LauncherError`.
-- `python3 build.py`, `python3 build.py --check`, `sh install.sh --yes >/dev/null`
-  and the full test suite pass; README/`--help` tables stay consistent.
-- `tests/test_launcher.py` runtime drops substantially.
-
----
-
-### 🎯 [NEXT] F61: Keep the prefix hint letters in the bar text color while the prefix is held
+### 🎯 [NEXT] F61: Keep the hint letter text color when the prefix is held, change only its background
 
 > - **Note:** Bump: PATCH
 
-Wish: while the tmux prefix is held, the hint letters (and the prefix name label) keep the same text color as the rest of the hint word; only their background is the accent, the text is not turned dark.
+Wish: while the tmux prefix is held, the hint letter has the same text color as the other letters of the word (as when the prefix is not held) on a background that contrasts with the held-prefix bar. The prefix name label stays as it is.
 
-Affected: `PREFIX_NAME_STYLE`, `PREFIX_KEY_STYLE` and the comments around them in `src/tmuxctl.py`, the README status line description, tests in `tests/test_tmuxctl.py`.
+Affected: `PREFIX_KEY_STYLE` and the comments around it in `src/tmuxctl.py`, the README status line description, tests in `tests/test_tmuxctl.py`.
 
 Acceptance criteria:
-- `PREFIX_NAME_STYLE` and `PREFIX_KEY_STYLE` set no dark `fg`; the text inherits the bar text color, bold and the accent backgrounds stay.
+- `PREFIX_KEY_STYLE` sets no `fg`; the letter text is the same as with `HINT_KEY_STYLE`, bold stays.
+- Its `bg` is a palette color that differs from the held-prefix bar background (`PREFIX_BAR_BG`) and keeps the light text legible, so it is not the yellow used today.
+- `PREFIX_NAME_STYLE` is unchanged.
 - The README and the comments describe the new look.
 - The repository verification commands and the test suite pass.
 
