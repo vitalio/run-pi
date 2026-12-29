@@ -111,20 +111,18 @@ def set_switch(hold_dir, settings, name, mode):
 
 
 def set_lock(hold_dir, tmux, mode):
-    """Lock the focus on the active window or pane, or unlock it; return the new state.
+    """Lock the focus, or unlock it; return the new state.
 
-    The lock stays on the window or pane that was active when it was set;
-    `on` while locked keeps it there.
+    The lock icon follows the active window or pane; `on` while locked changes nothing.
     """
     current = read_lock(hold_dir)
     on = (current is None) if mode == "toggle" else mode == "on"
     if on and current is None:
-        name = tmux.active_name()
-        tmux.mark_lock(name, True)
-        write_option(hold_dir, LOCK_NAME, name)
+        tmux.mark_lock(True)
+        write_option(hold_dir, LOCK_NAME, "on")
     elif not on and current is not None:
         clear_lock(hold_dir)
-        tmux.mark_lock(current, False)
+        tmux.mark_lock(False)
     return on
 
 
@@ -172,8 +170,8 @@ def ctl_help_text(settings):
                       "window in tabs (shell = on)",
              "zoom": "zoom: zoom the active pane (agent, run or the expanded shell) to "
                      "the whole window and back (split only)",
-             "lock": "lock: lock the focus on the current window or pane (a flag marks "
-                     "it; auto-focus stops switching) until pressed again"}
+             "lock": "lock: lock the focus (a key icon \u26bf marks the active window or pane "
+                     "and follows it; auto-focus stops switching) until pressed again"}
     for action, key_name, chord_name in BINDINGS:
         key = settings[key_name]
         lines.append("  %s %s" % (readable_key(key) if key else "disabled", descr[action]))
@@ -224,9 +222,9 @@ def ctl_help_text(settings):
               "window or pane while a card needs input and the agent afterwards, "
               "leaving copy mode there; "
               "default on in both layouts. The lock key (menu entry lock, ctl set lock) "
-              "keeps the window or pane active at that moment in front: a flag "
-              "\u2691 marks its tab and pane title and auto-focus stops switching until "
-              "the lock is turned off, also after a switch by hand.",
+              "keeps the focus where you put it: a key icon "
+              "\u26bf marks its tab and pane title, follows the active window or pane after "
+              "a switch by hand, and auto-focus stops switching until the lock is turned off.",
               "While the prefix is held the prefix name is highlighted and the keys "
               "turn bold."]
     return "\n".join(lines) + "\n"

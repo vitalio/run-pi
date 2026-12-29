@@ -16,22 +16,33 @@ HISTORY_LIMIT = "50000"
 STATE_OPTION = "@runpi_state"
 # Attention order for the goto key; `running` never asks for the operator.
 ATTENTION_ORDER = ("confirm", "reply")
-# Focus lock: window option (pane option in split) set on the locked window or pane.
+# Focus lock: session option, set while the lock is on. The icon is drawn only
+# on the window or pane in front, so the lock follows the active one.
 LOCK_OPTION = "@runpi_lock"
-# Lock icon: a flag (U+2691), one cell wide in a live tmux like the other
-# candidates (a diamond, a circled dot); wide emoji take two cells.
-LOCK_GLYPH = "\u2691"
-# Icons shown before the name in tabs and pane titles; add later icons here.
-ICONS_FORMAT = "#{?#{%s},%s ,}" % (LOCK_OPTION, LOCK_GLYPH)
+# Lock icon: a squared key (U+26BF), one cell wide in a live tmux; wide emoji
+# such as the padlock (U+1F512) take two cells.
+LOCK_GLYPH = "\u26bf"
+
+
+def icons_format(front):
+    """Icons shown before the name in tabs and pane titles while `front` holds.
+
+    Add later icons here.
+    """
+    return "#{?#{&&:#{%s},%s},%s ,}" % (LOCK_OPTION, front, LOCK_GLYPH)
+
+
+# Icons of a tab that is always in front (the current window tab).
+ICONS_FORMAT = icons_format("1")
 # Tab label: a state mark, the icons, the name, then the state in brackets when one is set.
 # Collapsed tabs (a window that is not current, a hidden pane) start with a low
 # bar like a minimized window (U+2581), one cell wide in a live tmux, so the
 # bar stays aligned; expanded tabs carry no mark.
 COLLAPSED_GLYPH = "\u2581"
 COLLAPSED_MARK = COLLAPSED_GLYPH + " "
-_TAB_LABEL = " %s" + ICONS_FORMAT + "%s#{?#{" + STATE_OPTION + "}, [#{" + STATE_OPTION + "}],} "
-TAB_FORMAT = _TAB_LABEL % (COLLAPSED_MARK, "#W")
-CURRENT_TAB_FORMAT = _TAB_LABEL % ("", "#W")
+_TAB_LABEL = " %s%s%s#{?#{" + STATE_OPTION + "}, [#{" + STATE_OPTION + "}],} "
+TAB_FORMAT = _TAB_LABEL % (COLLAPSED_MARK, "", "#W")
+CURRENT_TAB_FORMAT = _TAB_LABEL % ("", ICONS_FORMAT, "#W")
 # Status line prefix listing every window that has a state.
 _STATE_ITEM = "#{?#{%s},#W: #{%s} | ,}" % (STATE_OPTION, STATE_OPTION)
 STATE_LINE = "#{W:%s,%s}" % (_STATE_ITEM, _STATE_ITEM)
@@ -117,8 +128,6 @@ def _active_style(condition):
 # Split layout: the pane title marks the active pane like the active tab and
 # the other one like an inactive tab. Border lines keep one color.
 PANE_TITLE_STYLE = _active_style("pane_active")
-PANE_BORDER_FORMAT = "#[%s] %s#{%s}#{?#{%s}, [#{%s}],} #[default]" % (
-    PANE_TITLE_STYLE, ICONS_FORMAT, PANE_NAME_OPTION, STATE_OPTION, STATE_OPTION)
 PANE_BORDER_STYLE = "fg=%s" % DRACULA_CURRENT_LINE
 # Split layout tab bar: one tab per named pane in the fixed order agent, run,
 # shell, drawn in the window list entry of the agent window with the same label
@@ -138,6 +147,9 @@ PANE_ZOOM_SHOWN = "#{?window_zoomed_flag,#{pane_active},1}"
 PANE_EXPANDED = "#{?%s,0,%s}" % (HELD_CONDITION, PANE_ZOOM_SHOWN)
 PANE_CURRENT = "#{?%s,0,#{pane_active}}" % HELD_CONDITION
 PANE_TAB_STYLE = _active_style(PANE_CURRENT)
+PANE_ICONS = icons_format(PANE_CURRENT)
+PANE_BORDER_FORMAT = "#[%s] %s#{%s}#{?#{%s}, [#{%s}],} #[default]" % (
+    PANE_TITLE_STYLE, PANE_ICONS, PANE_NAME_OPTION, STATE_OPTION, STATE_OPTION)
 PANE_TAB_MARK = "#{?%s,,%s}" % (PANE_EXPANDED, COLLAPSED_MARK)
 
 
@@ -149,7 +161,7 @@ def _pane_tab(name):
     separator = "" if name == SPLIT_TABS[0] else TAB_SEPARATOR
     return "#{?#{==:#{%s},%s},#[default]%s#[range=user|%s]#[%s]%s#[norange default],}" % (
         PANE_NAME_OPTION, name, separator, name, PANE_TAB_STYLE,
-        _TAB_LABEL % (PANE_TAB_MARK, name))
+        _TAB_LABEL % (PANE_TAB_MARK, PANE_ICONS, name))
 
 
 SPLIT_TAB_FORMAT = "#{?#{==:#{window_name},%s},%s,}" % (
@@ -180,7 +192,7 @@ MENU_TEXT = {
     "auto_end": ("Auto-end", "confirm END STEP when the output is %s"),
     "auto_reopen": ("Auto-reopen", "reopen a completed session without asking"),
     "focus": ("Auto-focus", "show the window or pane that needs input"),
-    "lock": ("Lock focus", "keep the current window or pane until unlocked"),
+    "lock": ("Lock focus", "keep the window or pane in front until unlocked"),
     "settings": ("Settings", "effective values and their sources"),
     "help": ("Help", "key bindings and settings"),
     "quit": ("Quit", "stop the agent and close the session"),
@@ -739,22 +751,9 @@ class Tmux:
         except OSError:
             pass
 
-    def active_name(self):
-        """Name of the current window (tabs) or of its active pane (split)."""
-        name_format = "#{%s}" % PANE_NAME_OPTION if self.panes else "#{window_name}"
-        out = self.execute(self.argv("display-message", "-p", "-t", self.name, name_format),
-                           None)
-        name = out.strip()
-        if name not in (self.panes or (WINDOW_PI, WINDOW_RUN, WINDOW_SHELL)):
-            raise TmuxError("no agent, run or shell window or pane is active")
-        return name
-
-    def mark_lock(self, window, on):
-        """Show (or clear) the lock icon on the tab and pane title of `window`."""
-        scope = "-p" if self.panes else "-w"
-        target = self._target(window)
-        args = [scope, "-t", target, LOCK_OPTION, "1"] if on else \
-            [scope, "-u", "-t", target, LOCK_OPTION]
+    def mark_lock(self, on):
+        """Set (or clear) the session lock option the lock icon follows the front tab by."""
+        args = ["-t", self.name, LOCK_OPTION, "1"] if on else ["-u", "-t", self.name, LOCK_OPTION]
         self.execute(self.argv("set-option", *args), None)
 
     def ring(self, window):

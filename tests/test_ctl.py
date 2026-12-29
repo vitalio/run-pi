@@ -537,45 +537,38 @@ class SessionMenuTest(CtlCase):
         with open(os.path.join(self.tmp, "tmux.log")) as handle:
             return [json.loads(line) for line in handle]
 
-    def test_lock_binds_to_the_active_window_until_turned_off(self):
+    def test_lock_is_a_session_option_until_turned_off(self):
         stub = helpers.make_stub_tmux(self.tmp, tty="run")
         self.assertEqual(self.ctl("-s", "S1", "set", "lock", "--tmux", stub), (0, "lock on\n"))
-        self.assertEqual(runcli.read_lock(self.hold_dir), "run")
-        show, mark = self.lock_calls()
-        self.assertEqual(show, ["-L", "run-pi-S1", "display-message", "-p", "-t", "run-pi-S1",
-                                "#{window_name}"])
-        self.assertEqual(mark, ["-L", "run-pi-S1", "set-option", "-w", "-t", "run-pi-S1:run",
+        self.assertIsNotNone(runcli.read_lock(self.hold_dir))
+        (mark,) = self.lock_calls()
+        self.assertEqual(mark, ["-L", "run-pi-S1", "set-option", "-t", "run-pi-S1",
                                 "@runpi_lock", "1"])
         stub = helpers.make_stub_tmux(self.tmp, tty="agent")
         self.assertEqual(self.ctl("-s", "S1", "set", "lock", "on", "--tmux", stub),
                          (0, "lock on\n"))
-        self.assertEqual((runcli.read_lock(self.hold_dir), len(self.lock_calls())), ("run", 2))
+        self.assertEqual(len(self.lock_calls()), 1)
+        self.assertIsNotNone(runcli.read_lock(self.hold_dir))
         self.ctl("-s", "S1", "menu", *self.flags)
         self.assertTrue(self.labels()[8].startswith("\u2713 Lock focus - "))
         self.assertEqual(self.ctl("-s", "S1", "set", "lock", "--tmux", stub), (0, "lock off\n"))
         self.assertIsNone(runcli.read_lock(self.hold_dir))
-        self.assertEqual(self.lock_calls()[-1], ["-L", "run-pi-S1", "set-option", "-w", "-u",
-                                                 "-t", "run-pi-S1:run", "@runpi_lock"])
+        self.assertEqual(self.lock_calls()[-1], ["-L", "run-pi-S1", "set-option", "-u",
+                                                 "-t", "run-pi-S1", "@runpi_lock"])
         self.assertEqual(self.ctl("-s", "S1", "set", "lock", "off", "--tmux", stub),
                          (0, "lock off\n"))
 
-    def test_lock_in_split_marks_the_active_pane(self):
+    def test_lock_in_split_sets_the_same_session_option(self):
         stub = helpers.make_stub_tmux(self.tmp, tty="agent")
         flags = ["--tmux", stub, "--panes", "%3,%4"]
         self.assertEqual(self.ctl("-s", "S1", "set", "lock", "on", *flags), (0, "lock on\n"))
-        show, mark = self.lock_calls()
-        self.assertEqual(show[-1], "#{@runpi_name}")
-        self.assertEqual(mark[2:], ["set-option", "-p", "-t", "%3", "@runpi_lock", "1"])
+        (mark,) = self.lock_calls()
+        self.assertEqual(mark[2:], ["set-option", "-t", "run-pi-S1", "@runpi_lock", "1"])
         self.assertEqual(self.ctl("-s", "S1", "set", "lock", *flags), (0, "lock off\n"))
         self.assertEqual(self.lock_calls()[-1][2:],
-                         ["set-option", "-p", "-u", "-t", "%3", "@runpi_lock"])
+                         ["set-option", "-u", "-t", "run-pi-S1", "@runpi_lock"])
 
-    def test_lock_without_a_known_active_window_changes_nothing(self):
-        stub = helpers.make_stub_tmux(self.tmp, tty="collapsed")
-        with contextlib.redirect_stderr(io.StringIO()) as err:
-            self.assertEqual(self.ctl("-s", "S1", "set", "lock", "--tmux", stub), (2, ""))
-        self.assertIn("no agent, run or shell", err.getvalue())
-        self.assertIsNone(runcli.read_lock(self.hold_dir))
+    def test_lock_rejects_setting_flags(self):
         with contextlib.redirect_stderr(io.StringIO()) as err:
             self.assertEqual(self.ctl("-s", "S1", "set", "lock", "--focus", "auto")[0], 2)
         self.assertIn("accepted flags: --panes, --tmux", err.getvalue())

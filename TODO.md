@@ -1,6 +1,6 @@
-### 🎯 [NEXT] F64: Move the focus lock flag with the active window or pane
+### 🔎 [REVIEW] F64: Move the focus lock flag with the active window or pane
 
-> - **Note:** Bump: MINOR
+> - **Note:** Lock icon follows the active window or pane; icon is U+26BF
 
 Problem: the focus lock stays bound to the window or pane that was active when it was set. After the operator switches by hand the flag stays on the old tab or pane while auto-focus is off everywhere, so the flag does not show where the focus is held. Wish: the lock follows the active window (`tabs`) or pane (`split`), and the flag always marks the one in front. Design context: `docs/adr/0001-architecture.md` (Focus lock) and README Window states describe the current binding to the window or pane and must change with it.
 

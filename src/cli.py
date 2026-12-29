@@ -36,7 +36,7 @@ _COMMANDS = [
     ("ctl -s S sticky [on|off]", "Hold every step on/off; no argument toggles."),
     ("ctl -s S set NAME [on|off]", "Switch auto_start, auto_end, auto_reopen, focus or "
      "lock for this session only; no argument toggles (auto_end uses auto_end_bytes, or "
-     "20000 (<20KB) when it is 0; lock binds to the active window or pane)."),
+     "20000 (<20KB) when it is 0; lock icon follows the active window or pane)."),
     ("ctl -s S menu", "Open the session menu with live state (menu key); takes the key flags, "
      "--menu-items, the --auto-* flags and --focus."),
     ("ctl -s S help", "Print the key help (menu Help entry; takes --hold-key/--menu-key)."),
@@ -141,10 +141,10 @@ _NOTES = [
     "panes itself (run while a card needs input, agent afterwards), selects the pane "
     "and leaves copy mode there so the newest output shows; focus = manual "
     "never switches, and the menu entry focus (ctl set focus) switches it for the "
-    "running session. The lock key (menu entry lock, ctl set lock) locks the focus on the "
-    "window or pane active at that moment: the broker stops switching and scrolling, a "
-    "flag (\u2691) marks its tab and pane title, and the lock stays, also after a switch "
-    "by hand, until it is turned off.",
+    "running session. The lock key (menu entry lock, ctl set lock) locks the focus: "
+    "the broker stops switching and scrolling, and a key icon (\u26bf) marks the tab and "
+    "pane title in front; it follows the active window or pane, also after a switch by "
+    "hand, until the lock is turned off.",
     "In layout = split the status line draws a tab per pane (agent, run) with "
     "the same labels and look as in tabs: an expanded tab (shown in a pane) starts "
     "with a window mark and a collapsed one (hidden while the window is zoomed on the "

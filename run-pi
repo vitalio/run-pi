@@ -298,7 +298,7 @@ DONE_NAME = "completed"
 # Pid and start time of the `run` child of the running step (host-only).
 STEP_PID_NAME = "step-pid"
 OPTION_PREFIX = "opt-"
-# Focus lock: an `opt-` file (cleared at launch) naming the locked window or pane.
+# Focus lock: an `opt-` file (cleared at launch) set while the focus lock is on.
 LOCK_NAME = "lock"
 # Settings the session menu may change for the running session only.
 SESSION_OPTIONS = ("auto_start", "auto_end_bytes", "auto_reopen", "focus")
@@ -382,7 +382,7 @@ def write_option(hold_dir, key, value):
 
 
 def read_lock(hold_dir):
-    """Name of the window or pane the focus is locked on, or None."""
+    """Lock file content while the focus lock is on, else None."""
     try:
         with open(os.path.join(hold_dir, OPTION_PREFIX + LOCK_NAME), encoding="ascii") as handle:
             return handle.read().strip() or None
@@ -1472,22 +1472,33 @@ HISTORY_LIMIT = "50000"
 STATE_OPTION = "@runpi_state"
 # Attention order for the goto key; `running` never asks for the operator.
 ATTENTION_ORDER = ("confirm", "reply")
-# Focus lock: window option (pane option in split) set on the locked window or pane.
+# Focus lock: session option, set while the lock is on. The icon is drawn only
+# on the window or pane in front, so the lock follows the active one.
 LOCK_OPTION = "@runpi_lock"
-# Lock icon: a flag (U+2691), one cell wide in a live tmux like the other
-# candidates (a diamond, a circled dot); wide emoji take two cells.
-LOCK_GLYPH = "\u2691"
-# Icons shown before the name in tabs and pane titles; add later icons here.
-ICONS_FORMAT = "#{?#{%s},%s ,}" % (LOCK_OPTION, LOCK_GLYPH)
+# Lock icon: a squared key (U+26BF), one cell wide in a live tmux; wide emoji
+# such as the padlock (U+1F512) take two cells.
+LOCK_GLYPH = "\u26bf"
+
+
+def icons_format(front):
+    """Icons shown before the name in tabs and pane titles while `front` holds.
+
+    Add later icons here.
+    """
+    return "#{?#{&&:#{%s},%s},%s ,}" % (LOCK_OPTION, front, LOCK_GLYPH)
+
+
+# Icons of a tab that is always in front (the current window tab).
+ICONS_FORMAT = icons_format("1")
 # Tab label: a state mark, the icons, the name, then the state in brackets when one is set.
 # Collapsed tabs (a window that is not current, a hidden pane) start with a low
 # bar like a minimized window (U+2581), one cell wide in a live tmux, so the
 # bar stays aligned; expanded tabs carry no mark.
 COLLAPSED_GLYPH = "\u2581"
 COLLAPSED_MARK = COLLAPSED_GLYPH + " "
-_TAB_LABEL = " %s" + ICONS_FORMAT + "%s#{?#{" + STATE_OPTION + "}, [#{" + STATE_OPTION + "}],} "
-TAB_FORMAT = _TAB_LABEL % (COLLAPSED_MARK, "#W")
-CURRENT_TAB_FORMAT = _TAB_LABEL % ("", "#W")
+_TAB_LABEL = " %s%s%s#{?#{" + STATE_OPTION + "}, [#{" + STATE_OPTION + "}],} "
+TAB_FORMAT = _TAB_LABEL % (COLLAPSED_MARK, "", "#W")
+CURRENT_TAB_FORMAT = _TAB_LABEL % ("", ICONS_FORMAT, "#W")
 # Status line prefix listing every window that has a state.
 _STATE_ITEM = "#{?#{%s},#W: #{%s} | ,}" % (STATE_OPTION, STATE_OPTION)
 STATE_LINE = "#{W:%s,%s}" % (_STATE_ITEM, _STATE_ITEM)
@@ -1573,8 +1584,6 @@ def _active_style(condition):
 # Split layout: the pane title marks the active pane like the active tab and
 # the other one like an inactive tab. Border lines keep one color.
 PANE_TITLE_STYLE = _active_style("pane_active")
-PANE_BORDER_FORMAT = "#[%s] %s#{%s}#{?#{%s}, [#{%s}],} #[default]" % (
-    PANE_TITLE_STYLE, ICONS_FORMAT, PANE_NAME_OPTION, STATE_OPTION, STATE_OPTION)
 PANE_BORDER_STYLE = "fg=%s" % DRACULA_CURRENT_LINE
 # Split layout tab bar: one tab per named pane in the fixed order agent, run,
 # shell, drawn in the window list entry of the agent window with the same label
@@ -1594,6 +1603,9 @@ PANE_ZOOM_SHOWN = "#{?window_zoomed_flag,#{pane_active},1}"
 PANE_EXPANDED = "#{?%s,0,%s}" % (HELD_CONDITION, PANE_ZOOM_SHOWN)
 PANE_CURRENT = "#{?%s,0,#{pane_active}}" % HELD_CONDITION
 PANE_TAB_STYLE = _active_style(PANE_CURRENT)
+PANE_ICONS = icons_format(PANE_CURRENT)
+PANE_BORDER_FORMAT = "#[%s] %s#{%s}#{?#{%s}, [#{%s}],} #[default]" % (
+    PANE_TITLE_STYLE, PANE_ICONS, PANE_NAME_OPTION, STATE_OPTION, STATE_OPTION)
 PANE_TAB_MARK = "#{?%s,,%s}" % (PANE_EXPANDED, COLLAPSED_MARK)
 
 
@@ -1605,7 +1617,7 @@ def _pane_tab(name):
     separator = "" if name == SPLIT_TABS[0] else TAB_SEPARATOR
     return "#{?#{==:#{%s},%s},#[default]%s#[range=user|%s]#[%s]%s#[norange default],}" % (
         PANE_NAME_OPTION, name, separator, name, PANE_TAB_STYLE,
-        _TAB_LABEL % (PANE_TAB_MARK, name))
+        _TAB_LABEL % (PANE_TAB_MARK, PANE_ICONS, name))
 
 
 SPLIT_TAB_FORMAT = "#{?#{==:#{window_name},%s},%s,}" % (
@@ -1636,7 +1648,7 @@ MENU_TEXT = {
     "auto_end": ("Auto-end", "confirm END STEP when the output is %s"),
     "auto_reopen": ("Auto-reopen", "reopen a completed session without asking"),
     "focus": ("Auto-focus", "show the window or pane that needs input"),
-    "lock": ("Lock focus", "keep the current window or pane until unlocked"),
+    "lock": ("Lock focus", "keep the window or pane in front until unlocked"),
     "settings": ("Settings", "effective values and their sources"),
     "help": ("Help", "key bindings and settings"),
     "quit": ("Quit", "stop the agent and close the session"),
@@ -2195,22 +2207,9 @@ class Tmux:
         except OSError:
             pass
 
-    def active_name(self):
-        """Name of the current window (tabs) or of its active pane (split)."""
-        name_format = "#{%s}" % PANE_NAME_OPTION if self.panes else "#{window_name}"
-        out = self.execute(self.argv("display-message", "-p", "-t", self.name, name_format),
-                           None)
-        name = out.strip()
-        if name not in (self.panes or (WINDOW_PI, WINDOW_RUN, WINDOW_SHELL)):
-            raise TmuxError("no agent, run or shell window or pane is active")
-        return name
-
-    def mark_lock(self, window, on):
-        """Show (or clear) the lock icon on the tab and pane title of `window`."""
-        scope = "-p" if self.panes else "-w"
-        target = self._target(window)
-        args = [scope, "-t", target, LOCK_OPTION, "1"] if on else \
-            [scope, "-u", "-t", target, LOCK_OPTION]
+    def mark_lock(self, on):
+        """Set (or clear) the session lock option the lock icon follows the front tab by."""
+        args = ["-t", self.name, LOCK_OPTION, "1"] if on else ["-u", "-t", self.name, LOCK_OPTION]
         self.execute(self.argv("set-option", *args), None)
 
     def ring(self, window):
@@ -2804,20 +2803,18 @@ def set_switch(hold_dir, settings, name, mode):
 
 
 def set_lock(hold_dir, tmux, mode):
-    """Lock the focus on the active window or pane, or unlock it; return the new state.
+    """Lock the focus, or unlock it; return the new state.
 
-    The lock stays on the window or pane that was active when it was set;
-    `on` while locked keeps it there.
+    The lock icon follows the active window or pane; `on` while locked changes nothing.
     """
     current = read_lock(hold_dir)
     on = (current is None) if mode == "toggle" else mode == "on"
     if on and current is None:
-        name = tmux.active_name()
-        tmux.mark_lock(name, True)
-        write_option(hold_dir, LOCK_NAME, name)
+        tmux.mark_lock(True)
+        write_option(hold_dir, LOCK_NAME, "on")
     elif not on and current is not None:
         clear_lock(hold_dir)
-        tmux.mark_lock(current, False)
+        tmux.mark_lock(False)
     return on
 
 
@@ -2865,8 +2862,8 @@ def ctl_help_text(settings):
                       "window in tabs (shell = on)",
              "zoom": "zoom: zoom the active pane (agent, run or the expanded shell) to "
                      "the whole window and back (split only)",
-             "lock": "lock: lock the focus on the current window or pane (a flag marks "
-                     "it; auto-focus stops switching) until pressed again"}
+             "lock": "lock: lock the focus (a key icon \u26bf marks the active window or pane "
+                     "and follows it; auto-focus stops switching) until pressed again"}
     for action, key_name, chord_name in BINDINGS:
         key = settings[key_name]
         lines.append("  %s %s" % (readable_key(key) if key else "disabled", descr[action]))
@@ -2917,9 +2914,9 @@ def ctl_help_text(settings):
               "window or pane while a card needs input and the agent afterwards, "
               "leaving copy mode there; "
               "default on in both layouts. The lock key (menu entry lock, ctl set lock) "
-              "keeps the window or pane active at that moment in front: a flag "
-              "\u2691 marks its tab and pane title and auto-focus stops switching until "
-              "the lock is turned off, also after a switch by hand.",
+              "keeps the focus where you put it: a key icon "
+              "\u26bf marks its tab and pane title, follows the active window or pane after "
+              "a switch by hand, and auto-focus stops switching until the lock is turned off.",
               "While the prefix is held the prefix name is highlighted and the keys "
               "turn bold."]
     return "\n".join(lines) + "\n"
@@ -3206,7 +3203,7 @@ _COMMANDS = [
     ("ctl -s S sticky [on|off]", "Hold every step on/off; no argument toggles."),
     ("ctl -s S set NAME [on|off]", "Switch auto_start, auto_end, auto_reopen, focus or "
      "lock for this session only; no argument toggles (auto_end uses auto_end_bytes, or "
-     "20000 (<20KB) when it is 0; lock binds to the active window or pane)."),
+     "20000 (<20KB) when it is 0; lock icon follows the active window or pane)."),
     ("ctl -s S menu", "Open the session menu with live state (menu key); takes the key flags, "
      "--menu-items, the --auto-* flags and --focus."),
     ("ctl -s S help", "Print the key help (menu Help entry; takes --hold-key/--menu-key)."),
@@ -3311,10 +3308,10 @@ _NOTES = [
     "panes itself (run while a card needs input, agent afterwards), selects the pane "
     "and leaves copy mode there so the newest output shows; focus = manual "
     "never switches, and the menu entry focus (ctl set focus) switches it for the "
-    "running session. The lock key (menu entry lock, ctl set lock) locks the focus on the "
-    "window or pane active at that moment: the broker stops switching and scrolling, a "
-    "flag (\u2691) marks its tab and pane title, and the lock stays, also after a switch "
-    "by hand, until it is turned off.",
+    "running session. The lock key (menu entry lock, ctl set lock) locks the focus: "
+    "the broker stops switching and scrolling, and a key icon (\u26bf) marks the tab and "
+    "pane title in front; it follows the active window or pane, also after a switch by "
+    "hand, until the lock is turned off.",
     "In layout = split the status line draws a tab per pane (agent, run) with "
     "the same labels and look as in tabs: an expanded tab (shown in a pane) starts "
     "with a window mark and a collapsed one (hidden while the window is zoomed on the "

@@ -105,22 +105,29 @@ class AttentionTest(helpers.TmpDirCase):
     def test_tab_format_reads_the_state_option(self):
         self.assertIn("#{@runpi_state}", tmuxctl.TAB_FORMAT)
         self.assertIn("#{@runpi_state}", tmuxctl.STATE_LINE)
-        self.assertTrue(tmuxctl.TAB_FORMAT.startswith(" \u2581 " + tmuxctl.ICONS_FORMAT + "#W"))
+        self.assertTrue(tmuxctl.TAB_FORMAT.startswith(" \u2581 #W"))
         self.assertTrue(tmuxctl.CURRENT_TAB_FORMAT.startswith(" " + tmuxctl.ICONS_FORMAT + "#W"))
 
     def test_lock_icon_is_one_cell_and_shared_by_tabs_and_titles(self):
-        self.assertEqual(tmuxctl.ICONS_FORMAT, "#{?#{@runpi_lock},\u2691 ,}")
         glyph = tmuxctl.LOCK_GLYPH
+        self.assertEqual(tmuxctl.ICONS_FORMAT, "#{?#{&&:#{@runpi_lock},1},%s ,}" % glyph)
         self.assertEqual(len(glyph), 1)
         self.assertNotIn(unicodedata.east_asian_width(glyph), ("W", "F"))
-        for name, want in (("TAB_FORMAT", 1), ("CURRENT_TAB_FORMAT", 1),
-                           ("PANE_BORDER_FORMAT", 1)):
+        for name, text, want in (("TAB_FORMAT", tmuxctl.TAB_FORMAT, 0),
+                                 ("CURRENT_TAB_FORMAT", tmuxctl.CURRENT_TAB_FORMAT, 1)):
             with self.subTest(name=name):
-                self.assertEqual(getattr(tmuxctl, name).count(tmuxctl.ICONS_FORMAT), want)
-        self.assertEqual(tmuxctl.SPLIT_TAB_FORMAT.count(tmuxctl.ICONS_FORMAT),
+                self.assertEqual(text.count(glyph), want)
+        self.assertEqual(tmuxctl.PANE_BORDER_FORMAT.count(tmuxctl.PANE_ICONS), 1)
+        self.assertEqual(tmuxctl.SPLIT_TAB_FORMAT.count(tmuxctl.PANE_ICONS),
                          2 * len(tmuxctl.SPLIT_TABS) * 2)
         self.assertEqual(tmuxctl.SPLIT_TAB_FORMAT.count(glyph),
-                         tmuxctl.SPLIT_TAB_FORMAT.count(tmuxctl.ICONS_FORMAT))
+                         tmuxctl.SPLIT_TAB_FORMAT.count(tmuxctl.PANE_ICONS))
+
+    def test_lock_icon_follows_the_front_window_or_pane(self):
+        self.assertIn("#{@runpi_lock}", tmuxctl.PANE_ICONS)
+        self.assertIn(tmuxctl.PANE_CURRENT, tmuxctl.PANE_ICONS)
+        self.assertNotIn("window_active", tmuxctl.PANE_ICONS)
+        self.assertNotIn(tmuxctl.LOCK_GLYPH, tmuxctl.TAB_FORMAT)
 
     def test_only_collapsed_tabs_carry_a_one_cell_glyph(self):
         self.assertFalse(hasattr(tmuxctl, "EXPANDED_GLYPH"))
@@ -422,9 +429,9 @@ class SplitLayoutTest(helpers.TmpDirCase):
     def test_tabs_layout_keeps_window_tabs(self):
         look = tmuxctl.Tmux("S1").look_commands(defaults())
         opts = {c[-2]: c[-1] for c in look if c[3] == "set-option"}
-        label = " " + tmuxctl.ICONS_FORMAT + "#W#{?#{@runpi_state}, [#{@runpi_state}],} "
-        self.assertEqual(tmuxctl.TAB_FORMAT, " \u2581 " + label[1:])
-        self.assertEqual(tmuxctl.CURRENT_TAB_FORMAT, label)
+        label = "#W#{?#{@runpi_state}, [#{@runpi_state}],} "
+        self.assertEqual(tmuxctl.TAB_FORMAT, " \u2581 " + label)
+        self.assertEqual(tmuxctl.CURRENT_TAB_FORMAT, " " + tmuxctl.ICONS_FORMAT + label)
         self.assertEqual(opts["window-status-separator"], tmuxctl.TAB_SEPARATOR)
         self.assertEqual(opts["window-status-format"], tmuxctl.TAB_FORMAT)
         self.assertEqual(opts["window-status-current-format"], tmuxctl.CURRENT_TAB_FORMAT)
@@ -437,7 +444,7 @@ class SplitLayoutTest(helpers.TmpDirCase):
         loops = []
         for tab in ("agent", "run", "shell"):
             label = tmuxctl.TAB_FORMAT.replace(tmuxctl.COLLAPSED_MARK, tmuxctl.PANE_TAB_MARK, 1)
-            label = label.replace("#W", tab)
+            label = label.replace("#W", tmuxctl.PANE_ICONS + tab)
             sep = "" if tab == "agent" else tmuxctl.TAB_SEPARATOR
             item = "#{?#{==:%s,%s},#[default]%s#[range=user|%s]#[%s]%s#[norange default],}" % (
                 name, tab, sep, tab, tmuxctl.PANE_TAB_STYLE, label)

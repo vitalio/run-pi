@@ -288,18 +288,24 @@ Starting a session with a card and a machine-readable result needs
   action (token-authenticated, strict key list); it carries no settings. The
   run tab follows the card phase that `run` reports
   (`docs/adr/0003-card-phase.md`), so auto-confirmed cards show no `confirm`.
-- Focus lock: the lock key, the menu entry `lock` and `ctl set lock` store the
-  name of the window (`tabs`) or pane (`split`) active at that moment in the
-  host state directory (an `opt-` file, cleared at launch like the other
-  session switches) and set the option `@runpi_lock` on it. While the file
+- Focus lock: the lock key, the menu entry `lock` and `ctl set lock` set the
+  session option `@runpi_lock` and a marker in the host state directory (an
+  `opt-` file, cleared at launch like the other session switches). While the file
   exists the broker neither switches nor scrolls; `focus` keeps only `manual`
   and `auto`, so the lock is a separate host-side switch and the socket
-  protocol still carries no settings. Binding the lock to the window or pane
-  instead of the current view keeps it in place after a switch by hand. Tab
-  and pane title formats read their icons from one shared format
-  (`ICONS_FORMAT`); the lock icon is a flag (U+2691), one cell wide in a live
-  tmux; wide emoji were rejected because they take two cells and shift the
-  tab labels.
+  protocol still carries no settings. The lock follows the active
+  window (`tabs`) or pane (`split`): the icon is drawn only where the tab or
+  pane title formats find the window or pane in front (the current-window
+  tab format for window tabs, the pane that is active outside the holding window
+  for pane tabs and titles), so a switch by hand moves it without any hook or
+  per-window state and no mark is left behind. An earlier design bound the
+  option to the window or pane active when the lock was set; the flag then
+  stayed on the old tab. Tab and pane title formats read their icons from one
+  shared format (`icons_format`). The lock icon is a squared key (U+26BF):
+  in a live tmux 3.4 the cursor advanced one cell for it (as for U+2691 and
+  U+26B7), but two for the padlock emoji (U+1F512), which would shift the tab
+  labels. Rendering in the operator terminal font is not covered by that
+  check; the icon is defined once, as `LOCK_GLYPH`.
 
 ### Window layout
 

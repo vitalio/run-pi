@@ -83,7 +83,7 @@ run-pi --update --check
 | `ctl -s S goto` | Select the window that needs attention: confirm first, then reply; nothing happens when none waits (goto key). |
 | `ctl -s S interrupt` | Send SIGINT to the run process of the running step (interrupt key, after a confirmation); prints 'no running step' and sends nothing when none runs. Needs run 0.79.0 or newer to stop the step. |
 | `ctl -s S sticky [on\|off]` | Hold every step on/off; no argument toggles. |
-| `ctl -s S set NAME [on\|off]` | Switch auto_start, auto_end, auto_reopen, focus or lock for this session only; no argument toggles (auto_end uses auto_end_bytes, or 20000 (<20KB) when it is 0; lock binds to the active window or pane). |
+| `ctl -s S set NAME [on\|off]` | Switch auto_start, auto_end, auto_reopen, focus or lock for this session only; no argument toggles (auto_end uses auto_end_bytes, or 20000 (<20KB) when it is 0; lock icon follows the active window or pane). |
 | `ctl -s S menu` | Open the session menu with live state (menu key); takes the key flags, --menu-items, the --auto-* flags and --focus. |
 | `ctl -s S help` | Print the key help (menu Help entry; takes --hold-key/--menu-key). |
 | `ctl -s S config` | Print the settings like 'config'; a value changed from the menu shows the source session (menu Settings entry; takes --KEY VALUE flags). |
@@ -375,14 +375,15 @@ mistaken for a hang.
 
 The lock key (`lock_key`, default `l` after the prefix; `lock_chord` for a
 prefix-less binding; also the menu entry `lock` and
-`run-pi ctl -s SESSION set lock [on|off]`) locks the focus on the window
-(`tabs`) or pane (`split`) that is active at that moment: while the lock is on
-the broker neither switches windows or panes nor scrolls, even with
-`focus = auto`. The lock stays on that window or pane, also after you switch
-by hand, until it is turned off with the same key; `focus` keeps its own
-value. A flag (`⚑`, one cell wide) marks the locked tab and, in `split`,
-the locked pane title; the menu entry shows a check mark while it is on. The
-lock lives in the host state directory and a launch clears it.
+`run-pi ctl -s SESSION set lock [on|off]`) locks the focus: while
+the lock is on the broker neither switches windows or panes nor scrolls, even
+with `focus = auto`. A key icon (`⚿`, one cell wide) marks the window tab
+(`tabs`) or pane tab and title (`split`) in front. The icon follows the
+active window or pane, so a switch by hand moves it and leaves no mark on the
+previous one; the lock stays on until it is turned off with the same key, which
+clears the icon. `focus` keeps its own value. The menu entry shows a check mark
+while it is on. The lock lives in the host state directory and a launch clears
+it.
 
 `run` itself reports when a card waits: every step and reopen call gets a pipe
 named by `RUN_BLOCK_PHASE_FD`, on which `run` writes each card phase

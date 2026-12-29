@@ -15,7 +15,7 @@ DONE_NAME = "completed"
 # Pid and start time of the `run` child of the running step (host-only).
 STEP_PID_NAME = "step-pid"
 OPTION_PREFIX = "opt-"
-# Focus lock: an `opt-` file (cleared at launch) naming the locked window or pane.
+# Focus lock: an `opt-` file (cleared at launch) set while the focus lock is on.
 LOCK_NAME = "lock"
 # Settings the session menu may change for the running session only.
 SESSION_OPTIONS = ("auto_start", "auto_end_bytes", "auto_reopen", "focus")
@@ -99,7 +99,7 @@ def write_option(hold_dir, key, value):
 
 
 def read_lock(hold_dir):
-    """Name of the window or pane the focus is locked on, or None."""
+    """Lock file content while the focus lock is on, else None."""
     try:
         with open(os.path.join(hold_dir, OPTION_PREFIX + LOCK_NAME), encoding="ascii") as handle:
             return handle.read().strip() or None
