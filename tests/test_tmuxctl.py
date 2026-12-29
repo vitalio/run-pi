@@ -714,6 +714,24 @@ class BatchTest(unittest.TestCase):
         self.assertEqual(tmux.batch([tmux.argv("a", "1"), tmux.argv("b")]),
                          ["tm", "-L", "run-pi-S1", "a", "1", ";", "b"])
 
+    def test_batches_split_a_long_plan_in_order(self):
+        tmux = tmuxctl.Tmux("s1")
+        commands = [tmux.argv("set-option", "x" * 100, str(i)) for i in range(10)]
+        self.assertEqual(tmux.batches(commands, limit=100000), [tmux.batch(commands)])
+        parts = tmux.batches(commands, limit=500)
+        self.assertGreater(len(parts), 1)
+        for argv in parts:
+            self.assertLessEqual(sum(len(a) + 1 for a in argv), 500)
+        rebuilt = [c for argv in parts for c in helpers.split_batch(argv[1:])]
+        self.assertEqual(rebuilt, [c[1:] for c in commands])
+        self.assertEqual(len(tmux.batches(commands, limit=1)), len(commands))
+
+    def test_default_plan_batches_fit_the_tmux_command_line(self):
+        tmux = tmuxctl.Tmux("s1", panes={"agent": "%0", "run": "%1", "shell": "%2"})
+        commands = tmux.look_commands(defaults(), xclip=True)
+        for argv in tmux.batches(commands):
+            self.assertLess(sum(len(a.encode("utf-8")) + 1 for a in argv), 16000)
+
     def test_batch_rejects_empty_or_foreign_commands(self):
         from tmuxctl import Tmux
         tmux = Tmux("S1", "tm")

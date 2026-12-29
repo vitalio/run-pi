@@ -398,7 +398,8 @@ def _run_locked(layout, settings, runcli, env, contract, plan, tmux, run_bin,
             tmux.execute(start[-1], child)
             commands = finish(panes_from(heads[0], run, *heads[1:]) if split else None)
             if len(commands) > 1:
-                tmux.execute(tmux.batch(commands[:-1]), child)
+                for argv in tmux.batches(commands[:-1]):
+                    tmux.execute(argv, child)
         except TmuxError as exc:
             raise LauncherError(str(exc))
         return subprocess.run(commands[-1], env=child, stdin=tty).returncode

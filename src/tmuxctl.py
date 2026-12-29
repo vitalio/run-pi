@@ -13,6 +13,9 @@ WINDOW_SHELL = "shell"
 WINDOW_HOLD = "collapsed"
 CSI_U_VERSION = (3, 5)
 HISTORY_LIMIT = "50000"
+# tmux refuses a command line above about 16 KB ("command too long"); a batch
+# is split into invocations of at most this many argv bytes.
+BATCH_BYTES = 12000
 STATE_OPTION = "@runpi_state"
 # Attention order for the goto key; `running` never asks for the operator.
 ATTENTION_ORDER = ("confirm", "reply")
@@ -628,6 +631,21 @@ class Tmux:
         if not commands or any(c[:len(prefix)] != prefix for c in commands):
             raise ValueError("batch needs argv lists of %s" % self.name)
         return self.argv(*_chain([c[len(prefix):] for c in commands]))
+
+    def batches(self, commands, limit=BATCH_BYTES):
+        """`batch` argvs covering `commands` in order, each within `limit` argv bytes.
+
+        A single command above `limit` still gets an invocation of its own.
+        """
+        groups, size = [], 0
+        for command in commands:
+            cost = sum(len(a.encode("utf-8")) + 1 for a in command) + 2
+            if not groups or size + cost > limit:
+                groups.append([])
+                size = 0
+            groups[-1].append(command)
+            size += cost
+        return [self.batch(group) for group in groups]
 
     def execute(self, argv, env):
         try:
