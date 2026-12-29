@@ -1,3 +1,25 @@
+### ✅ [DONE] F72: Append a caller help file to the help popup
+
+> - **Depends on:** `F71`, `F69`
+> - **Note:** 2026-12-29, review passed: help_file appended after built-in help, validated at launch, vanished file shows a notice; tests and build checks pass
+
+Wish: a wrapper that launches run-pi can show its own help text in the help popup, so operators see the wrapper commands next to the run-pi keys.
+
+Agreed:
+- Setting `help_file` (flag `--help-file PATH`, config key `help_file`, default none), read on the host like the other settings; the container socket protocol carries no settings action.
+- The text is appended after the built-in help; it never replaces it, so the key list always matches the real bindings. The file is plain text or Markdown and goes through the same viewer and styling as the built-in help.
+- The file is read when the help opens, so a wrapper may update it during the session. The popup command and `run-pi ctl -s SESSION help` receive the path the way they receive the key settings.
+- A missing or unreadable file, invalid UTF-8, or a file above a stated size limit fails at launch with an explicit error naming the path; a file that disappears later shows a one-line notice instead of the appended text.
+
+Affected: `src/config.py` (`SCHEMA`), `src/cli.py` (flag, help row), `src/ctl.py` (help output), `src/tmuxctl.py` (help popup command, menu help entry), README tables and the help section, `docs/adr/0001-architecture.md`, tests; README parity tests pass.
+
+Acceptance criteria:
+- With `--help-file` the help popup and `ctl help` show the built-in help followed by the file text; without it nothing changes.
+- Invalid or missing files fail at launch with a clear message; the size limit and the behavior for a vanished file are covered by tests.
+- `ctl config` shows `help_file` with its source; the repository verification commands and the test suite pass.
+
+---
+
 ### ✅ [DONE] F70: Add a label setting to replace the run-pi name shown in the session
 
 > - **Note:** 2026-12-29, review passed: label shown in status line, menu title, quit prompt and exit message; escaped per tmux expansion; invalid values fail at launch; tests and checks pass; released v0.39.0
@@ -403,47 +425,7 @@ Acceptance criteria:
 
 ---
 
-### ✅ [DONE] B18: Launcher spawns one tmux process per command
-
-> - **Note:** 2026-12-29, review passed: one batched tmux call for post-pane commands, constant invocation count tested, failure aborts launch, suite green
-
-Problem: `launcher.launch()` starts a separate `tmux` process for every look
-option and key binding (34 child processes per launch). In the tests each one
-starts the Python fake tmux, so one `launch()` takes about 1.45 s and
-`tests/test_launcher.py` takes most of the suite time (about two thirds of
-130 s); a real launch also pays the process cost.
-
-Impact: slow test feedback; extra process spawns on every launch.
-
-Decision: keep the current failure behavior. `Tmux.execute` already raises
-`TmuxError` on the first failing command, so a batched sequence that stops at
-the first failure changes nothing. Version-dependent options stay selected by
-`tmux.version` (as `key_commands(version)` does), not by ignoring errors.
-
-Scope:
-- `src/launcher.py` (`_run_locked`): run the commands returned by `finish()`
-  except the last (`attach`) as one tmux invocation joined with `;`; pane ids
-  are still resolved before the batch; `attach` stays a separate call with the
-  tty. A failure raises `LauncherError` with the first stderr line, as now.
-- `src/tmuxctl.py`: a helper that joins argv lists with `;` (single place for
-  the join); `Tmux.execute` is reused.
-- `tests/helpers.py`, `tests/test_launcher.py`: read the stub tmux log with
-  batches split back into single commands so existing assertions keep their
-  meaning.
-- `docs/adr/0001-architecture.md`: update the launch sequence description if
-  it mentions per-command calls.
-
-Acceptance criteria:
-- A launch makes a small constant number of tmux invocations (no per-option
-  calls); a test asserts the invocation count.
-- The commands, their order, and the dry-run plan output are unchanged.
-- A failing command in the batch aborts the launch with `LauncherError`.
-- `python3 build.py`, `python3 build.py --check`, `sh install.sh --yes >/dev/null`
-  and the full test suite pass; README/`--help` tables stay consistent.
-- `tests/test_launcher.py` runtime drops substantially.
-
----
-
+- ✅ [DONE] B18: Launcher spawns one tmux process per command — *2026-12-29, review passed: one batched tmux call for post-pane commands, constant invocation count tested, failure aborts launch, suite green*
 - ✅ [DONE] F57: Status bar look: tab separators, key letter backgrounds, no expanded glyph — *2026-12-29, review passed: separators, no expanded glyph, key backgrounds; tests pass; released v0.29.1*
 - ✅ [DONE] B17: Unreachable socket test waits for the full connect retry limit — *2026-12-29, review passed: short connect limit (0.3 s), fake server stops with the harness, test now ~0.3 s, suite passes (375 tests). No release: only tests changed*
 - ✅ [DONE] F54: Three tab states shared by both layouts and a more visible prefix bar — *2026-12-28, Review passed: tests green, build check clean, docs and help agree; released as a minor bump* · depends: `F27`
