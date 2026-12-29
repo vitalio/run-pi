@@ -1,3 +1,29 @@
+### ✅ [DONE] F68: Highlight the help and menu words while their windows are open
+
+> - **Depends on:** `F67`
+> - **Note:** 2026-12-29, review passed: help and menu hint words highlight while their windows are open; tests and checks pass
+
+Wish: the `help` and `menu` words of the key hint are highlighted (same style and padding as `F67`) while the help popup or the menu is open.
+
+Verified live on tmux 3.4: the status line keeps refreshing while a popup or a menu is open; a key-bound chain `set option ; display-menu ... ; unset option` (same with `display-popup -E`) waits until the window closes (Escape or a chosen item); an external `tmux display-menu` call, as `ctl menu` makes from `run-shell -b`, also returns only after the menu closes.
+
+Agreed:
+- Two new session options next to `PAUSE_OPTION`, one for the open help popup and one for the open menu; their conditions join `hint_conditions`, so `help` and `menu` use the `F67` active style and padding.
+- `help`: `help_popup` returns a tmux chain that sets the help option, runs `display-popup -E ...` and clears the option, so the key binding and the menu entry "Help" both highlight it.
+- `menu`: `show_menu` in `src/ctl.py` sets the menu option before `tmux.execute(display-menu ...)` and clears it in `finally`, which covers the key binding and the menu reopening after a switch.
+- Display only: a failure to set or clear the option is ignored, as for `mark_pause`.
+
+Affected: `hint_conditions`, `help_popup`, `menu_command` / `ui_commands` (help entry and binding) and the option constants in `src/tmuxctl.py`; `show_menu` in `src/ctl.py`; the README paragraph on the key hint; `docs/adr/0001-architecture.md`; tests.
+
+Acceptance criteria:
+- `help` is highlighted exactly while the help popup is open (from the key or the menu), `menu` exactly while the menu is open, including after a switch reopens it; both lose the highlight on close.
+- The container socket protocol gains no settings action; the plain-text launch hint (`hint_line`) stays unchanged.
+- README describes the two new highlights; the repository verification commands and the test suite pass.
+
+- Bump: MINOR
+
+---
+
 ### ✅ [DONE] F72: Append a caller help file to the help popup
 
 > - **Depends on:** `F71`, `F69`
@@ -408,23 +434,7 @@ Acceptance criteria:
 
 ---
 
-### ✅ [DONE] F61: Keep the hint letter text color when the prefix is held, change only its background
-
-> - **Note:** 2026-12-29, review passed: hint letter keeps text color, bg #282a36 differs from held-prefix bar; tests and build check pass
-
-Wish: while the tmux prefix is held, the hint letter has the same text color as the other letters of the word (as when the prefix is not held) on a background that contrasts with the held-prefix bar. The prefix name label stays as it is.
-
-Affected: `PREFIX_KEY_STYLE` and the comments around it in `src/tmuxctl.py`, the README status line description, tests in `tests/test_tmuxctl.py`.
-
-Acceptance criteria:
-- `PREFIX_KEY_STYLE` sets no `fg`; the letter text is the same as with `HINT_KEY_STYLE`, bold stays.
-- Its `bg` is a palette color that differs from the held-prefix bar background (`PREFIX_BAR_BG`) and keeps the light text legible, so it is not the yellow used today.
-- `PREFIX_NAME_STYLE` is unchanged.
-- The README and the comments describe the new look.
-- The repository verification commands and the test suite pass.
-
----
-
+- ✅ [DONE] F61: Keep the hint letter text color when the prefix is held, change only its background — *2026-12-29, review passed: hint letter keeps text color, bg #282a36 differs from held-prefix bar; tests and build check pass*
 - ✅ [DONE] B18: Launcher spawns one tmux process per command — *2026-12-29, review passed: one batched tmux call for post-pane commands, constant invocation count tested, failure aborts launch, suite green*
 - ✅ [DONE] F57: Status bar look: tab separators, key letter backgrounds, no expanded glyph — *2026-12-29, review passed: separators, no expanded glyph, key backgrounds; tests pass; released v0.29.1*
 - ✅ [DONE] B17: Unreachable socket test waits for the full connect retry limit — *2026-12-29, review passed: short connect limit (0.3 s), fake server stops with the harness, test now ~0.3 s, suite passes (375 tests). No release: only tests changed*
