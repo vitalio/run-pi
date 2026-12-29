@@ -1,19 +1,21 @@
-### 🎯 [NEXT] B21: Keep the pane scroll when automatic focus needs no operator action
+### 🎯 [NEXT] B21: Move the focus automatically only when the operator has to act
 
 > - **Note:** Bump: PATCH
 
-Problem: with `focus = auto` and auto-confirmed steps the operator scrolled the run pane to read history and it jumped back to the bottom, although no action was required.
+Problem: with `focus = auto` the operator scrolled the run pane to read history and it jumped back to the bottom although no action was required; the return to the agent after a step can also take the focus while the operator types in pi.
 
-Cause (not verified): `Tmux.front_command` (`src/tmuxctl.py`) always ends with `send-keys -X cancel` in the target pane, and the broker `_focus` (`src/broker.py`, `CardPhase`) uses it for every automatic switch, including the fallback after `PHASE_GRACE` when no phase event arrives and when the target pane is already in front. See `docs/adr/0003-card-phase.md`.
+Agreed rule: automatic focus changes only when the operator has to act: a waiting card (`confirm`, focus to the run window or pane) and the model waiting for a reply (`reply`, focus to the agent window or pane). Both may leave copy mode in the target, as the operator must see the newest output. Nothing else moves the focus or the scroll.
+
+Cause (not verified): `Tmux.front_command` (`src/tmuxctl.py`) always ends with `send-keys -X cancel` in the target pane, and the broker `_focus` (`src/broker.py`, `CardPhase`) uses it for every automatic switch, including the return to the agent after a step (`CardPhase.__exit__`) and the fallback after `PHASE_GRACE` when no phase event arrives. `notify_state` for `reply` only sets the label and rings today. See `docs/adr/0003-card-phase.md`.
 
 Steps:
 - Diagnose first: record which phase events arrive for auto-confirmed steps and whether the `PHASE_GRACE` fallback fires; note the finding in the task.
-- Automatic focus (`_focus`) leaves copy mode only when the operator has to act (a waiting card); it never cancels copy mode in a pane that is already in front and never for the return to the agent.
+- Remove the return to the agent after a step; add the automatic focus to the agent on `reply` (`Broker.notify_state`), still bound by `focus = auto` and the focus lock.
 - goto (`Tmux.goto`, key, menu, `ctl goto`) keeps changing focus and scrolling to the bottom.
 - Focus lock and `focus = manual` behave as before.
 
 Acceptance criteria:
-- Unit tests in `tests/test_tmuxctl.py` and `tests/test_broker.py` cover: automatic focus without a copy-mode cancel when no action is needed, cancel kept for a waiting card and for goto, both in `tabs` and `split`.
+- Unit tests in `tests/test_tmuxctl.py` and `tests/test_broker.py` cover, in `tabs` and `split`: focus and scroll on `confirm` and on `reply`; no focus change and no copy-mode cancel after a step returns or for auto-confirmed steps; lock and `focus = manual` keep the view; goto unchanged.
 - README focus/goto section and ADR 0003 (focus part) match the behavior.
 - `python3 -m unittest discover -s tests` passes.
 
