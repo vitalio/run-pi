@@ -1,3 +1,21 @@
+### ✅ [DONE] F60: Show the time since the last model response in the status line
+
+> - **Depends on:** `F57`
+> - **Note:** 2026-12-29, Review passed: wait clock shown in status line, no protocol/config change; 409 tests pass; release MINOR
+
+Wish: show how long ago the model finished its last turn, so the operator can judge whether the next request still fits the provider prompt cache. It is plain elapsed time, not a countdown: no threshold, no config key.
+
+Design (agreed): the clock starts when the model ends a turn (a step request reaches the broker, or the model waits for the operator with state `reply`) and runs through `confirm`, `running` and `reply`, including the time a step executes, until the next model request goes out (the step result is returned to the agent or the `reply` state is cleared). The status line shows it as `m:ss` (`h:mm:ss` from one hour) next to the current state and refreshes with the status line.
+
+Affected: `_mark` and `notify_state` in `src/broker.py` (start of the wait), `status_text` in `src/ctl.py`, `status_format` and `state_text` in `src/tmuxctl.py`, the README status line section, `docs/adr/0001-architecture.md`, tests.
+
+Acceptance criteria:
+- While the agent waits the status line shows the elapsed time since the model last answered; it resets at each new model request and is absent while the model works.
+- The container socket protocol gains no settings action; no new config key.
+- The repository verification commands and the test suite pass.
+
+---
+
 ### ✅ [DONE] F64: Move the focus lock flag with the active window or pane
 
 > - **Note:** 2026-12-29, review passed: lock icon (U+26BF) follows the active window or pane in tabs and split; tests, build check pass
@@ -413,28 +431,7 @@ Acceptance criteria:
 
 ---
 
-### ✅ [DONE] F41: Re-issue a pending step confirmation when a session is bound again
-
-> - **Depends on:** `F40`, `D5`
-> - **Note:** 2026-12-28, review passed: resume action, pending_step selection, follow-up delivery, tests, README and ADR verified
-
-Problem: if the session stopped on a card that waited for confirmation, the step stays in `run-block` with `outcome` `proposed` in its `meta.json`, but a resumed session never offers it again.
-
-Required: on binding with `-s`, after the log replay, find a step in the `proposed` state and run it through the normal broker path so the same card is shown and the operator confirms or rejects it at that point.
-
-Acceptance criteria:
-- First check with a real pi and record the result in this task: what `pi --continue` does with a tool call that never got a result, and whether the agent receives the result of the re-issued step. Adjust the implementation to that behavior.
-- Verify whether `run --show --json` exposes the step `outcome`; otherwise read `meta.json` through the supported interface only and note it.
-- A pending `proposed` step is shown again with its card and its result reaches the agent; with no pending step nothing changes.
-- Tests with a stub `run` cover pending and no-pending cases; `README.md` is updated.
-- `docs/adr/0001-architecture.md` records the re-issue of a pending `proposed` step next to the replay decision.
-
-Findings (recorded during implementation):
-- pi check: done against the source of the installed pi 1.11.0 (`pi-ai` `dist/api/transform-messages.js`), not a live model run. `pi --continue` keeps the tool call without a result and never re-executes it; when the next model request is built, pi inserts a synthetic `toolResult` "No result provided" (`isError: true`). The re-issued step's result therefore cannot reach that tool call; it is delivered as a follow-up user message (`pi.sendUserMessage(..., { deliverAs: "followUp" })`, which starts a turn when pi is idle).
-- `run --show SESSION --json` exposes `outcome`, `proposed_sha256`, and `fix_target` per step; with `run --show <ref> --script` no `meta.json` access is needed.
-
----
-
+- ✅ [DONE] F41: Re-issue a pending step confirmation when a session is bound again — *2026-12-28, review passed: resume action, pending_step selection, follow-up delivery, tests, README and ADR verified* · depends: `F40`, `D5`
 - ✅ [DONE] D5: Record the run window log replay decision in the architecture ADR — *2026-12-28, Log replay decision recorded in docs/adr/0001-architecture.md*
 - ✅ [DONE] F51: Enable auto_reopen by default — *2026-12-28, review passed: default on, off via flag/config, auto indicator unaffected, help/README/ADR/tests agree*
 - ✅ [DONE] F40: Replay the run window log when a session is bound again — *2026-12-28, review passed: replay of finished steps verified, tests green; released v0.21.0*
