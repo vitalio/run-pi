@@ -13,10 +13,10 @@ Acceptance criteria:
 
 ---
 
-### 🎯 [NEXT] F68: Highlight the help and menu words while their windows are open
+### 🔎 [REVIEW] F68: Highlight the help and menu words while their windows are open
 
 > - **Depends on:** `F67`
-> - **Note:** Bump: MINOR
+> - **Note:** help and menu hint words highlighted while the help popup or the menu is open (session options @runpi_help, @runpi_menu); docs, help texts and tests updated; tests pass
 
 Wish: the `help` and `menu` words of the key hint are highlighted (same style and padding as `F67`) while the help popup or the menu is open.
 

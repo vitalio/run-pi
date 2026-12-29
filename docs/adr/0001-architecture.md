@@ -339,19 +339,26 @@ Starting a session with a card and a machine-readable result needs
   labels. Rendering in the operator terminal font is not covered by that
   check; the icon is defined once, as `LOCK_GLYPH`.
 - Key hint highlight: the status line draws the words `lock`, `zoom`,
-  `shell` and `pause` in bold dark text on cyan (padded by one space) while
-  their state holds, read by tmux conditions on every redraw (at most
-  `status-interval` 1 later): the session options `@runpi_lock` and
-  `@runpi_pause`, `window_zoomed_flag`, and the open shell (the shell window
-  is current in `tabs`; in `split` a pane named `shell` is in the agent
-  window, not held). `ctl hold` writes the request marker `pause-request` in
+  `shell`, `help`, `menu` and `pause` in bold dark text on cyan (padded by
+  one space) while their state holds, read by tmux conditions on every
+  redraw (at most `status-interval` 1 later): the session options
+  `@runpi_lock`, `@runpi_pause`, `@runpi_help` and `@runpi_menu`,
+  `window_zoomed_flag`, and the open shell (the shell window is current in
+  `tabs`; in `split` a pane named `shell` is in the agent window, not
+  held). `ctl hold` writes the request marker `pause-request` in
   the host state directory and sets `@runpi_pause`; pressed again while the
   marker exists it cancels the request, removing the hold file only when the
   request created it, so sticky or a served hold stays. The broker removes
   the marker and the option when a card waits (the pause happened), when the
-  `run` call ends, and at bind. The socket protocol carries none of it. A
-  `#()` status command cannot style the key hint, so the state needs a tmux
-  option; the plain launch hint (`hint_line`) carries no highlight.
+  `run` call ends, and at bind. The help key and the menu entry run the
+  chain `set-option @runpi_help 1 ; display-popup -E ... ; set-option -u
+  @runpi_help`, whose tail tmux runs only after the popup closes; `ctl menu`
+  sets `@runpi_menu` around its `display-menu` call, which returns once the
+  menu closes, so a switch that reopens the menu sets it again. Both writes
+  are display only (a failure is ignored). The socket protocol carries none
+  of it. A `#()` status command cannot style the key hint, so the state
+  needs a tmux option; the plain launch hint (`hint_line`) carries no
+  highlight.
 
 ### Window layout
 

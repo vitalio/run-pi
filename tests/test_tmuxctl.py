@@ -286,7 +286,8 @@ class StatusFormatTest(unittest.TestCase):
         on = "#[%s]" % tmuxctl.HINT_ACTIVE_STYLE
         key = "#[%s]%%s#[default]" % render(tmuxctl.HINT_KEY_STYLE, False)
         for action, word, chord in (("hold", "pause", True), ("lock", "lock", False),
-                                    ("shell", "shell", False), ("zoom", "zoom", False)):
+                                    ("shell", "shell", False), ("zoom", "zoom", False),
+                                    ("help", "help", False), ("menu", "menu", False)):
             with self.subTest(word=word):
                 shown = active(text, [action], split=True)
                 want = "%s %s%s%s #[default]" % (on, key % word[0], on, word[1:])
@@ -314,11 +315,13 @@ class StatusFormatTest(unittest.TestCase):
 
     def test_hint_conditions_follow_their_state_sources(self):
         tabs, split = tmuxctl.hint_conditions(False), tmuxctl.hint_conditions(True)
-        self.assertEqual(sorted(tabs), ["hold", "lock", "shell", "zoom"])
+        self.assertEqual(sorted(tabs), ["help", "hold", "lock", "menu", "shell", "zoom"])
         for conditions in (tabs, split):
             self.assertEqual(conditions["hold"], "#{@runpi_pause}")
             self.assertEqual(conditions["lock"], "#{%s}" % tmuxctl.LOCK_OPTION)
             self.assertEqual(conditions["zoom"], "#{window_zoomed_flag}")
+            self.assertEqual(conditions["help"], "#{@runpi_help}")
+            self.assertEqual(conditions["menu"], "#{@runpi_menu}")
         self.assertEqual(tabs["shell"], tmuxctl.SHELL_WINDOW_CONDITION)
         pane = "#{?#{==:#{@runpi_name},shell},1,}"
         self.assertEqual(split["shell"], "#{P:%s,%s}" % (pane, pane))
@@ -331,10 +334,12 @@ class StatusFormatTest(unittest.TestCase):
                 self.assertEqual(line.count("#"), 0)
                 self.assertTrue(line.startswith("Ctrl+b: pause goto interrupt lock "))
 
-    def test_pause_option_is_display_only(self):
+    def test_hint_options_are_display_only(self):
         tmux = tmuxctl.Tmux("S1", os.path.join(os.sep, "nonexistent", "tmux"))
-        tmux.mark_pause(True)
-        tmux.mark_pause(False)
+        for mark in (tmux.mark_pause, tmux.mark_menu):
+            with self.subTest(mark=mark.__name__):
+                mark(True)
+                mark(False)
 
     def test_format_without_keys_is_only_the_live_state(self):
         keys = {k: None for k in tmuxctl.KEY_NAMES}

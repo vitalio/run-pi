@@ -30,6 +30,10 @@ LOCK_GLYPH = "\u26bf"
 # Pause request: session option set by `ctl hold` while a requested pause has
 # not happened yet; the broker clears it once a card waits or the step ends.
 PAUSE_OPTION = "@runpi_pause"
+# Open help popup and open menu: session options set while the window is
+# open, by the help chain (`help_popup`) and by `ctl menu` around display-menu.
+HELP_OPTION = "@runpi_help"
+MENU_OPTION = "@runpi_menu"
 
 
 def icons_format(front):
@@ -346,13 +350,15 @@ def hint_line(settings, split=False):
 def hint_conditions(split=False):
     """tmux condition per action whose hint word is highlighted while it holds.
 
-    The status line is drawn for the current window: the lock and pause
-    session options, the zoom flag, and the open shell (the shell window is
-    current in tabs; in split its pane sits in the agent window, not held).
+    The status line is drawn for the current window: the lock, pause, help
+    and menu session options, the zoom flag, and the open shell (the shell
+    window is current in tabs; in split its pane sits in the agent window,
+    not held).
     """
     shell_pane = "#{?#{==:#{%s},%s},1,}" % (PANE_NAME_OPTION, WINDOW_SHELL)
     shell = "#{P:%s,%s}" % (shell_pane, shell_pane) if split else SHELL_WINDOW_CONDITION
     return {"hold": "#{%s}" % PAUSE_OPTION, "lock": "#{%s}" % LOCK_OPTION,
+            "help": "#{%s}" % HELP_OPTION, "menu": "#{%s}" % MENU_OPTION,
             "zoom": "#{window_zoomed_flag}", "shell": shell}
 
 
@@ -467,9 +473,17 @@ def confirm_command(prompt, commands):
 
 
 def help_popup(ctl, settings):
-    """`display-popup` argv of the key help in the viewer (`ctl help --popup`)."""
-    return ["display-popup", "-E",
-            shlex.join(list(ctl) + ["help", "--popup"] + help_flags(settings))]
+    """Commands showing the key help in the viewer (`ctl help --popup`).
+
+    The help option is set before `display-popup -E` and cleared after it; tmux
+    runs the rest of the chain only once the popup closes, so the hint
+    highlights `help` while it is open. Without `-t` the options apply to the
+    current session, the only one on this server. Join with `_chain`.
+    """
+    return [("set-option", HELP_OPTION, "1"),
+            ("display-popup", "-E",
+             shlex.join(list(ctl) + ["help", "--popup"] + help_flags(settings))),
+            ("set-option", "-u", HELP_OPTION)]
 
 
 def settings_popup(ctl, settings):
@@ -660,7 +674,7 @@ class Tmux:
             "focus": switch("set", "focus", "toggle", *launch),
             "lock": switch("set", "lock", "toggle", *self.tmux_flags()),
             "settings": format_literal(shlex.join(settings_popup(ctl, settings))),
-            "help": format_literal(shlex.join(help_popup(ctl, settings))),
+            "help": format_literal(_chain(help_popup(ctl, settings), quoted=True)),
             "quit": format_literal(shlex.join(quit_command(self, settings["label"]))),
         }
         shortcuts = dict(MENU_SHORTCUTS, hold=_shortcut(settings["hold_key"], "p"),
@@ -698,7 +712,7 @@ class Tmux:
                    "interrupt": self.interrupt_command(sh("interrupt")),
                    "lock": ["run-shell", "-b",
                             self._quiet([sh("set", "lock", "toggle", *self.tmux_flags())])],
-                   "help": help_popup(ctl, settings),
+                   "help": _chain(help_popup(ctl, settings), bound=True),
                    "menu": ["run-shell", "-b", format_literal(
                        self._quiet([sh("menu", *self.menu_flags(settings, ctl))]))],
                    "quit": quit_command(self, settings["label"])}
@@ -865,11 +879,16 @@ class Tmux:
         self.execute(self.argv("set-option", *args), None)
 
     def mark_pause(self, on):
-        """Set (or clear) the session pause option the hint highlights `pause` by.
+        """Set (or clear) the session pause option the hint highlights `pause` by."""
+        self._mark(PAUSE_OPTION, on)
 
-        Display only: a failure is ignored, as for `set_state`.
-        """
-        args = ["-t", self.name, PAUSE_OPTION, "1"] if on else ["-u", "-t", self.name, PAUSE_OPTION]
+    def mark_menu(self, on):
+        """Set (or clear) the session menu option the hint highlights `menu` by."""
+        self._mark(MENU_OPTION, on)
+
+    def _mark(self, option, on):
+        """Set (or clear) a session hint option; display only, a failure is ignored."""
+        args = ["-t", self.name, option, "1"] if on else ["-u", "-t", self.name, option]
         try:
             subprocess.run(self.argv("set-option", *args), capture_output=True)
         except OSError:

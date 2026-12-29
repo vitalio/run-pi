@@ -164,9 +164,18 @@ def set_lock(hold_dir, tmux, mode):
 
 
 def show_menu(session, settings, hold_dir, tmux_bin, ctl, env, panes=None):
-    """Open the tmux menu built from the live state."""
+    """Open the tmux menu built from the live state; `menu` is highlighted while open.
+
+    tmux returns from `display-menu` once the menu closes, so the menu option
+    is set around the call (a switch reopening the menu sets it again).
+    """
     tmux = Tmux(session, tmux_bin, panes)
-    tmux.execute(tmux.menu_command(settings, ctl, switch_state(hold_dir, settings)), env)
+    command = tmux.menu_command(settings, ctl, switch_state(hold_dir, settings))
+    tmux.mark_menu(True)
+    try:
+        tmux.execute(command, env)
+    finally:
+        tmux.mark_menu(False)
 
 
 def hold_text(hold_dir):
@@ -238,7 +247,8 @@ def ctl_help_doc(settings):
         doc += [doc_text(), doc_heading("Chords (no prefix)")] + chords
     sections = (("States", "[running] step runs, [confirm] run window waits, "
                            "[reply] model waits in the chat"),
-                ("Highlights", "Bold on cyan: lock on, zoom on, shell open, pause requested"),
+                ("Highlights", "Bold on cyan: lock on, zoom on, shell open, help or menu "
+                                "open, pause requested"),
                 ("More", "Settings, layouts and tabs: see README and run-pi --help"))
     for heading, line in sections:
         doc += [doc_text(), doc_heading(heading), doc_text(line)]

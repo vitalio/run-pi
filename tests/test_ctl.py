@@ -293,8 +293,11 @@ class TmuxUiTest(unittest.TestCase):
         sep = hold.index("\\;")
         self.assertEqual(hold[sep + 1:], ["select-window", "-t", "run-pi-S1:run"])
         (help_,) = self.find(cmds, "bind-key", "h")
-        self.assertEqual(help_[5:7], ["display-popup", "-E"])
-        self.assertEqual(help_[7].count("ctl -s S1 help --popup --prefix C-b"), 1)
+        self.assertEqual(help_[5:10], ["set-option", "@runpi_help", "1", "\\;",
+                                       "display-popup"])
+        self.assertEqual(help_[10], "-E")
+        self.assertEqual(help_[11].count("ctl -s S1 help --popup --prefix C-b"), 1)
+        self.assertEqual(help_[12:], ["\\;", "set-option", "-u", "@runpi_help"])
         (menu,) = self.find(cmds, "bind-key", "m")
         self.assertEqual(menu[5:7], ["run-shell", "-b"])
         self.assertIn("ctl -s S1 menu ", menu[7])
@@ -387,7 +390,7 @@ class TmuxUiTest(unittest.TestCase):
         idle = helpers.resolve_conditions(status[-1], tmuxctl.hint_conditions().values(), False)
         self.assertIn(tmuxctl.PREFIX_NAME_MARK % "Ctrl+a" + " "
                       + tmuxctl.PREFIX_KEY_MARK % "x" + ":pause ", idle)
-        self.assertIn(" | F6:menu #(", status[-1])
+        self.assertIn(" | F6:menu #(", idle)
         self.assertNotIn("Ctrl+b", status[-1])
         (prefix,) = self.find(cmds, "set-option", "prefix")
         self.assertEqual(prefix[-1], "C-a")
@@ -433,7 +436,9 @@ class TmuxUiTest(unittest.TestCase):
         self.assertIn(" set lock toggle --tmux tmux && ", entries[8][2])
         self.assertTrue(entries[9][2].startswith("display-popup -E -w 90% -h 90% "))
         self.assertIn("ctl -s S1 config --popup", entries[9][2])
-        self.assertTrue(entries[10][2].startswith("display-popup -E "))
+        self.assertTrue(entries[10][2].startswith("set-option @runpi_help 1 ; "
+                                                  "display-popup -E "))
+        self.assertTrue(entries[10][2].endswith(" ; set-option -u @runpi_help"))
         self.assertIn("ctl -s S1 help --popup", entries[10][2])
         self.assertTrue(entries[11][2].startswith("confirm-before"))
 
@@ -599,9 +604,12 @@ class SessionMenuTest(CtlCase):
         with open(path) as handle:
             return handle.read()
 
-    def opened(self):
+    def calls(self):
         with open(os.path.join(self.tmp, "tmux.log")) as handle:
-            return [json.loads(line) for line in handle][-1]
+            return [json.loads(line) for line in handle]
+
+    def opened(self):
+        return [c for c in self.calls() if "display-menu" in c][-1]
 
     def labels(self):
         argv = self.opened()
@@ -615,6 +623,24 @@ class SessionMenuTest(CtlCase):
                                              "my ##agent"])
         code, _ = self.ctl("-s", "S1", "menu", "--label", "", *self.flags)
         self.assertEqual(code, 2)
+
+    def test_menu_is_marked_while_open(self):
+        self.assertEqual(self.ctl("-s", "S1", "menu", *self.flags)[0], 0)
+        calls = self.calls()
+        self.assertEqual([c[2:] for c in (calls[0], calls[-1])],
+                         [["set-option", "-t", "run-pi-S1", "@runpi_menu", "1"],
+                          ["set-option", "-u", "-t", "run-pi-S1", "@runpi_menu"]])
+        self.assertEqual([c[2] for c in calls].count("display-menu"), 1)
+        self.assertEqual([c[2] for c in calls].index("display-menu"), len(calls) - 2)
+
+    def test_menu_mark_is_cleared_when_the_menu_fails(self):
+        marks = []
+        with mock.patch.object(tmuxctl.Tmux, "execute", side_effect=tmuxctl.TmuxError("x")), \
+                mock.patch.object(tmuxctl.Tmux, "mark_menu", side_effect=marks.append):
+            with self.assertRaises(tmuxctl.TmuxError):
+                ctl.show_menu("S1", defaults(), self.hold_dir, self.stub, ["run-pi", "ctl"],
+                              self.env)
+        self.assertEqual(marks, [True, False])
 
     def test_menu_shows_live_state(self):
         self.assertEqual(self.ctl("-s", "S1", "menu", *self.flags)[0], 0)
