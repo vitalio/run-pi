@@ -12,6 +12,12 @@ Acceptance criteria:
 - README, `--help`, help text and the ADR describe the lock as following the active window or pane; the README parity tests pass.
 - The repository verification commands and the test suite pass.
 
+Icon: replace the flag (`LOCK_GLYPH` in `src/tmuxctl.py`) with a padlock-like single-cell character if one renders correctly in a live tmux and the operator terminal; wide emoji (such as U+1F512) are not used because they take two cells and shift the tab labels. Candidates to check live: U+26BF and similar symbols; the flag stays when none renders as one cell.
+
+Additional acceptance criteria:
+- The lock icon is one cell wide in a live tmux check (recorded in `docs/adr/0001-architecture.md`) and is still defined in one place.
+- README, `--help` and help text name the chosen icon; the icon test in `tests/test_tmuxctl.py` follows the constant instead of a literal.
+
 ---
 
 ### 🎯 [NEXT] L1: Review AGENTS.md: remove implementation details
