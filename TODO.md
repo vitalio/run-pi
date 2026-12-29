@@ -84,23 +84,23 @@ Outcome: an ADR in `docs/adr/` with the agreed contract and follow-up tasks.
 
 ---
 
-### ⚪ [NEW] F65: Hide the shell tab until it is opened with the shell key
+### ⚪ [NEW] F65: Show the shell tab only while the shell is open
 
 > - **Note:** Bump: MINOR
 
-Wish: with `shell = on` (the default) the `shell` tab is not drawn until the operator opens the shell with `shell_key` (`Ctrl+b s` by default); the shell itself still starts with the session, only its tab is hidden.
+Wish: with `shell = on` (the default) the `shell` tab is hidden; `shell_key` (`Ctrl+b s` by default) opens the shell and the same key hides it. The shell process still starts with the session; only its tab and place are shown on demand.
 
 Agreed:
-- Works by default with `shell = on`; no new setting. `shell = off` stays as it is.
-- The hint line always lists `shell` among the other keys (`pause goto ... shell`) when `shell = on`, also with `mouse = on`; the current rule that hides it with the mouse on (`src/tmuxctl.py`, the shell-key filter before `hint_line`) goes away.
-- In `split` the tab appears while the shell pane is expanded and disappears again when it is collapsed; the shell process keeps running.
+- Same behavior in `tabs` and `split`; works by default with `shell = on`, no new setting. `shell = off` stays as it is.
+- Open shell: its tab is shown and the shell has the focus. There is no collapsed-but-visible state: collapsing the shell means hiding it (the process keeps running).
+- The hint line always lists `shell` among the other keys (`pause goto ... shell`) when `shell = on`, also with `mouse = on`; the current rule that hides it with the mouse on (the shell-key filter before `hint_line` in `src/tmuxctl.py`) goes away.
 
-Open (to settle before scoping): in `tabs`, whether the tab stays drawn after the operator leaves the shell window or is hidden again; hiding must be checked live in tmux (conditional tab format keyed on a window option, as `SPLIT_TAB_FORMAT` and the hidden `collapsed` window already do).
+Open (to settle before scoping): what happens to an open shell when auto-focus switches to the agent or run (today the shell collapses and the card takes the keyboard); what a click on the open shell tab does. Hiding must be checked live in tmux (conditional tab format keyed on a window option, as `SPLIT_TAB_FORMAT` and the hidden `collapsed` window already do).
 
-Affected: `TAB_FORMAT`, `CURRENT_TAB_FORMAT`, `SPLIT_TAB_FORMAT` and the hint filter in `src/tmuxctl.py`, `src/cli.py` help rows, README (shell tab section, key hint paragraph, `--shell` and `shell_key` rows), `docs/adr/0001-architecture.md` where it describes the shell tab, tests.
+Affected: `TAB_FORMAT`, `CURRENT_TAB_FORMAT`, `SPLIT_TAB_FORMAT`, the shell expand and collapse code and the hint filter in `src/tmuxctl.py`, `src/cli.py` help rows, README (shell tab section, key hint paragraph, `--shell` and `shell_key` rows), `docs/adr/0001-architecture.md` where it describes the shell tab, tests.
 
 Acceptance criteria:
-- A fresh session shows no `shell` tab; `shell_key` opens the shell and the tab appears; in `split` collapsing hides it again.
+- A fresh session shows no `shell` tab in either layout; `shell_key` opens the shell with the focus and shows its tab; the same key hides it again and the shell process keeps running.
 - The hint lists `shell` with `shell = on` for any `mouse` value and omits it with `shell = off`.
 - Help, `--help` and README agree and the README parity tests pass.
 - The repository verification commands and the test suite pass.
