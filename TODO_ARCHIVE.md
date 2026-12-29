@@ -1,3 +1,22 @@
+### ✅ [DONE] F75: Show a working state on the agent tab while the model works
+
+> - **Depends on:** `B21`
+> - **Note:** 2026-12-30, review passed: working state, waiting vs working label styles, no bell/goto/focus for working; tests and checks green
+
+Wish: a clear indication of which tab or pane is working and which waits for the operator. Today the agent tab has no label while the model works, and the run label is cleared once a step result goes back, so after `run` finished nothing shows that the model is busy.
+
+Behavior:
+- New agent state `working`, shown as `[working]` from the start of a model turn (`turn_start` in `src/ext/run_tool.js`) until `reply` replaces it. `STATES` in `src/protocol.py` and `Broker.notify_state` in `src/broker.py` carry it; session start sets no label.
+- Waiting states (`confirm`, `reply`) are visibly different from working states (`working`, `running`): waiting labels are drawn in a noticeable color, working labels muted. Tabs, split pane titles and the status line prefix (`STATE_LINE` in `src/tmuxctl.py`) show the same. Pick the colors and any settings in this task and keep them consistent with the pane title styling of the split layout.
+- `working` rings no bell, is not in `ATTENTION_ORDER` (goto never selects it) and does not move the focus. The status clock keeps its meaning.
+
+Acceptance criteria:
+- Tests in `tests/test_ext.py`, `tests/test_broker.py`, `tests/test_protocol.py` and `tests/test_tmuxctl.py` cover the new state, its clearing by `reply`, the tab, pane title and status line rendering, and that bell, goto and focus ignore it.
+- README state list, colors and `--help` rows change together; `tests/test_readme.py` passes.
+- `python3 -m unittest discover -s tests` passes.
+
+---
+
 ### ✅ [DONE] B21: Move the focus automatically only when the operator has to act
 
 > - **Note:** 2026-12-30, review passed: focus moves only on a waiting card and on reply; no return after a step or from the grace fallback; tests cover tabs and split; follow-up B22 records the grace period vs run start-up
@@ -437,23 +456,7 @@ Acceptance criteria:
 
 ---
 
-### ✅ [DONE] D3: Design: report the run card phase (confirm vs running) to run-pi
-
-> - **Note:** 2026-12-29, ADR 0003 records the phase channel mapping; follow-up F63
-
-Problem: the run tab shows `[confirm]` for the whole time a step executes, and `[running]` flashes only before the card appears. In `src/broker.py` `_interactive` sets `confirm` before `cli.execute(...)` and `running` only after it returns, because the broker cannot tell when the operator confirmed the card. Parsing `run` output in run-pi is rejected as fragile: card rendering belongs to run-block (`AGENTS.md`).
-
-Open questions to settle:
-- How run-block signals the phase (state file, hook command, event on a descriptor) and which phases it reports: waiting for confirmation of START STEP, executing, waiting for confirmation of END STEP.
-- Which of these changes belong to run-block and which to run-pi, and how run-pi behaves with a run-block that lacks the signal (fall back to the current behavior).
-- How the phases map to tab states (`confirm`, `running`) and to the bell and goto keys.
-
-Outcome: an ADR in `docs/adr/` with the agreed protocol, and follow-up tasks for run-pi and for the run-block backlog.
-
-Follow-up wiring (agreed): run-pi follow-up tasks depend on `F41`, since both change the confirm path in `src/broker.py`; the design itself has no prerequisite.
-
----
-
+- ✅ [DONE] D3: Design: report the run card phase (confirm vs running) to run-pi — *2026-12-29, ADR 0003 records the phase channel mapping; follow-up F63*
 - ✅ [DONE] F53: Start a rule-only session when run-pi runs on a TTY without a bundle — *2026-12-29, review passed: rule-only start on a terminal works, piped and empty bundle paths kept, help/README/ADR consistent, tests and build check pass*
 - ✅ [DONE] F58: Auto-focus always switches and scrolls the target to the bottom — *2026-12-29, Review passed: focus and goto select the target and leave copy mode; manual never switches; tests, build check pass*
 - ✅ [DONE] F62: Show the hint letter underlined and bold without a background in both prefix states — *2026-12-29, review passed: hint letter bold+underlined, no colors, same in both prefix states; tests and build check pass; PATCH release*
