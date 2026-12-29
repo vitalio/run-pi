@@ -168,7 +168,7 @@ class AttentionTest(helpers.TmpDirCase):
 
     def test_tab_format_reads_the_state_option(self):
         self.assertIn("#{@runpi_state}", tmuxctl.TAB_FORMAT)
-        self.assertIn("#{@runpi_state}", tmuxctl.STATE_LINE)
+        self.assertIn("#{@runpi_state}", tmuxctl.WAITING_CARDS)
         self.assertEqual(tmuxctl.TAB_FORMAT.count(" \u2581 #W"), 1)
         self.assertEqual(tmuxctl.CURRENT_TAB_FORMAT.count(" " + tmuxctl.ICONS_FORMAT + "#W"), 1)
 
@@ -181,12 +181,61 @@ class AttentionTest(helpers.TmpDirCase):
                 self.assertEqual(render_state(tmuxctl.STATE_STYLE, state), want)
                 self.assertEqual(render_state(tmuxctl._state_label("R"), state),
                                  " #[%s][%s]#[R]" % (want, state))
-                self.assertEqual(render_state(tmuxctl._state_item("#W"), state),
-                                 "#W: #[%s]%s#[default] | " % (want, state))
         self.assertEqual(render_state(tmuxctl._state_label("R"), ""), "")
-        self.assertEqual(render_state(tmuxctl._state_item("#W"), ""), "")
 
-    def test_tabs_titles_and_status_line_share_the_state_style(self):
+    def test_tabs_and_pane_titles_draw_the_label_styles(self):
+        waiting, working = tmuxctl.WAITING_STATE_STYLE, tmuxctl.WORKING_STATE_STYLE
+        tab = tmuxctl.TAB_FORMAT.replace("#{?%s," % tmuxctl.SHELL_WINDOW_CONDITION, "#{?0,")
+        current = tmuxctl.CURRENT_TAB_FORMAT
+        title = resolve_pane(tmuxctl.PANE_BORDER_FORMAT, {
+            "held": False, "window_zoomed_flag": False, "pane_active": True})
+        for state, want in (("confirm", waiting), ("reply", waiting),
+                            ("working", working), ("running", working)):
+            for name, text in (("tab", tab), ("current", current), ("title", title)):
+                with self.subTest(state=state, text=name):
+                    text = text.replace("#{?window_start_flag,", "#{?1,")
+                    self.assertEqual(render_state(text, state).count(
+                        "#[%s][%s]" % (want, state)), 1)
+
+    def test_status_line_cards_show_only_waiting_states(self):
+        card = tmuxctl._waiting_card
+        for state in ("confirm", "reply"):
+            with self.subTest(state=state):
+                self.assertEqual(render_state(card("run"), state),
+                                 "#[%s] run: %s #[default] " % (
+                                     tmuxctl.WAITING_STATE_STYLE, state))
+        for state in ("working", "running", ""):
+            with self.subTest(state=state):
+                self.assertEqual(render_state(card("run"), state), "")
+        row = render_state(card("agent"), "reply") + render_state(card("run"), "confirm")
+        self.assertEqual(re.sub(r"#\[[^]]*\]", "", row), " agent: reply   run: confirm  ")
+        for text, piece, want in (
+                (tmuxctl.WAITING_CARDS, card("#W"), 2),
+                (tmuxctl.PANE_WAITING_CARDS, card("#{@runpi_name}"), 4)):
+            with self.subTest(piece=piece[-40:]):
+                self.assertEqual(text.count(piece), want)
+                self.assertEqual(text.count(tmuxctl.STATE_STYLE), 0)
+                self.assertEqual(text.count("[#{@runpi_state}]"), 0)
+
+    def test_status_line_carries_no_state_text(self):
+        self.assertFalse(hasattr(tmuxctl, "STATE_LINE"))
+        self.assertFalse(hasattr(tmuxctl, "PANE_STATE_LINE"))
+        panes = {"agent": "%1", "run": "%2"}
+        for split, cards in ((False, tmuxctl.WAITING_CARDS), (True, tmuxctl.PANE_WAITING_CARDS)):
+            with self.subTest(split=split):
+                ui = tmuxctl.Tmux("S1", panes=panes if split else None).ui_commands(
+                    dict(defaults(), shell="off"), ["ctl"])
+                (right,) = [c[-1] for c in ui if "status-right" in c]
+                self.assertTrue(right.startswith(cards + tmuxctl.PREFIX_NAME_MARK % "Ctrl+b"))
+                self.assertEqual(right.count(tmuxctl.STATE_STYLE), 0)
+                for state in ("working", "running"):
+                    text = right.replace("#{@runpi_name}", "run")
+                    self.assertEqual(render_state(text, state).count(state), 0)
+                self.assertEqual(render_state(right.replace("#{@runpi_name}", "run"),
+                                              "confirm").count(": confirm #[default] "),
+                                 4 if split else 2)
+
+    def test_tabs_and_titles_share_the_state_style(self):
         label = tmuxctl._state_label
         for text, piece, want in (
                 (tmuxctl.TAB_FORMAT, label(tmuxctl.TAB_STYLE.replace(",", " ")), 1),
@@ -194,9 +243,7 @@ class AttentionTest(helpers.TmpDirCase):
                  label(tmuxctl.CURRENT_TAB_STYLE.replace(",", " ")), 1),
                 (tmuxctl.PANE_BORDER_FORMAT, label(tmuxctl.PANE_TITLE_STYLE), 1),
                 (tmuxctl.SPLIT_TAB_FORMAT, label(tmuxctl.PANE_TAB_STYLE),
-                 2 * len(tmuxctl.SPLIT_TABS) * 2),
-                (tmuxctl.STATE_LINE, tmuxctl._state_item("#W"), 2),
-                (tmuxctl.PANE_STATE_LINE, tmuxctl._state_item("#{@runpi_name}"), 4)):
+                 2 * len(tmuxctl.SPLIT_TABS) * 2)):
             with self.subTest(piece=piece[-40:]):
                 self.assertEqual(text.count(piece), want)
                 self.assertEqual(text.count(tmuxctl.STATE_STYLE), want)
@@ -444,7 +491,7 @@ class StatusFormatTest(unittest.TestCase):
         self.assertEqual(tmuxctl.AUTO_STYLE, "fg=#282a36,bg=#ffb86c,bold")
         self.assertEqual(tmuxctl.DRACULA_CYAN, "#8be9fd")
         self.assertEqual(tmuxctl.WAITING_STATE_STYLE, "fg=#282a36 bg=#f1fa8c bold")
-        self.assertEqual(tmuxctl.WORKING_STATE_STYLE, "fg=#6272a4")
+        self.assertEqual(tmuxctl.WORKING_STATE_STYLE, "fg=#f8f8f2 bg=#6272a4")
         self.assertEqual(tmuxctl.HINT_ACTIVE_STYLE, "fg=#282a36 bg=#8be9fd bold")
         self.assertEqual(tmuxctl.AUTO_MARK, "#[fg=#282a36,bg=#ffb86c,bold] auto #[default]")
 
@@ -591,7 +638,7 @@ class SplitLayoutTest(helpers.TmpDirCase):
         self.assertEqual([c for c in tabs if any("pane-" in a for a in c)], [])
         ui = tmux.ui_commands(dict(defaults(), shell="off"), ["ctl"])
         (status,) = [c for c in ui if "status-right" in c]
-        self.assertTrue(status[-1].startswith(tmuxctl.PANE_STATE_LINE))
+        self.assertTrue(status[-1].startswith(tmuxctl.PANE_WAITING_CARDS))
 
     def test_pane_title_style_follows_pane_active(self):
         self.assertEqual(tmuxctl.PANE_TITLE_STYLE,

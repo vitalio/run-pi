@@ -317,7 +317,7 @@ class TmuxUiTest(unittest.TestCase):
         live = shlex.join(self.CTL + ["status", "--auto-start", "off", "--auto-end-bytes",
                                       "0", "--auto-reopen", "on", "--auto-max-steps", "0"])
         idle = helpers.resolve_conditions(status[-1], tmuxctl.hint_conditions().values(), False)
-        self.assertEqual(idle, tmuxctl.STATE_LINE + tmuxctl.PREFIX_NAME_MARK % "Ctrl+b"
+        self.assertEqual(idle, tmuxctl.WAITING_CARDS + tmuxctl.PREFIX_NAME_MARK % "Ctrl+b"
                          + " " + hint + " #(%s)" % live)
         options = [c[c.index("set-option") + 1:] for c in self.find(cmds, "set-option")]
         self.assertEqual([o for o in options if any(a.startswith("@") for a in o)], [])
@@ -550,7 +550,7 @@ class TmuxUiTest(unittest.TestCase):
         (status,) = self.find(cmds, "set-option", "status-right")
         live = shlex.join(self.CTL + ["status", "--auto-start", "clean", "--auto-end-bytes",
                                       "500", "--auto-reopen", "on", "--auto-max-steps", "0"])
-        self.assertEqual(status[-1], tmuxctl.STATE_LINE + "#(%s)" % live)
+        self.assertEqual(status[-1], tmuxctl.WAITING_CARDS + "#(%s)" % live)
 
     def test_quit_prompt_and_menu_binding_carry_the_label(self):
         (quit_,) = self.find(self.cmds(), "bind-key", "q")

@@ -245,7 +245,7 @@ def ctl_help_doc(settings):
     chords = [_binding_row(readable_key(settings[c]), a) for a, _, c in BINDINGS if settings[c]]
     if chords:
         doc += [doc_text(), doc_heading("Chords (no prefix)")] + chords
-    sections = (("States", ("[working] model works, [running] step runs (muted)",
+    sections = (("States", ("[working] model works, [running] step runs (on blue-gray)",
                             "[confirm] run window waits, [reply] model waits in the chat "
                             "(on yellow)")),
                 ("Highlights", ("Bold on cyan: lock on, zoom on, shell open, help or menu "

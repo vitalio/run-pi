@@ -20,7 +20,7 @@ HISTORY_LIMIT = "50000"
 BATCH_BYTES = 12000
 STATE_OPTION = "@runpi_state"
 # Attention order for the goto key: the waiting states, highlighted in labels.
-# `working` and `running` never ask for the operator and are drawn muted.
+# `working` and `running` never ask for the operator and are drawn calm.
 ATTENTION_ORDER = ("confirm", "reply")
 # Focus lock: session option, set while the lock is on. The icon is drawn only
 # on the window or pane in front, so the lock follows the active one.
@@ -68,14 +68,17 @@ def _tab_label(mark, icons, name, restore):
     return " %s%s%s%s " % (mark, icons, name, _state_label(restore))
 
 
-def _state_item(name):
-    """Status line prefix item `name: state | ` with the state in its style; empty without one."""
-    return "#{?#{%s},%s: #[%s]#{%s}#[default] | ,}" % (
-        STATE_OPTION, name, STATE_STYLE, STATE_OPTION)
+def _waiting_card(name):
+    """Status line card ` name: state ` padded in the waiting style, then a space.
+
+    Empty unless the state waits for the operator (`ATTENTION_ORDER`).
+    """
+    return "#{?%s,#[%s] %s: #{%s} #[default] ,}" % (
+        _any_state(ATTENTION_ORDER), WAITING_STATE_STYLE, name, STATE_OPTION)
 
 
 # Split layout: pane option naming the pane (agent, run, shell); the pane border
-# title, the status prefix and the split tab bar read it next to the pane state.
+# title, the status line cards and the split tab bar read it next to the pane state.
 PANE_NAME_OPTION = "@runpi_name"
 
 
@@ -145,10 +148,11 @@ AUTO_MARK = "#[%s] auto #[default]" % AUTO_STYLE
 # the style sits inside `#{?...}`.
 HINT_ACTIVE_STYLE = "fg=%s bg=%s bold" % (DRACULA_BACKGROUND, DRACULA_CYAN)
 # State labels: a waiting state (`ATTENTION_ORDER`) in bold dark text on yellow
-# so it stands out on every tab and on the bar, a working state in the muted
-# comment color. Attributes take spaces: the styles sit inside `#{?...}`.
+# so it stands out on every tab, pane title and status line card; a working state
+# in light text on the comment color, readable on the active and the inactive tab
+# yet calm next to yellow. Attributes take spaces: the styles sit inside `#{?...}`.
 WAITING_STATE_STYLE = "fg=%s bg=%s bold" % (DRACULA_BACKGROUND, DRACULA_YELLOW)
-WORKING_STATE_STYLE = "fg=%s" % DRACULA_COMMENT
+WORKING_STATE_STYLE = "fg=%s bg=%s" % (DRACULA_FOREGROUND, DRACULA_COMMENT)
 
 
 def _any_state(states):
@@ -162,9 +166,10 @@ def _any_state(states):
 
 STATE_STYLE = "#{?%s,%s,%s}" % (_any_state(ATTENTION_ORDER), WAITING_STATE_STYLE,
                                 WORKING_STATE_STYLE)
-# Status line prefix listing every window (split: every named pane) that has a state.
-STATE_LINE = "#{W:%s,%s}" % ((_state_item("#W"),) * 2)
-PANE_STATE_LINE = _each_pane(_state_item("#{%s}" % PANE_NAME_OPTION))
+# Status line cards in front of the key hint: one per window (split: per named
+# pane) that waits for the operator; working states never show on the bar.
+WAITING_CARDS = "#{W:%s,%s}" % ((_waiting_card("#W"),) * 2)
+PANE_WAITING_CARDS = _each_pane(_waiting_card("#{%s}" % PANE_NAME_OPTION))
 # Thin line between two neighboring tabs on the bar background, in a muted
 # color that differs from the bar color.
 TAB_SEPARATOR = "#[fg=%s]\u2502#[default]" % DRACULA_CURRENT_LINE
@@ -741,7 +746,7 @@ class Tmux:
             self.argv("set-option", "status-interval", "1"),
             self.argv("set-option", "status-right-length", "200"),
             self.argv("set-option", "status-right",
-                      (PANE_STATE_LINE if self.panes else STATE_LINE)
+                      (PANE_WAITING_CARDS if self.panes else WAITING_CARDS)
                       + status_format(settings, sh("status", *status_flags(settings)),
                                       bool(self.panes))),
         ]

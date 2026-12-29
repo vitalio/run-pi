@@ -411,9 +411,10 @@ for input, agent when the model waits for a reply), selects it and leaves copy
 mode there, so the newest output shows. Nothing else moves the focus or the
 scroll.
 With `focus = manual` it never does. In every mode tmux shows where attention
-is needed: the tab label and the status line carry the state of a window, kept
-in the window option `@runpi_state` (a pane option shown on the pane border
-with `layout = split`).
+is needed: the tab label carries the state of a window, kept in the window
+option `@runpi_state` (a pane option shown on the pane border with
+`layout = split`), and the status line shows a card for every window or pane
+that waits for you.
 
 - `[working]` - the model works on a turn. The pi extension reports it at
   every turn start; it stays while the step requests of the turn are handled
@@ -429,8 +430,13 @@ with `layout = split`).
 
 Labels that wait for you (`[confirm]`, `[reply]`) are drawn in bold dark text
 on yellow (`#f1fa8c`), so they stand out on every tab; labels of work in
-progress (`[working]`, `[running]`) are muted in `#6272a4`. Tabs, split pane
-titles and the status line prefix use the same colors.
+progress (`[working]`, `[running]`) are drawn calm in light text (`#f8f8f2`) on
+blue-gray (`#6272a4`), readable on the active and the inactive tab. Tabs and
+split pane titles use the same colors. The status line shows no working state:
+only while a window or pane waits for you it shows a card such as
+`run: confirm` or `agent: reply` left of the prefix key hint, padded in the
+same bold dark text on yellow; several waiting windows show one card each in a
+row, and the cards vanish once nothing waits.
 
 While the agent waits, the status line shows how long ago the model finished
 its last turn, so you can judge whether the next request still fits the
