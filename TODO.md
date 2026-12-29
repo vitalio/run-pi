@@ -1,3 +1,24 @@
+### 🎯 [NEXT] B21: Keep the pane scroll when automatic focus needs no operator action
+
+> - **Note:** Bump: PATCH
+
+Problem: with `focus = auto` and auto-confirmed steps the operator scrolled the run pane to read history and it jumped back to the bottom, although no action was required.
+
+Cause (not verified): `Tmux.front_command` (`src/tmuxctl.py`) always ends with `send-keys -X cancel` in the target pane, and the broker `_focus` (`src/broker.py`, `CardPhase`) uses it for every automatic switch, including the fallback after `PHASE_GRACE` when no phase event arrives and when the target pane is already in front. See `docs/adr/0003-card-phase.md`.
+
+Steps:
+- Diagnose first: record which phase events arrive for auto-confirmed steps and whether the `PHASE_GRACE` fallback fires; note the finding in the task.
+- Automatic focus (`_focus`) leaves copy mode only when the operator has to act (a waiting card); it never cancels copy mode in a pane that is already in front and never for the return to the agent.
+- goto (`Tmux.goto`, key, menu, `ctl goto`) keeps changing focus and scrolling to the bottom.
+- Focus lock and `focus = manual` behave as before.
+
+Acceptance criteria:
+- Unit tests in `tests/test_tmuxctl.py` and `tests/test_broker.py` cover: automatic focus without a copy-mode cancel when no action is needed, cancel kept for a waiting card and for goto, both in `tabs` and `split`.
+- README focus/goto section and ADR 0003 (focus part) match the behavior.
+- `python3 -m unittest discover -s tests` passes.
+
+---
+
 ### 🎯 [NEXT] D10: Design: attention notifications that work for every terminal and OS
 
 Wish: when the agent needs the operator (the run window waits for a decision, or the model waits for a reply) the operator is told outside the tmux window: by the title or bell state of the terminal tab, and by an OS notification. The solution must not depend on one terminal, one OS or a local session, so it works for all users, including a session reached over ssh.
