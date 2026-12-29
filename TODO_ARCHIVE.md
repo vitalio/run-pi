@@ -1,3 +1,19 @@
+### ✅ [DONE] L1: Review AGENTS.md: remove implementation details
+
+> - **Depends on:** `L2`
+> - **Note:** 2026-12-29, Pass: AGENTS.md holds only invariants and verification commands; socket rationale is in docs/adr/0001-architecture.md; tests, build check and todo --check pass. No release: documentation-only change
+
+Problem: AGENTS.md of this repository contains implementation details (source files, modules, functions, step-by-step behavior) that go stale on refactors and duplicate code, README and help text.
+
+Outcome: AGENTS.md holds only what belongs in project agent guidance under the current authoring rules for such files: philosophy, invariants, negative constraints, boundaries and verification. Rationale that is removed stays available elsewhere in the repository in the form the project planner chooses, and no invariant is lost.
+
+Acceptance criteria:
+- AGENTS.md has no implementation inventories or walk-throughs.
+- Nothing needed to work correctly on the project is lost.
+- The repository verification commands and todo --check pass.
+
+---
+
 ### ✅ [DONE] F60: Show the time since the last model response in the status line
 
 > - **Depends on:** `F57`
@@ -410,27 +426,7 @@ Acceptance criteria:
 
 ---
 
-### ✅ [DONE] F49: Host shell tab in the session workdir
-
-> - **Depends on:** `F23`, `F44`, `F46`
-> - **Note:** 2026-12-28, review passed: shell tab verified (config, flag, env without contract, split window, docs, tests)
-
-Wish: besides the agent and run tabs, a third tab with a plain host terminal started in the session workdir, so the operator can run commands without leaving the session. First stage of `F27`.
-
-Scope:
-- Config key `shell` (on/off, default off) in `src/config.py`, with the matching flag, README and `--help` rows.
-- The shell window is a normal tmux window (new-window with the workdir as start directory, `src/tmuxctl.py`) running the operator login shell on the host; it never goes through the broker and never receives tokens or socket paths in its environment.
-- The `tabs` layout keeps the shell as a plain third window. Its placement inside the `split` layout belongs to the next stage; until then `split` may keep it as a separate tmux window.
-
-Independence: the shell is not part of the session steps or the broker; commands typed there never become steps and its state is not shown by the activity indication.
-
-Acceptance criteria:
-- With shell on, a third tab starts in the workdir; with it off the session is unchanged.
-- The shell environment carries no token or socket path.
-- Tests with a stub tmux cover the emitted commands for shell on and off; README, `--help` rows and the help popup change together.
-
----
-
+- ✅ [DONE] F49: Host shell tab in the session workdir — *2026-12-28, review passed: shell tab verified (config, flag, env without contract, split window, docs, tests)* · depends: `F23`, `F44`, `F46`
 - ✅ [DONE] F41: Re-issue a pending step confirmation when a session is bound again — *2026-12-28, review passed: resume action, pending_step selection, follow-up delivery, tests, README and ADR verified* · depends: `F40`, `D5`
 - ✅ [DONE] D5: Record the run window log replay decision in the architecture ADR — *2026-12-28, Log replay decision recorded in docs/adr/0001-architecture.md*
 - ✅ [DONE] F51: Enable auto_reopen by default — *2026-12-28, review passed: default on, off via flag/config, auto indicator unaffected, help/README/ADR/tests agree*
