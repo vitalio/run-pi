@@ -1,3 +1,19 @@
+### ✅ [DONE] B22: Phase grace is shorter than run start-up
+
+> - **Note:** 2026-12-30, review passed: grace 1.5 s above measured start-up, ADR updated, test covers event within shipped grace; 500 tests pass
+
+Problem: `PHASE_GRACE` (0.3 s, `src/broker.py`) is shorter than the start-up of run alone (300-380 ms for run -V with run 0.82.0). An auto-confirmed step reports running only after the grace period, so the fallback still shows [confirm] and rings bell_confirm on every auto-confirmed step, contrary to ADR 0003 (`docs/adr/0003-card-phase.md`). Impact: false confirm labels and bells with auto-confirm settings.
+
+Decision: raise the single constant `PHASE_GRACE` to about one second, with a margin over the measured start-up of run; no setting (ADR 0003 rejects one). The cost is accepted: with a run that sends no phase events the fallback `confirm` label and bell appear up to that much later.
+
+Acceptance criteria:
+- `PHASE_GRACE` in `src/broker.py` is above the measured start-up of run with a margin; the measured value is stated in the ADR.
+- `docs/adr/0003-card-phase.md` (Fallback and Consequences) states the new value instead of "on the order of 0.3 s".
+- `tests/test_broker.py` still passes with the constant patched, and a test shows that an event arriving within the new grace period produces no fallback `confirm` and no bell.
+- `python3 -m unittest discover -s tests` passes.
+
+---
+
 ### ✅ [DONE] F75: Show a working state on the agent tab while the model works
 
 > - **Depends on:** `B21`
@@ -433,29 +449,7 @@ Acceptance criteria:
 
 ---
 
-### ✅ [DONE] F63: Follow the run card phase for the run tab label and focus
-
-> - **Depends on:** `F41`
-> - **Note:** 2026-12-29, review passed: phase channel, broker mapping, fallback, docs and tests verified; released v0.31.0
-
-Problem: the run tab shows `[confirm]` for the whole time a step executes, auto-confirmed steps flash `[confirm]`, ring `bell_confirm` and take focus, because the broker cannot tell when a card waits. Design: `docs/adr/0003-card-phase.md`.
-
-Prerequisite: a `run` that supports `RUN_BLOCK_PHASE_FD` (run-block F195); no version number is recorded or checked.
-
-Required:
-- `RunCli` passes a pipe through `pass_fds` and `RUN_BLOCK_PHASE_FD` to step runs (including `--fix` and the re-issue of a pending step) and to `--reopen`, reads NDJSON phase events while waiting, and reports valid events to an `on_phase` callback; foreign `ref`, unknown phase or schema, and invalid lines are ignored as the ADR states.
-- The broker maps phases to the run tab label, `bell_confirm`, goto and focus per the ADR table: `running` before the first event, `confirm` with bell and focus on `waiting`, focus kept on `running`, focus back to the agent on return only if it was switched.
-- Fallback: without any event within the grace period (one constant in the broker, no setting) the current behavior applies.
-
-Acceptance criteria:
-- Tests with a stub `run` cover: interactive START -> running -> END -> done (two `confirm` entries, two bells when on); auto-confirmed START and END (no `confirm`, no bell, no focus switch); no events at all (fallback after the grace period); `--reopen` with the session name as `ref`; foreign `ref` and an invalid line ignored.
-- `README.md` describes the states with the phase channel and drops the known limit about `[confirm]` flashing; `docs/adr/0001-architecture.md` replaces that limit with a reference to `docs/adr/0003-card-phase.md`.
-- `python3 build.py`, `python3 build.py --check`, the test suite and `sh install.sh --yes >/dev/null` pass.
-
-- Bump: MINOR
-
----
-
+- ✅ [DONE] F63: Follow the run card phase for the run tab label and focus — *2026-12-29, review passed: phase channel, broker mapping, fallback, docs and tests verified; released v0.31.0* · depends: `F41`
 - ✅ [DONE] D3: Design: report the run card phase (confirm vs running) to run-pi — *2026-12-29, ADR 0003 records the phase channel mapping; follow-up F63*
 - ✅ [DONE] F53: Start a rule-only session when run-pi runs on a TTY without a bundle — *2026-12-29, review passed: rule-only start on a terminal works, piped and empty bundle paths kept, help/README/ADR consistent, tests and build check pass*
 - ✅ [DONE] F58: Auto-focus always switches and scrolls the target to the bottom — *2026-12-29, Review passed: focus and goto select the target and leave copy mode; manual never switches; tests, build check pass*

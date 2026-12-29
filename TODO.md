@@ -1,19 +1,3 @@
-### 🔎 [REVIEW] B22: Phase grace is shorter than run start-up
-
-> - **Note:** PHASE_GRACE raised to 1.5 s above the measured run start-up (up to 0.85 s under load); ADR 0003 updated; test covers an event within the shipped grace
-
-Problem: `PHASE_GRACE` (0.3 s, `src/broker.py`) is shorter than the start-up of run alone (300-380 ms for run -V with run 0.82.0). An auto-confirmed step reports running only after the grace period, so the fallback still shows [confirm] and rings bell_confirm on every auto-confirmed step, contrary to ADR 0003 (`docs/adr/0003-card-phase.md`). Impact: false confirm labels and bells with auto-confirm settings.
-
-Decision: raise the single constant `PHASE_GRACE` to about one second, with a margin over the measured start-up of run; no setting (ADR 0003 rejects one). The cost is accepted: with a run that sends no phase events the fallback `confirm` label and bell appear up to that much later.
-
-Acceptance criteria:
-- `PHASE_GRACE` in `src/broker.py` is above the measured start-up of run with a margin; the measured value is stated in the ADR.
-- `docs/adr/0003-card-phase.md` (Fallback and Consequences) states the new value instead of "on the order of 0.3 s".
-- `tests/test_broker.py` still passes with the constant patched, and a test shows that an event arriving within the new grace period produces no fallback `confirm` and no bell.
-- `python3 -m unittest discover -s tests` passes.
-
----
-
 ### 🎯 [NEXT] D10: Design: attention notifications that work for every terminal and OS
 
 Wish: when the agent needs the operator (the run window waits for a decision, or the model waits for a reply) the operator is told outside the tmux window: by the title or bell state of the terminal tab, and by an OS notification. The solution must not depend on one terminal, one OS or a local session, so it works for all users, including a session reached over ssh.
