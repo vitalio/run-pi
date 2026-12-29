@@ -58,6 +58,25 @@ Outcome: an ADR in `docs/adr/` with the agreed design and follow-up implementati
 
 ---
 
+### 🎯 [NEXT] F75: Show a working state on the agent tab while the model works
+
+> - **Depends on:** `B21`
+> - **Note:** Bump: MINOR
+
+Wish: a clear indication of which tab or pane is working and which waits for the operator. Today the agent tab has no label while the model works, and the run label is cleared once a step result goes back, so after `run` finished nothing shows that the model is busy.
+
+Behavior:
+- New agent state `working`, shown as `[working]` from the start of a model turn (`turn_start` in `src/ext/run_tool.js`) until `reply` replaces it. `STATES` in `src/protocol.py` and `Broker.notify_state` in `src/broker.py` carry it; session start sets no label.
+- Waiting states (`confirm`, `reply`) are visibly different from working states (`working`, `running`): waiting labels are drawn in a noticeable color, working labels muted. Tabs, split pane titles and the status line prefix (`STATE_LINE` in `src/tmuxctl.py`) show the same. Pick the colors and any settings in this task and keep them consistent with the pane title styling of the split layout.
+- `working` rings no bell, is not in `ATTENTION_ORDER` (goto never selects it) and does not move the focus. The status clock keeps its meaning.
+
+Acceptance criteria:
+- Tests in `tests/test_ext.py`, `tests/test_broker.py`, `tests/test_protocol.py` and `tests/test_tmuxctl.py` cover the new state, its clearing by `reply`, the tab, pane title and status line rendering, and that bell, goto and focus ignore it.
+- README state list, colors and `--help` rows change together; `tests/test_readme.py` passes.
+- `python3 -m unittest discover -s tests` passes.
+
+---
+
 ### ⚪ [NEW] F47: Make the active pane title more noticeable in the split layout
 
 > - **Depends on:** `F27`, `F54`
