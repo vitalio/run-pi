@@ -13,10 +13,10 @@ Acceptance criteria:
 
 ---
 
-### 🎯 [NEXT] F72: Append a caller help file to the help popup
+### 🔎 [REVIEW] F72: Append a caller help file to the help popup
 
 > - **Depends on:** `F71`, `F69`
-> - **Note:** Bump: MINOR
+> - **Note:** help_file setting appends a caller help file to the help popup and ctl help; validated at launch, vanished file shows a notice
 
 Wish: a wrapper that launches run-pi can show its own help text in the help popup, so operators see the wrapper commands next to the run-pi keys.
 

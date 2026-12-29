@@ -278,6 +278,14 @@ Starting a session with a card and a machine-readable result needs
   doubled where strftime applies) instead of being restricted. It reaches
   `ctl menu` as a flag, like the key settings; invalid values (empty, control
   characters, line breaks, longer than the stated limit) fail at launch.
+- Caller help: `help_file` (`--help-file`, default none) is appended after
+  the built-in help, never replacing it, so the key list always matches the
+  bindings. It is a host setting like the others and reaches `ctl help` and
+  `ctl menu` as an absolute path flag with the key settings; the file is read
+  when the help opens (wrappers may rewrite it). The launch reads it once and
+  fails on a missing, unreadable, non-UTF-8 or oversized file; later failures
+  show a one-line notice. Control characters are replaced before display so
+  the file cannot drive the terminal.
 - Interrupt: `interrupt_key` (default `i`) asks to confirm, then
   `run-pi ctl interrupt` sends SIGINT to the `run` child of the running step
   (recorded as `step-pid` in the hold dir); the broker no longer stops on

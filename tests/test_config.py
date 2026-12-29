@@ -348,5 +348,48 @@ class SourcesTest(TmpDirCase):
         self.assertEqual(row.split(), ["focus", "session", "manual"])
 
 
+class HelpFileTest(TmpDirCase):
+    def write(self, data, name="help.md"):
+        path = os.path.join(self.tmp, name)
+        with open(path, "wb") as handle:
+            handle.write(data)
+        return path
+
+    def test_path_is_absolute_and_checked(self):
+        self.assertEqual(config.parse_value("help_file", " h.md "), os.path.abspath("h.md"))
+        self.assertEqual(config.parse_value("help_file", "~/h.md"),
+                         os.path.join(os.path.expanduser("~"), "h.md"))
+        self.assertIsNone(config.defaults()["help_file"])
+        for raw in ("", " ", "a\tb"):
+            with self.subTest(raw=raw):
+                with self.assertRaises(ConfigError):
+                    config.parse_value("help_file", raw)
+
+    def test_size_limit_is_inclusive(self):
+        limit = config.HELP_FILE_MAX_BYTES
+        self.assertEqual(len(config.read_help_file(self.write(b"a" * limit))), limit)
+        path = self.write(b"a" * (limit + 1))
+        with self.assertRaises(ConfigError) as caught:
+            config.read_help_file(path)
+        self.assertEqual(str(caught.exception),
+                         "help file %s: larger than %d bytes" % (path, limit))
+
+    def test_unusable_files_name_the_path(self):
+        fifo = os.path.join(self.tmp, "fifo")
+        os.mkfifo(fifo)
+        cases = ((os.path.join(self.tmp, "gone.md"), "cannot read"),
+                 (self.tmp, "not a regular file"), (fifo, "not a regular file"),
+                 (self.write(b"\xff\xfe"), "not valid UTF-8"))
+        for path, reason in cases:
+            with self.subTest(reason=reason, path=path):
+                with self.assertRaises(ConfigError) as caught:
+                    config.read_help_file(path)
+                self.assertTrue(str(caught.exception).startswith(
+                    "help file %s: %s" % (path, reason)))
+
+    def test_utf8_text_is_returned(self):
+        self.assertEqual(config.read_help_file(self.write("caf\u00e9\n".encode())), "caf\u00e9\n")
+
+
 if __name__ == "__main__":
     unittest.main()

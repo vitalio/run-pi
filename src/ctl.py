@@ -7,8 +7,8 @@ import time
 
 from config import ConfigError, load_settings, state_dir  # build: local
 from config import BINDINGS, DEFAULT_AUTO_END_BYTES, KEY_NAMES  # build: local
-from config import SCHEMA, settings_doc  # build: local
-from textdoc import doc_heading, doc_row, doc_text, plain_text  # build: local
+from config import SCHEMA, read_help_file, settings_doc  # build: local
+from textdoc import doc_heading, doc_row, doc_text, markdown_doc, plain_text  # build: local
 from tmuxctl import AUTO_MARK, Tmux, TmuxError, parse_panes, readable_key  # build: local
 from tmuxctl import elapsed_text  # build: local
 from launcher import Layout, LauncherError  # build: local
@@ -26,7 +26,9 @@ AUTO_KEYS = ("auto_start", "auto_end_bytes", "auto_reopen")
 STATUS_KEYS = AUTO_KEYS + ("auto_max_steps",)
 # Launch values of the switchable settings, passed by the menu to `set`.
 SWITCH_KEYS = AUTO_KEYS + ("focus",)
-MENU_KEYS = KEY_NAMES + ("label", "menu_items") + SWITCH_KEYS
+# Settings `ctl help` takes: the keys it lists and the caller help file.
+HELP_KEYS = KEY_NAMES + ("help_file",)
+MENU_KEYS = HELP_KEYS + ("label", "menu_items") + SWITCH_KEYS
 USAGE = ("usage: run-pi ctl -s SESSION hold | goto | interrupt | sticky [on|off|toggle] | "
          "set NAME [on|off|toggle] | menu | help [--popup] [--prefix K ...] | "
          "status | config [--popup] [--KEY VALUE ...]\n")
@@ -224,6 +226,7 @@ def ctl_help_doc(settings):
     """Compact key help: bindings, state labels, highlights, a pointer to the docs.
 
     Prefix keys are always listed (`disabled` when unset); chords only when set.
+    The caller `help_file` follows the built-in text, read now.
     """
     prefix = readable_key(settings["prefix"]) if settings["prefix"] else "none"
     doc = [doc_heading("Keys: press the prefix (%s), release, then the key" % prefix)]
@@ -239,7 +242,17 @@ def ctl_help_doc(settings):
                 ("More", "Settings, layouts and tabs: see README and run-pi --help"))
     for heading, line in sections:
         doc += [doc_text(), doc_heading(heading), doc_text(line)]
+    if settings["help_file"]:
+        doc += help_file_doc(settings["help_file"])
     return doc
+
+
+def help_file_doc(path):
+    """The caller help file after a blank line, or a one-line notice when unusable."""
+    try:
+        return [doc_text()] + markdown_doc(read_help_file(path))
+    except ConfigError as exc:
+        return [doc_text(), doc_text(str(exc))]
 
 
 def _flags(rest, keys, extra=()):
@@ -323,7 +336,7 @@ def ctl_main(argv, env, out=None):
         session, cmd, rest = args[1], args[2], args[3:]
         if cmd == "help":
             popup, rest = _popup_flag(rest)
-            _show(ctl_help_doc(load_settings(env, _flags(rest, KEY_NAMES))), popup, env, out)
+            _show(ctl_help_doc(load_settings(env, _flags(rest, HELP_KEYS))), popup, env, out)
             return 0
         if cmd == "set":
             _set_command(session, rest, env, out)

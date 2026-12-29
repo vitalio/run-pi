@@ -2,6 +2,7 @@
 import configparser
 import os
 import re
+import stat
 import unicodedata
 
 from textdoc import doc_heading, doc_row, doc_text, plain_text  # build: local
@@ -20,6 +21,8 @@ THINKING_LEVELS = ("off", "minimal", "low", "medium", "high", "xhigh")
 DEFAULT_LABEL = "run-pi"
 # Longest accepted `label`, in characters; a longer one is an error, never cut.
 LABEL_MAX_CHARS = 32
+# Largest accepted `help_file`, in bytes; a larger file is an error, never cut.
+HELP_FILE_MAX_BYTES = 65536
 _CATEGORY_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 _KEY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
 
@@ -110,6 +113,33 @@ def _label(key, raw):
     return value
 
 
+def _file_path(key, raw):
+    """A file path without control characters, made absolute (popups run elsewhere)."""
+    value = _text(key, raw)
+    return os.path.abspath(os.path.expanduser(value))
+
+
+def read_help_file(path):
+    """Text of the caller help file; ConfigError naming `path` when it is unusable.
+
+    The file must be a readable regular file of at most HELP_FILE_MAX_BYTES
+    bytes of UTF-8 text.
+    """
+    try:
+        if not stat.S_ISREG(os.stat(path).st_mode):
+            raise ConfigError("help file %s: not a regular file" % path)
+        with open(path, "rb") as handle:
+            data = handle.read(HELP_FILE_MAX_BYTES + 1)
+    except OSError as exc:
+        raise ConfigError("help file %s: cannot read: %s" % (path, exc.strerror or exc))
+    if len(data) > HELP_FILE_MAX_BYTES:
+        raise ConfigError("help file %s: larger than %d bytes" % (path, HELP_FILE_MAX_BYTES))
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        raise ConfigError("help file %s: not valid UTF-8" % path)
+
+
 def _thinking(key, raw):
     return _choice(THINKING_LEVELS)(key, raw)
 
@@ -129,6 +159,7 @@ SCHEMA = {
     "tool_result_max_bytes": (524288, _int(1)),
     "menu_items": (list(MENU_ITEMS), _menu_items),
     "label": (DEFAULT_LABEL, _label),
+    "help_file": (None, _file_path),
     "mouse": ("on", _choice(("on", "off"))),
     "focus": ("auto", _choice(FOCUS_MODES)),
     "layout": ("auto", _choice(LAYOUTS)),

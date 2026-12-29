@@ -66,5 +66,20 @@ class StyledTextTest(unittest.TestCase):
         self.assertEqual(words(styled_text(DOC, 1)), words(plain_text(DOC)))
 
 
+class MarkdownDocTest(unittest.TestCase):
+    def test_headings_and_paragraphs(self):
+        doc = textdoc.markdown_doc("# Wrapper\n## Keys ##\n#tag\n\n  - item  \n# \n")
+        self.assertEqual(doc, [textdoc.doc_heading("Wrapper"), textdoc.doc_heading("Keys"),
+                               textdoc.doc_text("#tag"), textdoc.doc_text(),
+                               textdoc.doc_text("  - item"), textdoc.doc_text("#")])
+
+    def test_control_characters_are_replaced(self):
+        ((_, line, _),) = textdoc.markdown_doc("\x1b[31mred\tx\x07")
+        self.assertEqual(line, "\ufffd[31mred    x\ufffd")
+
+    def test_empty_text_is_empty(self):
+        self.assertEqual(textdoc.markdown_doc(""), [])
+
+
 if __name__ == "__main__":
     unittest.main()

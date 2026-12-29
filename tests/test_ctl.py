@@ -200,6 +200,31 @@ class CtlStateTest(CtlCase):
         self.assertIn("Ctrl+z", out)
         self.assertIn("disabled help", out)
 
+    def help_file(self, text):
+        path = os.path.join(self.tmp, "help.md")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        return path
+
+    def test_help_appends_the_help_file_after_the_builtin_help(self):
+        base = self.ctl("-s", "S1", "help")[1]
+        path = self.help_file("# Wrapper\nwrap up  stop the wrapper\n")
+        code, text = self.ctl("-s", "S1", "help", "--help-file", path)
+        self.assertEqual((code, text), (0, base + "\nWrapper\nwrap up  stop the wrapper\n"))
+        self.assertEqual(self.help_file("changed\n"), path)
+        self.assertEqual(self.ctl("-s", "S1", "help", "--help-file", path)[1],
+                         base + "\nchanged\n")
+
+    def test_vanished_help_file_shows_a_one_line_notice(self):
+        base = self.ctl("-s", "S1", "help")[1]
+        path = os.path.join(self.tmp, "gone.md")
+        code, text = self.ctl("-s", "S1", "help", "--help-file", path)
+        self.assertEqual(code, 0)
+        self.assertTrue(text.startswith(base + "\n"))
+        tail = text[len(base) + 1:]
+        self.assertEqual(tail.count("\n"), 1)
+        self.assertTrue(tail.startswith("help file %s: cannot read:" % path))
+
     def test_errors(self):
         for args in (["-s", "S1", "bogus"], ["hold"], ["-s", "S1", "hold", "x"],
                      ["-s", "S1", "sticky", "maybe"], ["-s", "nope", "hold"],
@@ -496,6 +521,21 @@ class TmuxUiTest(unittest.TestCase):
                     if "ctl -s S1 help" in e[2]]
         self.assertIn("--prefix C-a --hold-key x --goto-key g --help-key h --menu-key y", popup)
 
+    def test_help_file_reaches_help_popup_and_menu(self):
+        self.assertEqual(sum(" ".join(c).count("--help-file") for c in self.cmds()), 0)
+        cmds = self.cmds(help_file="/w/help.md")
+        for key in ("h", "m"):
+            with self.subTest(key=key):
+                (bind,) = self.find(cmds, "bind-key", key)
+                self.assertEqual(" ".join(bind).count("--help-file /w/help.md"), 1)
+        (popup,) = [e[2] for e in self.menu_entries(help_file="/w/help.md")
+                    if "ctl -s S1 help" in e[2]]
+        self.assertEqual(popup.count("--help-file /w/help.md"), 1)
+        settings = dict(defaults(), help_file="/w/help.md")
+        flags = ctl._flags(tmuxctl.Tmux("S1").menu_flags(settings, self.CTL), ctl.MENU_KEYS,
+                           ("tmux", "ctl_cmd", "panes"))
+        self.assertEqual(flags["help_file"], "/w/help.md")
+
     def test_disabled_keys(self):
         cmds = self.cmds(hold_key=None, goto_key=None, help_key=None, menu_key=None,
                          quit_key=None, interrupt_key=None, lock_key=None, auto_start="clean",
@@ -762,6 +802,13 @@ class SettingsViewTest(CtlCase):
                 rows = {r[0]: tuple(r[1:])
                         for r in (line.split(None, 2) for line in text.splitlines()[3:])}
                 self.assertEqual((code, rows["label"]), (0, row))
+
+    def test_config_shows_help_file_with_its_source(self):
+        path = os.path.join(self.tmp, "help.md")
+        for argv, row in (([], ("default", "none")), (["--help-file", path], ("flag", path))):
+            with self.subTest(argv=argv):
+                code, text = self.ctl("-s", "S1", "config", *argv)
+                self.assertEqual((code, self.rows(text)["help_file"]), (0, row))
 
     def test_config_without_running_state_has_no_session_source(self):
         code, text = self.ctl("-s", "S2", "config")

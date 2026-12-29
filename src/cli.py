@@ -6,8 +6,9 @@ import sys
 import textwrap
 
 from ctl import ctl_main  # build: local
-from config import DEFAULT_LABEL, LABEL_MAX_CHARS  # build: local
+from config import DEFAULT_LABEL, HELP_FILE_MAX_BYTES, LABEL_MAX_CHARS  # build: local
 from config import MENU_ITEMS, ConfigError, load_settings, settings_report  # build: local
+from config import read_help_file  # build: local
 from launcher import LauncherError, launch, serve_pane, start_only  # build: local
 from selfmgmt import self_main  # build: local
 from runcli import RunCancelled, RunError  # build: local
@@ -41,8 +42,8 @@ _COMMANDS = [
      "lock for this session only; no argument toggles (auto_end uses auto_end_bytes, or "
      "20000 (<20KB) when it is 0; lock icon follows the active window or pane)."),
     ("ctl -s S menu", "Open the session menu with live state (menu key); takes the key flags, "
-     "--menu-items, the --auto-* flags and --focus."),
-    ("ctl -s S help", "Print the key help (menu Help entry; takes --hold-key/--menu-key; "
+     "--help-file, --menu-items, the --auto-* flags and --focus."),
+    ("ctl -s S help", "Print the key help (menu Help entry; takes the key flags and --help-file; "
      "a leading --popup shows it in the popup viewer)."),
     ("ctl -s S config", "Print the settings like 'config'; a value changed from the "
      "menu shows the source session (menu Settings entry; takes --KEY VALUE flags; "
@@ -94,6 +95,10 @@ _OPTIONS = [
      "-SESSION), the menu title, the quit prompt and the agent window exit message; "
      "shown literally, 1-%d characters without control characters or line breaks "
      "(config: label; default %s)." % (DEFAULT_LABEL, LABEL_MAX_CHARS, DEFAULT_LABEL)),
+    ("--help-file PATH", "Text or Markdown file shown in the help popup and 'ctl help' "
+     "after the built-in key help, read each time the help opens; UTF-8, at most %d "
+     "bytes; a missing or invalid file fails at launch, one that vanishes later shows a "
+     "one-line notice (config: help_file; default none)." % HELP_FILE_MAX_BYTES),
     ("-n, --dry-run", "Print the env contract, the resolved run and runner paths, "
      "the window PATH, and tmux commands; change nothing."),
     ("--check", "With --update: report only; exit 10 when a newer version exists."),
@@ -125,7 +130,7 @@ _NOTES = [
     "'run-pi config' shows which one set each value.",
     "Config keys: model, thinking, extensions, auto_start, auto_allow, "
     "auto_end_bytes, auto_reopen, auto_max_steps, large_output_bytes, card_frame, "
-    "tool_result_max_bytes, menu_items, label, mouse, focus, layout, split_ratio, "
+    "tool_result_max_bytes, menu_items, label, help_file, mouse, focus, layout, split_ratio, "
     "split_min_cols, shell, "
     "bell_confirm, bell_reply, prefix, "
     "hold_key, goto_key, help_key, menu_key, quit_key, shell_key, interrupt_key, zoom_key, "
@@ -258,6 +263,7 @@ def _build_parser():
     p.add_argument("--layout")
     p.add_argument("--shell")
     p.add_argument("--label")
+    p.add_argument("--help-file")
     p.add_argument("-n", "--dry-run", action="store_true")
     p.add_argument("--start-only", action="store_true")
     p.add_argument("--update", action="store_true")
@@ -330,6 +336,7 @@ def flag_values(ns):
         "layout": ns.layout,
         "shell": ns.shell,
         "label": ns.label,
+        "help_file": ns.help_file,
     }
 
 
@@ -404,6 +411,8 @@ def main(argv=None, env=None, stdin=None):
         if ns.update or ns.uninstall:
             return self_main(ns, env, VERSION)
         settings = load_settings(env, flag_values(ns))
+        if settings["help_file"]:
+            read_help_file(settings["help_file"])
     except ConfigError as exc:
         print("%s: error: %s" % (PROG, exc), file=sys.stderr)
         return 2

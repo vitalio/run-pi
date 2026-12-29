@@ -84,8 +84,8 @@ run-pi --update --check
 | `ctl -s S interrupt` | Send SIGINT to the run process of the running step (interrupt key, after a confirmation); prints 'no running step' and sends nothing when none runs. Needs run 0.79.0 or newer to stop the step. |
 | `ctl -s S sticky [on\|off]` | Hold every step on/off; no argument toggles. |
 | `ctl -s S set NAME [on\|off]` | Switch auto_start, auto_end, auto_reopen, focus or lock for this session only; no argument toggles (auto_end uses auto_end_bytes, or 20000 (<20KB) when it is 0; lock icon follows the active window or pane). |
-| `ctl -s S menu` | Open the session menu with live state (menu key); takes the key flags, --menu-items, the --auto-* flags and --focus. |
-| `ctl -s S help` | Print the key help (menu Help entry; takes --hold-key/--menu-key; a leading --popup shows it in the popup viewer). |
+| `ctl -s S menu` | Open the session menu with live state (menu key); takes the key flags, --help-file, --menu-items, the --auto-* flags and --focus. |
+| `ctl -s S help` | Print the key help (menu Help entry; takes the key flags and --help-file; a leading --popup shows it in the popup viewer). |
 | `ctl -s S config` | Print the settings like 'config'; a value changed from the menu shows the source session (menu Settings entry; takes --KEY VALUE flags; a leading --popup shows it in the popup viewer). |
 | `--update [--check\|--force]` | Replace this executable with the latest release. --check only reports (exit 10 when an update exists); --force reinstalls. |
 | `--uninstall [--purge]` | Remove this executable; --purge also deletes the state directory and the config file. |
@@ -109,6 +109,7 @@ run-pi --update --check
 | `--shell on\|off` | on adds the shell: the operator login shell on the host, started in the session workdir without the RUN_PI_* contract; it is not part of the session steps (config: shell; default on). Its tab stays hidden until shell_key opens the shell with the focus; the same key hides it again and the process keeps running. |
 | `--menu-items LIST` | Comma list of menu entries to show: hold, goto, interrupt, hold_all, auto_start, auto_end, auto_reopen, focus, lock, settings, help, quit (config: menu_items; default all). |
 | `--label TEXT` | Name shown instead of run-pi in the status line (followed by -SESSION), the menu title, the quit prompt and the agent window exit message; shown literally, 1-32 characters without control characters or line breaks (config: label; default run-pi). |
+| `--help-file PATH` | Text or Markdown file shown in the help popup and 'ctl help' after the built-in key help, read each time the help opens; UTF-8, at most 65536 bytes; a missing or invalid file fails at launch, one that vanishes later shows a one-line notice (config: help_file; default none). |
 | `-n, --dry-run` | Print the env contract, the resolved run and runner paths, the window PATH, and tmux commands; change nothing. |
 | `--check` | With --update: report only; exit 10 when a newer version exists. |
 | `--force` | With --update: reinstall even when the version is current. |
@@ -159,6 +160,7 @@ auto_allow = docs, tests
 | `tool_result_max_bytes` | `524288` | Cap on a tool result returned to pi. |
 | `menu_items` | all | Menu entries to show (comma list of hold, goto, interrupt, hold_all, auto_start, auto_end, auto_reopen, focus, lock, settings, help, quit). |
 | `label` | `run-pi` | Name shown in the session: the left part of the status line (`<label>-<session>`, for example `my-agent-s2267`), the menu title, the quit prompt and the agent window exit message. Shown literally (`#`, `%`, spaces and non-ASCII text such as `café` included); 1-32 characters, no control characters or line breaks; an invalid value fails at launch. The tmux session and server name stay `run-pi-<session>`; error messages, `--help` and the tool messages to the agent keep `run-pi`. |
+| `help_file` | `none` | Caller help text (plain text or Markdown) appended after the built-in help in the help popup and `ctl help`; see Help below. |
 | `mouse` | `on` | tmux mouse support (`on`/`off`). |
 | `focus` | `auto` | `auto` shows the run window while a card needs input and the agent window afterwards, leaving copy mode there so the newest output shows; `manual` never switches the visible window or pane. The value applies to both layouts; the menu entry `focus` switches it for the running session. |
 | `layout` | `auto` | `tabs`: windows `0:agent` and `1:run`; `split`: one window, agent pane left (focused at start), run pane right; `auto`: `split` when the terminal is at least `split_min_cols` columns wide at launch, else `tabs`. |
@@ -252,6 +254,16 @@ The help (help key or menu entry, `ctl help`) is a short reference: every
 key binding (prefix keys, `disabled` when unset; chords only when set), the
 state labels, the highlighted words, and a pointer to this README and
 `run-pi --help` for settings and layouts.
+
+A wrapper can add its own text with `help_file` (`--help-file PATH`): the
+file follows the built-in help, which it never replaces, so the key list
+always matches the real bindings. Lines starting with `#` become headings,
+the other lines paragraphs, styled like the built-in help. The file is read
+each time the help opens, so the wrapper may update it during the session; a
+relative path resolves against the launch directory. A missing or unreadable
+file, invalid UTF-8, or a file above 65536 bytes fails at launch with an
+error naming the path; a file that vanishes or turns invalid later shows a
+one-line notice instead of its text.
 
 The help popup (help key or menu entry) and the Settings popup share one
 viewer (`ctl help --popup`, `ctl config --popup`): the text gets a margin on

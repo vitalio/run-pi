@@ -3,7 +3,9 @@
 A document is a list of (kind, line, key) blocks. `line` is the exact plain
 text of the block; for a row it starts with optional spaces, then `key`.
 """
+import re
 import textwrap
+import unicodedata
 
 DOC_HEADING = "heading"
 DOC_TEXT = "text"
@@ -12,6 +14,8 @@ DOC_MARGIN_X = 2
 DOC_MARGIN_Y = 1
 DOC_ROW_GAP = 2
 DOC_MIN_WIDTH = 20
+DOC_TAB_WIDTH = 4
+_MD_HEADING_RE = re.compile(r"^#{1,6}\s+(.*?)(?:\s+#+)?\s*$")
 
 
 def doc_heading(line):
@@ -29,6 +33,21 @@ def doc_row(line, key):
     if not key or not line.lstrip(" ").startswith(key):
         raise ValueError("row %r does not start with key %r" % (line, key))
     return (DOC_ROW, line, key)
+
+
+def markdown_doc(text):
+    """Plain text or Markdown as a document: `#` headings, every other line a paragraph.
+
+    Tabs expand to DOC_TAB_WIDTH columns and other control characters become
+    U+FFFD, so the file cannot send terminal escapes into the viewer.
+    """
+    doc = []
+    for line in text.splitlines():
+        line = "".join(c if c == "\t" or unicodedata.category(c) != "Cc" else "\ufffd"
+                       for c in line).expandtabs(DOC_TAB_WIDTH).rstrip()
+        match = _MD_HEADING_RE.match(line)
+        doc.append(doc_heading(match.group(1)) if match and match.group(1) else doc_text(line))
+    return doc
 
 
 def plain_text(doc):

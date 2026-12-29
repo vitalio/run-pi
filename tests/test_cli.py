@@ -92,6 +92,29 @@ class MainTest(TmpDirCase):
                 self.assertEqual((code, out), (2, ""))
                 self.assertEqual(err.count("invalid value for 'label'"), 1)
 
+    def test_unusable_help_file_fails_at_launch(self):
+        big = os.path.join(self.tmp, "big.md")
+        with open(big, "wb") as handle:
+            handle.write(b"a" * (cli.HELP_FILE_MAX_BYTES + 1))
+        bad = os.path.join(self.tmp, "bad.md")
+        with open(bad, "wb") as handle:
+            handle.write(b"\xff")
+        for path in (os.path.join(self.tmp, "gone.md"), big, bad):
+            with self.subTest(path=path):
+                code, out, err = run_cli(["--help-file", path], self.env())
+                self.assertEqual((code, out), (2, ""))
+                self.assertEqual(err.count("run-pi: error: help file %s: " % path), 1)
+
+    def test_dry_run_accepts_a_help_file(self):
+        path = os.path.join(self.tmp, "help.md")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write("# Wrapper\n")
+        env = dict(self.env(), RUN_PI_STATE_DIR=os.path.join(self.tmp, "state"),
+                   PATH=self.stub_path())
+        code, out, err = run_cli(["-s", "s1", "-n", "--help-file", path], env)
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(out.count("--help-file"), 2)
+
     def test_dry_run_label_shows_in_status_and_keeps_session_name(self):
         env = dict(self.env(), RUN_PI_STATE_DIR=os.path.join(self.tmp, "state"),
                    PATH=self.stub_path())

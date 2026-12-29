@@ -379,6 +379,12 @@ def key_flags(settings):
     return flags
 
 
+def help_flags(settings):
+    """Key flags plus `--help-file PATH` when set: what `ctl help` needs."""
+    path = settings["help_file"]
+    return key_flags(settings) + (["--help-file", path] if path else [])
+
+
 def settings_flags(settings):
     """`--<key> VALUE` flags for the values a launch flag set, for `ctl config`."""
     sources = settings.get("sources", {})
@@ -463,7 +469,7 @@ def confirm_command(prompt, commands):
 def help_popup(ctl, settings):
     """`display-popup` argv of the key help in the viewer (`ctl help --popup`)."""
     return ["display-popup", "-E",
-            shlex.join(list(ctl) + ["help", "--popup"] + list(key_flags(settings)))]
+            shlex.join(list(ctl) + ["help", "--popup"] + help_flags(settings))]
 
 
 def settings_popup(ctl, settings):
@@ -617,7 +623,7 @@ class Tmux:
 
     def menu_flags(self, settings, ctl):
         """Flags that let `ctl menu` rebuild the same menu (host-only, internal)."""
-        return (key_flags(settings) + ["--label", settings["label"]]
+        return (help_flags(settings) + ["--label", settings["label"]]
                 + ["--menu-items", ",".join(settings["menu_items"])]
                 + switch_flags(settings) + self.tmux_flags() + ["--ctl-cmd", shlex.join(ctl)])
 

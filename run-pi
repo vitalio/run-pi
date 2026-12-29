@@ -8,7 +8,9 @@
 A document is a list of (kind, line, key) blocks. `line` is the exact plain
 text of the block; for a row it starts with optional spaces, then `key`.
 """
+import re
 import textwrap
+import unicodedata
 
 DOC_HEADING = "heading"
 DOC_TEXT = "text"
@@ -17,6 +19,8 @@ DOC_MARGIN_X = 2
 DOC_MARGIN_Y = 1
 DOC_ROW_GAP = 2
 DOC_MIN_WIDTH = 20
+DOC_TAB_WIDTH = 4
+_MD_HEADING_RE = re.compile(r"^#{1,6}\s+(.*?)(?:\s+#+)?\s*$")
 
 
 def doc_heading(line):
@@ -34,6 +38,21 @@ def doc_row(line, key):
     if not key or not line.lstrip(" ").startswith(key):
         raise ValueError("row %r does not start with key %r" % (line, key))
     return (DOC_ROW, line, key)
+
+
+def markdown_doc(text):
+    """Plain text or Markdown as a document: `#` headings, every other line a paragraph.
+
+    Tabs expand to DOC_TAB_WIDTH columns and other control characters become
+    U+FFFD, so the file cannot send terminal escapes into the viewer.
+    """
+    doc = []
+    for line in text.splitlines():
+        line = "".join(c if c == "\t" or unicodedata.category(c) != "Cc" else "\ufffd"
+                       for c in line).expandtabs(DOC_TAB_WIDTH).rstrip()
+        match = _MD_HEADING_RE.match(line)
+        doc.append(doc_heading(match.group(1)) if match and match.group(1) else doc_text(line))
+    return doc
 
 
 def plain_text(doc):
@@ -98,6 +117,7 @@ def styled_text(doc, width, heading_style="", key_style="", reset=""):
 import configparser
 import os
 import re
+import stat
 import unicodedata
 
 
@@ -115,6 +135,8 @@ THINKING_LEVELS = ("off", "minimal", "low", "medium", "high", "xhigh")
 DEFAULT_LABEL = "run-pi"
 # Longest accepted `label`, in characters; a longer one is an error, never cut.
 LABEL_MAX_CHARS = 32
+# Largest accepted `help_file`, in bytes; a larger file is an error, never cut.
+HELP_FILE_MAX_BYTES = 65536
 _CATEGORY_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 _KEY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
 
@@ -205,6 +227,33 @@ def _label(key, raw):
     return value
 
 
+def _file_path(key, raw):
+    """A file path without control characters, made absolute (popups run elsewhere)."""
+    value = _text(key, raw)
+    return os.path.abspath(os.path.expanduser(value))
+
+
+def read_help_file(path):
+    """Text of the caller help file; ConfigError naming `path` when it is unusable.
+
+    The file must be a readable regular file of at most HELP_FILE_MAX_BYTES
+    bytes of UTF-8 text.
+    """
+    try:
+        if not stat.S_ISREG(os.stat(path).st_mode):
+            raise ConfigError("help file %s: not a regular file" % path)
+        with open(path, "rb") as handle:
+            data = handle.read(HELP_FILE_MAX_BYTES + 1)
+    except OSError as exc:
+        raise ConfigError("help file %s: cannot read: %s" % (path, exc.strerror or exc))
+    if len(data) > HELP_FILE_MAX_BYTES:
+        raise ConfigError("help file %s: larger than %d bytes" % (path, HELP_FILE_MAX_BYTES))
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        raise ConfigError("help file %s: not valid UTF-8" % path)
+
+
 def _thinking(key, raw):
     return _choice(THINKING_LEVELS)(key, raw)
 
@@ -224,6 +273,7 @@ SCHEMA = {
     "tool_result_max_bytes": (524288, _int(1)),
     "menu_items": (list(MENU_ITEMS), _menu_items),
     "label": (DEFAULT_LABEL, _label),
+    "help_file": (None, _file_path),
     "mouse": ("on", _choice(("on", "off"))),
     "focus": ("auto", _choice(FOCUS_MODES)),
     "layout": ("auto", _choice(LAYOUTS)),
@@ -2047,6 +2097,12 @@ def key_flags(settings):
     return flags
 
 
+def help_flags(settings):
+    """Key flags plus `--help-file PATH` when set: what `ctl help` needs."""
+    path = settings["help_file"]
+    return key_flags(settings) + (["--help-file", path] if path else [])
+
+
 def settings_flags(settings):
     """`--<key> VALUE` flags for the values a launch flag set, for `ctl config`."""
     sources = settings.get("sources", {})
@@ -2131,7 +2187,7 @@ def confirm_command(prompt, commands):
 def help_popup(ctl, settings):
     """`display-popup` argv of the key help in the viewer (`ctl help --popup`)."""
     return ["display-popup", "-E",
-            shlex.join(list(ctl) + ["help", "--popup"] + list(key_flags(settings)))]
+            shlex.join(list(ctl) + ["help", "--popup"] + help_flags(settings))]
 
 
 def settings_popup(ctl, settings):
@@ -2285,7 +2341,7 @@ class Tmux:
 
     def menu_flags(self, settings, ctl):
         """Flags that let `ctl menu` rebuild the same menu (host-only, internal)."""
-        return (key_flags(settings) + ["--label", settings["label"]]
+        return (help_flags(settings) + ["--label", settings["label"]]
                 + ["--menu-items", ",".join(settings["menu_items"])]
                 + switch_flags(settings) + self.tmux_flags() + ["--ctl-cmd", shlex.join(ctl)])
 
@@ -3150,7 +3206,9 @@ AUTO_KEYS = ("auto_start", "auto_end_bytes", "auto_reopen")
 STATUS_KEYS = AUTO_KEYS + ("auto_max_steps",)
 # Launch values of the switchable settings, passed by the menu to `set`.
 SWITCH_KEYS = AUTO_KEYS + ("focus",)
-MENU_KEYS = KEY_NAMES + ("label", "menu_items") + SWITCH_KEYS
+# Settings `ctl help` takes: the keys it lists and the caller help file.
+HELP_KEYS = KEY_NAMES + ("help_file",)
+MENU_KEYS = HELP_KEYS + ("label", "menu_items") + SWITCH_KEYS
 USAGE = ("usage: run-pi ctl -s SESSION hold | goto | interrupt | sticky [on|off|toggle] | "
          "set NAME [on|off|toggle] | menu | help [--popup] [--prefix K ...] | "
          "status | config [--popup] [--KEY VALUE ...]\n")
@@ -3348,6 +3406,7 @@ def ctl_help_doc(settings):
     """Compact key help: bindings, state labels, highlights, a pointer to the docs.
 
     Prefix keys are always listed (`disabled` when unset); chords only when set.
+    The caller `help_file` follows the built-in text, read now.
     """
     prefix = readable_key(settings["prefix"]) if settings["prefix"] else "none"
     doc = [doc_heading("Keys: press the prefix (%s), release, then the key" % prefix)]
@@ -3363,7 +3422,17 @@ def ctl_help_doc(settings):
                 ("More", "Settings, layouts and tabs: see README and run-pi --help"))
     for heading, line in sections:
         doc += [doc_text(), doc_heading(heading), doc_text(line)]
+    if settings["help_file"]:
+        doc += help_file_doc(settings["help_file"])
     return doc
+
+
+def help_file_doc(path):
+    """The caller help file after a blank line, or a one-line notice when unusable."""
+    try:
+        return [doc_text()] + markdown_doc(read_help_file(path))
+    except ConfigError as exc:
+        return [doc_text(), doc_text(str(exc))]
 
 
 def _flags(rest, keys, extra=()):
@@ -3447,7 +3516,7 @@ def ctl_main(argv, env, out=None):
         session, cmd, rest = args[1], args[2], args[3:]
         if cmd == "help":
             popup, rest = _popup_flag(rest)
-            _show(ctl_help_doc(load_settings(env, _flags(rest, KEY_NAMES))), popup, env, out)
+            _show(ctl_help_doc(load_settings(env, _flags(rest, HELP_KEYS))), popup, env, out)
             return 0
         if cmd == "set":
             _set_command(session, rest, env, out)
@@ -3669,8 +3738,8 @@ _COMMANDS = [
      "lock for this session only; no argument toggles (auto_end uses auto_end_bytes, or "
      "20000 (<20KB) when it is 0; lock icon follows the active window or pane)."),
     ("ctl -s S menu", "Open the session menu with live state (menu key); takes the key flags, "
-     "--menu-items, the --auto-* flags and --focus."),
-    ("ctl -s S help", "Print the key help (menu Help entry; takes --hold-key/--menu-key; "
+     "--help-file, --menu-items, the --auto-* flags and --focus."),
+    ("ctl -s S help", "Print the key help (menu Help entry; takes the key flags and --help-file; "
      "a leading --popup shows it in the popup viewer)."),
     ("ctl -s S config", "Print the settings like 'config'; a value changed from the "
      "menu shows the source session (menu Settings entry; takes --KEY VALUE flags; "
@@ -3722,6 +3791,10 @@ _OPTIONS = [
      "-SESSION), the menu title, the quit prompt and the agent window exit message; "
      "shown literally, 1-%d characters without control characters or line breaks "
      "(config: label; default %s)." % (DEFAULT_LABEL, LABEL_MAX_CHARS, DEFAULT_LABEL)),
+    ("--help-file PATH", "Text or Markdown file shown in the help popup and 'ctl help' "
+     "after the built-in key help, read each time the help opens; UTF-8, at most %d "
+     "bytes; a missing or invalid file fails at launch, one that vanishes later shows a "
+     "one-line notice (config: help_file; default none)." % HELP_FILE_MAX_BYTES),
     ("-n, --dry-run", "Print the env contract, the resolved run and runner paths, "
      "the window PATH, and tmux commands; change nothing."),
     ("--check", "With --update: report only; exit 10 when a newer version exists."),
@@ -3753,7 +3826,7 @@ _NOTES = [
     "'run-pi config' shows which one set each value.",
     "Config keys: model, thinking, extensions, auto_start, auto_allow, "
     "auto_end_bytes, auto_reopen, auto_max_steps, large_output_bytes, card_frame, "
-    "tool_result_max_bytes, menu_items, label, mouse, focus, layout, split_ratio, "
+    "tool_result_max_bytes, menu_items, label, help_file, mouse, focus, layout, split_ratio, "
     "split_min_cols, shell, "
     "bell_confirm, bell_reply, prefix, "
     "hold_key, goto_key, help_key, menu_key, quit_key, shell_key, interrupt_key, zoom_key, "
@@ -3886,6 +3959,7 @@ def _build_parser():
     p.add_argument("--layout")
     p.add_argument("--shell")
     p.add_argument("--label")
+    p.add_argument("--help-file")
     p.add_argument("-n", "--dry-run", action="store_true")
     p.add_argument("--start-only", action="store_true")
     p.add_argument("--update", action="store_true")
@@ -3958,6 +4032,7 @@ def flag_values(ns):
         "layout": ns.layout,
         "shell": ns.shell,
         "label": ns.label,
+        "help_file": ns.help_file,
     }
 
 
@@ -4032,6 +4107,8 @@ def main(argv=None, env=None, stdin=None):
         if ns.update or ns.uninstall:
             return self_main(ns, env, VERSION)
         settings = load_settings(env, flag_values(ns))
+        if settings["help_file"]:
+            read_help_file(settings["help_file"])
     except ConfigError as exc:
         print("%s: error: %s" % (PROG, exc), file=sys.stderr)
         return 2
