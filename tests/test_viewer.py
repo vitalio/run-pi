@@ -24,7 +24,7 @@ class PaletteTest(unittest.TestCase):
                 self.assertEqual(viewer.xterm256(color), want)
 
     def test_styles_come_from_the_palette(self):
-        self.assertEqual(viewer.KEY_SGR, "\x1b[38;2;139;233;253m")
+        self.assertEqual(viewer.KEY_SGR, "\x1b[38;2;95;159;176m")
         self.assertEqual(viewer.HEADING_SGR, "\x1b[1;38;2;189;147;249m")
 
 

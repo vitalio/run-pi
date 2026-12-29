@@ -382,6 +382,7 @@ class StatusFormatTest(unittest.TestCase):
         self.assertFalse(hasattr(tmuxctl, "DRACULA_PREFIX_BACKGROUND"))
         self.assertEqual(tmuxctl.AUTO_STYLE, "fg=#282a36,bg=#ffb86c,bold")
         self.assertEqual(tmuxctl.DRACULA_CYAN, "#8be9fd")
+        self.assertEqual(tmuxctl.DRACULA_MUTED_CYAN, "#5f9fb0")
         self.assertEqual(tmuxctl.HINT_ACTIVE_STYLE, "fg=#282a36 bg=#8be9fd bold")
         self.assertEqual(tmuxctl.AUTO_MARK, "#[fg=#282a36,bg=#ffb86c,bold] auto #[default]")
 
@@ -391,7 +392,7 @@ class StatusFormatTest(unittest.TestCase):
         color = re.compile(r"#[0-9a-fA-F]{6}\b|colour\d+")
         palette = re.compile(r'DRACULA_[A-Z_]+ = "#[0-9a-f]{6}"')
         found = [l for l in lines if color.search(l)]
-        self.assertEqual(len(found), 8)
+        self.assertEqual(len(found), 9)
         for line in found:
             with self.subTest(line=line):
                 self.assertTrue(palette.fullmatch(line))

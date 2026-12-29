@@ -1,4 +1,6 @@
-### 🎯 [NEXT] F73: Mute the key highlight color in the help popup
+### 🔎 [REVIEW] F73: Mute the key highlight color in the help popup
+
+> - **Note:** Key names use muted cyan #5f9fb0; live check on dark and light themes still to be done by the reviewer
 
 Problem: in the popup viewer (`ctl help --popup`, `ctl config --popup`) key names are drawn in bright cyan (`KEY_SGR` = `sgr(DRACULA_CYAN)` in `src/viewer.py`), which is too loud.
 
@@ -73,6 +75,8 @@ Live check of the candidate: `fill=` in the active title style (`#[... fill=<acc
 Problem (not verified): README says the script view is highlighted by `pygmentize` with the `dracula` style (`src/scriptview.py`). If that style colors plain text near white (`#f8f8f2`) without a background, the text may be hard to read on a light terminal theme.
 
 Required first: check the output on a light theme; if confirmed, agree on a fix (for example a configurable style or no highlighting) before scoping.
+
+F73: popup key names use the muted cyan `#5f9fb0`; check their readability on a light theme together with this task.
 
 ---
 
