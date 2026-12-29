@@ -14,6 +14,11 @@ import tmuxctl
 from protocol import MAX_REQUEST_BYTES
 
 TOKEN = "tok-123"
+# The shipped grace period, captured before any test patches it.
+REAL_PHASE_GRACE = broker.PHASE_GRACE
+# Seconds the fake run waits before its phase events (beyond the old
+# 0.3 s grace period, within the shipped one).
+PHASE_DELAY = 0.5
 # An interactive START card; the END card is auto-confirmed.
 CARD_START = json.dumps([{"phase": "waiting", "card": "start"}, {"phase": "running"},
                          {"phase": "done"}])
@@ -83,7 +88,8 @@ class BrokerCase(helpers.TmpDirCase):
         return json.loads(buf)
 
     def phases(self, *items, grace=60, select=None):
-        self.start(env={"FAKE_RUN_PHASES": json.dumps(list(items)), "FAKE_RUN_SLEEP": "0.5"},
+        self.start(env={"FAKE_RUN_PHASES": json.dumps(list(items)),
+                        "FAKE_RUN_SLEEP": str(PHASE_DELAY)},
                    focus="auto", bell_confirm="on", select=select)
         with mock.patch.object(broker, "PHASE_GRACE", grace):
             self.assertEqual(self.call()["outcome"], "ok")
@@ -523,6 +529,13 @@ class BrokerAttentionTest(BrokerCase):
         self.assertEqual(self.states, [("run", "running"), ("run", "confirm"),
                                        ("run", "running"), ("run", "")])
         self.assertEqual((self.bells, self.windows), (["run"], []))
+
+    def test_event_within_real_grace_prevents_fallback(self):
+        """An event delayed past a slow run start-up still beats the fallback."""
+        self.assertGreater(REAL_PHASE_GRACE, 2 * PHASE_DELAY)
+        self.phases({"phase": "running"}, {"phase": "done"}, grace=REAL_PHASE_GRACE)
+        self.assertEqual(self.states, [("run", "running"), ("run", "")])
+        self.assertEqual((self.bells, self.windows), ([], []))
 
     def test_late_events_still_update_the_label(self):
         self.phases({"phase": "running"}, {"phase": "done"}, grace=0.05)

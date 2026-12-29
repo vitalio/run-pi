@@ -27,7 +27,7 @@ NOT_RUN_NOTE = "run exited without a result"
 NOTHING_PENDING = {"ok": True, "step": ""}
 # Seconds without any phase event before a `run` without the phase channel
 # is assumed (docs/adr/0003-card-phase.md).
-PHASE_GRACE = 0.3
+PHASE_GRACE = 1.5
 
 
 def _peer_uid(conn):
@@ -68,8 +68,8 @@ class CardPhase:
     front (`Broker._focus`); `running` shows `running` and keeps focus. Without
     any event within PHASE_GRACE the call is labelled `confirm` with its bell
     but takes no focus: an auto-confirmed step reports `running` only once
-    `run` has started, which can take longer than the grace period. The focus
-    never moves when the call returns.
+    `run` has started, which a heavily loaded host can still delay past the
+    grace period. The focus never moves when the call returns.
     """
 
     def __init__(self, broker):

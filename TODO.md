@@ -1,6 +1,6 @@
-### 🔵 [WIP] B22: Phase grace is shorter than run start-up
+### 🔎 [REVIEW] B22: Phase grace is shorter than run start-up
 
-> - **Note:** Bump: PATCH
+> - **Note:** PHASE_GRACE raised to 1.5 s above the measured run start-up (up to 0.85 s under load); ADR 0003 updated; test covers an event within the shipped grace
 
 Problem: `PHASE_GRACE` (0.3 s, `src/broker.py`) is shorter than the start-up of run alone (300-380 ms for run -V with run 0.82.0). An auto-confirmed step reports running only after the grace period, so the fallback still shows [confirm] and rings bell_confirm on every auto-confirmed step, contrary to ADR 0003 (`docs/adr/0003-card-phase.md`). Impact: false confirm labels and bells with auto-confirm settings.
 

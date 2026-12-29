@@ -70,12 +70,14 @@ A step with manual START and END rings twice, once per card. goto and
 
 ### Fallback
 
-If no event arrives within a short grace period after `run` starts (a single
-constant in the broker, on the order of 0.3 s; no setting), the broker
-assumes a `run` without the channel: `confirm` and bell, but no focus change,
-because starting `run` alone can take longer than the grace period, so an
-auto-confirmed step may report `running` only after it. Events that arrive
-later still update the label.
+If no event arrives within a grace period after `run` starts (a single
+constant in the broker, 1.5 s; no setting), the broker assumes a `run`
+without the channel: `confirm` and bell, but no focus change. The start-up
+of `run` alone (`run -V`, run 0.82.0) measured 300-380 ms on an idle host
+and up to 0.85 s at a load average of 5, so the grace period keeps a margin
+over it; a start-up that still exceeds it makes an auto-confirmed step
+report `running` only after the fallback. Events that arrive later still
+update the label.
 
 ## Rejected alternatives
 
@@ -99,7 +101,7 @@ later still update the label.
 - Auto-confirmed steps show no `[confirm]`, ring no bell and do not take
   focus; the known limit in ADR 0001 and `README.md` goes away with a `run`
   that supports `RUN_BLOCK_PHASE_FD`.
-- With an older `run` the label appears up to one grace period later and a
-  waiting card no longer takes focus; goto still selects it.
+- With an older `run` the label and bell appear up to one grace period later
+  and a waiting card no longer takes focus; goto still selects it.
 - `RunCli.reopen` moves from `subprocess.run` to the same pipe-reading wait
   as `RunCli.execute`.
