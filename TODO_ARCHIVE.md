@@ -1,3 +1,19 @@
+### ✅ [DONE] F53: Start a rule-only session when run-pi runs on a TTY without a bundle
+
+> - **Note:** 2026-12-29, review passed: rule-only start on a terminal works, piped and empty bundle paths kept, help/README/ADR consistent, tests and build check pass
+
+Wish: run-pi can be started on its own like `run`: without `-s` and without a bundle on stdin it starts a rule-only session, so the agent gets the rules for working with the tool. Today `main` in `src/cli.py` fails with "bind a session with -s SESSION or pipe a bundle on stdin".
+
+Affected: `main` in `src/cli.py`, `RunCli.start` in `src/runcli.py` (`run --start --confirm --json-out` without a bundle on the TTY), the `-s` help row in `src/cli.py` and README together, the launch statement in `docs/adr/0001-architecture.md`, tests in `tests/test_cli.py` and `tests/test_runcli.py`.
+
+Acceptance criteria:
+- Without `-s` and with stdin on a TTY, run-pi starts a rule-only session through `run --start` and launches the agent bound to it; cancelling the START SESSION card still exits with 130.
+- A piped bundle still starts a session from it; an empty piped bundle still fails with the existing error.
+- `--help`, README and the ADR describe the three start modes consistently; the README help parity tests pass.
+- `python3 build.py --check` and the test suite pass.
+
+---
+
 ### ✅ [DONE] F58: Auto-focus always switches and scrolls the target to the bottom
 
 > - **Note:** 2026-12-29, Review passed: focus and goto select the target and leave copy mode; manual never switches; tests, build check pass
@@ -397,50 +413,7 @@ Acceptance criteria:
 
 ---
 
-### ✅ [DONE] F48: Draw a full card frame in the run pane of the split layout
-
-> - **Note:** 2026-12-28, Review passed: frame exported only for split run pane broker calls; env override, start card and tabs verified; tests and build check pass
-
-Draw inline `run` cards with a full frame only where they render in the run
-pane of the `split` layout; everywhere else run-pi leaves the card frame to
-`run` as before. The `run` side contract is the `card_frame` setting, exported
-as `RUN_BLOCK_CARD_FRAME`, with values `open` (run default) and `full`.
-
-- Bump: MINOR
-
-Scope:
-- `src/config.py`: key `card_frame` (choice `open|full`, default `full`) stays;
-  it applies only to the run pane of the `split` layout.
-- `src/runcli.py` `build_env` / `RunCli`: export `RUN_BLOCK_CARD_FRAME` from
-  the setting only for the `run` calls of the broker in the run pane of the
-  `split` layout; all other calls (the `START SESSION` card of `RunCli.start`
-  in the launch terminal, the `tabs` layout, host-side calls) get no
-  `RUN_BLOCK_CARD_FRAME` from run-pi.
-- `src/launcher.py` `serve_pane`: enable the frame export when the handoff
-  carries the split panes.
-- A `RUN_BLOCK_CARD_FRAME` already present in the launch environment always
-  passes through unchanged and wins over `card_frame`.
-- No command-line flag; the `run` user config is never read or modified.
-- `README.md` Configuration table: the key applies only to the run pane in
-  `split`; precedence there is environment, then run-pi config, then `full`;
-  elsewhere the `run` configuration applies as without run-pi.
-
-Acceptance criteria:
-- The `START SESSION` card and every `run` call in the `tabs` layout get no
-  `RUN_BLOCK_CARD_FRAME` from run-pi (only one inherited from the launch
-  environment).
-- In `split` the broker's `run` calls get `RUN_BLOCK_CARD_FRAME=full` by
-  default and `open` with `card_frame = open`; an invalid value fails with a
-  clear config error.
-- A `RUN_BLOCK_CARD_FRAME` set in the launch environment passes through
-  unchanged in every case.
-- Tests in `tests/test_runcli.py`, `tests/test_launcher.py` and
-  `tests/test_config.py` cover start, tabs, split default, split `open` and
-  the environment override; README and help tables stay consistent;
-  `python3 build.py --check` and the test suite pass.
-
----
-
+- ✅ [DONE] F48: Draw a full card frame in the run pane of the split layout — *2026-12-28, Review passed: frame exported only for split run pane broker calls; env override, start card and tabs verified; tests and build check pass*
 - ✅ [DONE] B13: Session menu overrides survive a relaunch — *2026-12-28, Review passed: overrides cleared at launch, tests cover relaunch and first launch*
 - ✅ [DONE] F46: Default focus auto in both layouts — *2026-12-28, review passed: single focus default auto verified by tests, help, README and ADR; Bump: MINOR*
 - ✅ [DONE] B14: Run the run binary and the runner resolved at launch inside the tmux windows — *2026-12-28, review passed: run and the runner resolved once and passed by absolute path; tests, build check pass*
