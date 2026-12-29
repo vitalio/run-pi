@@ -1,3 +1,30 @@
+### ✅ [DONE] F65: Show the shell tab only while the shell is open
+
+> - **Note:** 2026-12-29, review passed: tests, build check, live tmux tab check ok
+
+Wish: with `shell = on` (the default) the `shell` tab is hidden; `shell_key` (`Ctrl+b s` by default) opens the shell and the same key hides it. The shell process still starts with the session; only its tab and place are shown on demand.
+
+Agreed:
+- Works by default with `shell = on`, no new setting; `shell = off` stays as it is. The hint line always lists `shell` among the other keys (`pause goto ... shell`) when `shell = on`, also with `mouse = on`; the current rule that hides it with the mouse on (the shell-key filter before `hint_line` in `src/tmuxctl.py`) goes away.
+- Opening the shell shows its tab and gives it the focus. There is no collapsed-but-visible state: collapsing the shell means hiding it, the process keeps running.
+- Focus lock (F59): with the lock on, auto-focus never takes the focus from an open shell and never hides it; the lock is switched on by hand only.
+- Lock off: auto-focus may take the focus from the open shell. In `tabs` the shell window is deselected and its tab is hidden (the tab is drawn only while the window is selected). In `split` the shell pane only loses the focus and stays on the right; agent and run alternate on the left, as today. Only `shell_key` hides the shell in `split`.
+- A click on the open shell tab selects the shell pane when another pane is active and does nothing when the shell is already active; it never hides the shell.
+
+Hiding must be checked live in tmux first (conditional tab format keyed on a window option, as `SPLIT_TAB_FORMAT` and the hidden `collapsed` window already do).
+
+Affected: `TAB_FORMAT`, `CURRENT_TAB_FORMAT`, `SPLIT_TAB_FORMAT`, the shell expand and collapse code, `_focus` interplay and the hint filter in `src/tmuxctl.py` and `src/broker.py`, `src/cli.py` help rows, README (shell tab section, key hint paragraph, `--shell` and `shell_key` rows), `docs/adr/0001-architecture.md` where it describes the shell tab, tests.
+
+Acceptance criteria:
+- A fresh session shows no `shell` tab in either layout; `shell_key` opens the shell with the focus and shows its tab; the same key hides it again and the shell process keeps running.
+- Lock on: an open shell keeps the focus and stays shown when a card or reply waits. Lock off: in `tabs` the window switches and the shell tab disappears; in `split` the focus moves to the pane that needs input and the shell stays open on the right.
+- A click on the open shell tab only selects the shell pane (split) and never hides it.
+- The hint lists `shell` with `shell = on` for any `mouse` value and omits it with `shell = off`.
+- Help, `--help` and README agree and the README parity tests pass.
+- The repository verification commands and the test suite pass.
+
+---
+
 ### ✅ [DONE] F66: Add --start-only to start a session and print its id as JSON
 
 > - **Note:** 2026-12-29, review passed: shared start step, JSON result, help/README parity, 425 tests, build check
@@ -406,28 +433,7 @@ Outcome: an ADR in `docs/adr/` with the agreed design and follow-up implementati
 
 ---
 
-### ✅ [DONE] F55: Enable the host shell tab by default
-
-> - **Note:** 2026-12-28, Review passed: default on in config, help, README, ADR; suite (352 tests) and build check pass with stdin from /dev/null. Released as MINOR.
-
-Wish: the host shell tab is on by default, like `auto_reopen` since F51; today `shell` defaults to `off` (`src/config.py`, `run-pi config` shows `shell default off`), so the tab stays hidden unless a flag or config line enables it.
-
-Affected: the `shell` default in `src/config.py`; the `--shell` help row in `src/cli.py` and README together; the `shell` row of the README config table; statements on the shell default in `docs/adr/0001-architecture.md`; `tests/test_config.py` and any test that expects the default off.
-
-Acceptance criteria:
-- A fresh launch without `shell` set resolves to `on` (`run-pi config` shows `shell default on`): `tabs` gets the third window `[2] shell`, `split` the collapsed shell tab.
-- `--shell off` and `shell = off` in the config turn it off.
-- `--help`, README and the ADR state the new default; the README help parity tests pass.
-- `python3 build.py --check` and the test suite pass.
-
-Test isolation (found while working on this task): with `shell` on by default every `LauncherCase` launch in `tests/test_launcher.py` resolves the real account shell (`shell_argv` falls back to `pwd`, since `self.env` has no `SHELL`), and `FAKE_TMUX` runs the `shell` / `collapsed` window command through `subprocess.run(["sh", "-c", ...])` with the inherited stdin, so a real login shell takes over the TTY of the pane running the suite and the suite hangs.
-- `LauncherCase.setUp` pins `shell = off` (tests that need the shell set it, as `ShellWindowTest` does with its stub `SHELL`).
-- `FAKE_TMUX` runs window commands with `stdin=subprocess.DEVNULL`, so no test can read the TTY.
-- `test_shell_off_leaves_session_unchanged` sets `shell = off` explicitly instead of relying on the default.
-- Acceptance: the suite passes without starting an interactive shell and without reading the TTY (for example `python3 -m unittest discover -s tests < /dev/null` finishes).
-
----
-
+- ✅ [DONE] F55: Enable the host shell tab by default — *2026-12-28, Review passed: default on in config, help, README, ADR; suite (352 tests) and build check pass with stdin from /dev/null. Released as MINOR.*
 - ✅ [DONE] B16: Reopen of a completed session still asks with auto_reopen on — *2026-12-28, review passed: auto_reopen exported as on/off; verified against run --config, build check and 351 tests; released as PATCH*
 - ✅ [DONE] F50: Expand and collapse the shell pane in the split layout — *2026-12-28, review passed: shell expand/collapse in split verified by stub-tmux pane model, focus keeps active shell, docs and help in sync; follow-up F52 recorded* · depends: `F49`
 - ✅ [DONE] F49: Host shell tab in the session workdir — *2026-12-28, review passed: shell tab verified (config, flag, env without contract, split window, docs, tests)* · depends: `F23`, `F44`, `F46`
