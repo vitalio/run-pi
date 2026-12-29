@@ -14,6 +14,19 @@ Acceptance criteria:
 
 ---
 
+### 🎯 [NEXT] L3: Add CI test and shell-lint commands to AGENTS.md verification
+
+Problem: The verification bullet in AGENTS.md lists only the build, build check and install commands, while CI also runs the unit tests and the installer shell checks. An agent that follows AGENTS.md can skip checks that CI enforces.
+
+Outcome: The AGENTS.md verification commands match the checks CI runs, so local verification covers everything CI checks.
+
+Acceptance criteria:
+- AGENTS.md verification lists `python3 -m unittest discover -s tests`, `bash -n install.sh` and `shellcheck -S warning install.sh` in addition to the existing commands.
+- Every check command in `.github/workflows/ci.yml` is in the AGENTS.md verification list, and every listed command passes.
+- `todo --check` passes.
+
+---
+
 ### 🎯 [NEXT] D4: Design: sticky pause when the context fill passes a threshold
 
 Wish: when the agent context passes a threshold (for example 90% of a 300k token limit), run-pi sets a pause (hold) that lasts for the whole rest of the session, not for one step, so the operator can decide what to do before the context overflows.
