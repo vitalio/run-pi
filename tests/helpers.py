@@ -59,6 +59,14 @@ if "--propose" in a or ("--start" in a and not os.environ.get("FAKE_RUN_TTY")):
     entry["stdin"] = sys.stdin.read()
 with open(os.environ["FAKE_RUN_LOG"], "a") as f:
     f.write(json.dumps(entry) + "\\n")
+phase_fd = os.environ.get("RUN_BLOCK_PHASE_FD")
+if phase_fd and ("--expect-sha256" in a or "--reopen" in a):
+    ref = a[a.index("--reopen") + 1] if "--reopen" in a else a[-1]
+    time.sleep(float(os.environ.get("FAKE_RUN_SLEEP", "0")))
+    for item in json.loads(os.environ.get("FAKE_RUN_PHASES", "[]")):
+        line = item if isinstance(item, str) else json.dumps(
+            dict({"schema": 1, "event": "phase", "ref": ref}, **item))
+        os.write(int(phase_fd), (line + "\\n").encode())
 def out(doc):
     print(json.dumps(dict(doc, schema=1)))
 reopened = os.environ["FAKE_RUN_LOG"] + ".reopened"

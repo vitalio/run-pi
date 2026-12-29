@@ -13,6 +13,9 @@ import runcli
 from protocol import MAX_REQUEST_BYTES
 
 TOKEN = "tok-123"
+# An interactive START card; the END card is auto-confirmed.
+CARD_START = json.dumps([{"phase": "waiting", "card": "start"}, {"phase": "running"},
+                         {"phase": "done"}])
 
 
 class BrokerCase(helpers.TmpDirCase):
@@ -24,7 +27,8 @@ class BrokerCase(helpers.TmpDirCase):
         self.sock = os.path.join(self.tmp, "rw", "s.sock")
         s = config.defaults()
         s.update(settings)
-        cli = runcli.RunCli(s, dict(env or {}, FAKE_RUN_LOG=self.log, FAKE_RUN_MODE=mode),
+        cli = runcli.RunCli(s, dict({"FAKE_RUN_PHASES": CARD_START}, **(env or {}),
+                                 FAKE_RUN_LOG=self.log, FAKE_RUN_MODE=mode),
                             runcli.hold_path(self.hold_dir),
                             run_bin=helpers.make_fake_run(self.tmp))
         self.windows = []
@@ -39,6 +43,9 @@ class BrokerCase(helpers.TmpDirCase):
         patcher = mock.patch.object(broker, "print_script", new=self.record_script)
         patcher.start()
         self.addCleanup(patcher.stop)
+        grace = mock.patch.object(broker, "PHASE_GRACE", 60)
+        grace.start()
+        self.addCleanup(grace.stop)
         self.broker.bind()
         thread = threading.Thread(target=self.broker.serve_forever)
         thread.start()
@@ -92,7 +99,7 @@ class BrokerTest(BrokerCase):
         self.assertEqual(self.windows, ["run", "agent"])
         self.assertEqual(execute["env"]["RUN_BLOCK_HANDOFF"], "tool")
 
-    def test_script_shown_after_window_selection_before_execute(self):
+    def test_script_shown_before_execute(self):
         cases = ({}, "S/3", False), ({"fix_target": "3"}, "--fix S/3", True)
         self.start(focus="auto")
         for req, label, python in cases:
@@ -101,7 +108,7 @@ class BrokerTest(BrokerCase):
                 self.shown.clear()
                 before = len(self.rows())
                 self.call(script="echo shown\n", **req)
-                self.assertEqual(self.shown, [(label, "echo shown\n", python, ["run"],
+                self.assertEqual(self.shown, [(label, "echo shown\n", python, [],
                                                [r["args"][0] for r in self.rows()[:before + 1]])])
                 self.assertIn("--propose", self.rows()[before]["args"])
                 self.assertEqual(len(self.rows()), before + 2)
@@ -405,7 +412,7 @@ class StepPidTest(BrokerCase):
         self.start()
         seen = []
 
-        def execute(ref, sha, path, fix, on_start=None):
+        def execute(ref, sha, path, fix, on_start=None, on_phase=None):
             on_start(os.getpid())
             seen.append(os.path.exists(self.step_pid()))
             raise error
@@ -445,6 +452,44 @@ class BrokerAttentionTest(BrokerCase):
         self.call()
         self.assertEqual(self.states, [("run", "running"), ("run", "confirm"),
                                        ("run", "running"), ("run", "")])
+
+    def phases(self, *items, grace=60):
+        self.start(env={"FAKE_RUN_PHASES": json.dumps(list(items)), "FAKE_RUN_SLEEP": "0.5"},
+                   focus="auto", bell_confirm="on")
+        with mock.patch.object(broker, "PHASE_GRACE", grace):
+            self.assertEqual(self.call()["outcome"], "ok")
+
+    def test_each_waiting_card_rings_and_takes_focus(self):
+        self.phases({"phase": "waiting", "card": "start"}, {"phase": "running"},
+                    {"phase": "waiting", "card": "end"}, {"phase": "done"})
+        self.assertEqual(self.states, [("run", "running"), ("run", "confirm"),
+                                       ("run", "running"), ("run", "confirm"),
+                                       ("run", "running"), ("run", "")])
+        self.assertEqual(self.bells, ["run", "run"])
+        self.assertEqual(self.windows, ["run", "run", "agent"])
+
+    def test_auto_confirmed_cards_keep_label_bell_and_focus(self):
+        self.phases({"phase": "running"}, {"phase": "done"})
+        self.assertEqual(self.states, [("run", "running"), ("run", "")])
+        self.assertEqual((self.bells, self.windows), ([], []))
+
+    def test_foreign_ref_and_invalid_line_are_ignored(self):
+        self.phases({"phase": "waiting", "card": "start", "ref": "S/9"}, "garbage",
+                    {"phase": "waiting", "card": "end"})
+        self.assertEqual(self.states, [("run", "running"), ("run", "")])
+        self.assertEqual((self.bells, self.windows), ([], []))
+
+    def test_without_events_waiting_is_assumed_after_grace(self):
+        self.phases(grace=0.05)
+        self.assertEqual(self.states, [("run", "running"), ("run", "confirm"),
+                                       ("run", "running"), ("run", "")])
+        self.assertEqual((self.bells, self.windows), (["run"], ["run", "agent"]))
+
+    def test_late_events_still_update_the_label(self):
+        self.phases({"phase": "running"}, {"phase": "done"}, grace=0.05)
+        self.assertEqual(self.states, [("run", "running"), ("run", "confirm"),
+                                       ("run", "running"), ("run", "")])
+        self.assertEqual(self.windows, ["run", "agent"])
 
     def test_reopen_shows_confirm(self):
         self.start(env={"FAKE_RUN_COMPLETED": "completed"})

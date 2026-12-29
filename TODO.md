@@ -1,6 +1,7 @@
-### 🎯 [NEXT] F63: Follow the run card phase for the run tab label and focus
+### 🔎 [REVIEW] F63: Follow the run card phase for the run tab label and focus
 
 > - **Depends on:** `F41`
+> - **Note:** Run tab label, bell and focus follow the card phases reported on RUN_BLOCK_PHASE_FD, with a grace-period fallback
 
 Problem: the run tab shows `[confirm]` for the whole time a step executes, auto-confirmed steps flash `[confirm]`, ring `bell_confirm` and take focus, because the broker cannot tell when a card waits. Design: `docs/adr/0003-card-phase.md`.
 

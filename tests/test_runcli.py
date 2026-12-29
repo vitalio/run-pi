@@ -38,11 +38,13 @@ class RunCliTest(helpers.TmpDirCase):
     def test_env_contract_and_stripping(self):
         base = {"PATH": "/bin", "RUN_BLOCK_HEADLESS": "1", "RUN_BLOCK_LABEL": "x",
                 "RUN_BLOCK_PARENT_ID": "1", "RUN_BLOCK_AUTO_CONFIRM_START": "clean",
+                "RUN_BLOCK_PHASE_FD": "9",
                 "RUN_BLOCK_AUTO_CONFIRM_HOLD_FILE": "/evil"}
         env = runcli.build_env(base, self.settings(auto_allow=["git-history", "x"],
                                                     auto_end_bytes=7), "/h/hold")
         self.assertEqual(env["PATH"], "/bin")
-        for gone in ("RUN_BLOCK_HEADLESS", "RUN_BLOCK_LABEL", "RUN_BLOCK_PARENT_ID"):
+        for gone in ("RUN_BLOCK_HEADLESS", "RUN_BLOCK_LABEL", "RUN_BLOCK_PARENT_ID",
+                     "RUN_BLOCK_PHASE_FD"):
             self.assertNotIn(gone, env)
         self.assertEqual(env["RUN_BLOCK_AUTO_CONFIRM_START"], "off")
         self.assertEqual(env["RUN_BLOCK_AUTO_CONFIRM_ALLOW"], "git-history,x")
@@ -243,6 +245,81 @@ class RunCliTest(helpers.TmpDirCase):
         with self.assertRaises(runcli.RunError):
             cli.execute("S/3", "abc", out, on_start=seen.append)
         self.assertEqual(len(seen), 1)
+
+    def phase_cli(self, phases):
+        self.log = os.path.join(self.tmp, "log")
+        base = {"FAKE_RUN_LOG": self.log, "FAKE_RUN_PHASES": json.dumps(phases)}
+        return runcli.RunCli(self.settings(), base, run_bin=helpers.make_fake_run(self.tmp))
+
+    def logged(self):
+        with open(self.log) as handle:
+            return [json.loads(line) for line in handle]
+
+    def test_step_runs_report_phase_events(self):
+        phases = [{"phase": "waiting", "card": "start"}, {"phase": "running"},
+                  {"phase": "waiting", "card": "end"}, {"phase": "done"}]
+        cli = self.phase_cli(phases)
+        out = os.path.join(self.tmp, "out.json")
+        for fix in (False, True):
+            with self.subTest(fix=fix):
+                seen = []
+                code = cli.execute("S/3", "abc", out, fix=fix,
+                                   on_phase=lambda p, c: seen.append((p, c)))
+                self.assertEqual(code, 0)
+                self.assertEqual(seen, [("waiting", "start"), ("running", None),
+                                        ("waiting", "end"), ("done", None)])
+        cli.propose("S", "echo", None, None)
+        rows = self.logged()
+        self.assertEqual(rows[1]["args"][0], "--fix")
+        for row in rows[:2]:
+            self.assertIn(runcli.PHASE_ENV, row["env"])
+        self.assertNotIn(runcli.PHASE_ENV, rows[2]["env"])
+
+    def test_reopen_reports_events_of_the_session(self):
+        cli = self.phase_cli([{"phase": "waiting", "card": "start", "ref": "S/1"},
+                              {"phase": "waiting", "card": "reopen"}, {"phase": "done"}])
+        seen = []
+        cli.reopen("S", on_phase=lambda p, c: seen.append((p, c)))
+        self.assertEqual(seen, [("waiting", "reopen"), ("done", None)])
+        (row,) = self.logged()
+        self.assertEqual(row["args"][:2], ["--reopen", "S"])
+        self.assertIn(runcli.PHASE_ENV, row["env"])
+
+    def test_foreign_unknown_and_invalid_events_are_ignored(self):
+        pad = "y" * runcli.MAX_PHASE_LINE
+        cases = (([{"phase": "waiting", "card": "start", "ref": "X/1"}, {"phase": "paused"},
+                   {"phase": "running", "schema": 2}, {"phase": "running", "event": "other"},
+                   {"phase": "waiting", "card": "end"}, "not json", {"phase": "running"},
+                   "x" * 100000, {"phase": "done"}], [("waiting", "end")]),
+                 ([{"phase": "running", "pad": pad}, {"phase": "done"}], []))
+        out = os.path.join(self.tmp, "out.json")
+        for phases, want in cases:
+            with self.subTest(want=want):
+                cli = self.phase_cli(phases)
+                seen = []
+                self.assertEqual(cli.execute("S/3", "abc", out,
+                                             on_phase=lambda p, c: seen.append((p, c))), 0)
+                self.assertEqual(seen, want)
+                self.assertEqual(cli.execute("S/3", "abc", out), 0)
+
+    def test_parse_phase_checks_every_field(self):
+        base = {"schema": 1, "event": "phase", "ref": "S/3"}
+        cases = ((dict(base, phase="waiting", card="end"), ("waiting", "end")),
+                 (dict(base, phase="waiting"), ("waiting", None)),
+                 (dict(base, phase="waiting", card=5), ("waiting", None)),
+                 (dict(base, phase="running", card="end"), ("running", None)),
+                 (dict(base, phase="done"), ("done", None)),
+                 (dict(base, phase="running", ref="S/4"), None),
+                 (dict(base, phase="running", schema=True), None),
+                 (dict(base, phase="running", event="state"), None),
+                 (dict(base, phase="stopped"), None))
+        for doc, want in cases:
+            with self.subTest(doc=doc):
+                self.assertEqual(runcli.parse_phase(json.dumps(doc).encode(), "S/3"), want)
+        for line in (b"", b"[1]", b"{", b"\xff"):
+            with self.subTest(line=line):
+                with self.assertRaises(ValueError):
+                    runcli.parse_phase(line, "S/3")
 
     def test_missing_binary(self):
         cli = runcli.RunCli(self.settings(), {}, run_bin=os.path.join(self.tmp, "none"))

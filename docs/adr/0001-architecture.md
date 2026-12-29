@@ -286,8 +286,8 @@ Starting a session with a card and a machine-readable result needs
   the socket protocol still carries no settings. The extension reports
   only the fixed display states `reply` and `idle` through the `state` socket
   action (token-authenticated, strict key list); it carries no settings. The
-  broker cannot tell an interactive card from an auto-confirmed one, so
-  `confirm` may flash briefly with auto-confirm settings.
+  run tab follows the card phase that `run` reports
+  (`docs/adr/0003-card-phase.md`), so auto-confirmed cards show no `confirm`.
 
 ### Window layout
 

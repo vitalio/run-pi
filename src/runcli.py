@@ -1,6 +1,7 @@
 """The only place that invokes the `run` executable."""
 import json
 import os
+import select
 import subprocess
 import tempfile
 
@@ -18,7 +19,12 @@ OPTION_PREFIX = "opt-"
 SESSION_OPTIONS = ("auto_start", "auto_end_bytes", "auto_reopen", "focus")
 # `run --show` scopes: session scopes, then the parts of one step block.
 SHOW_SCOPES = ("system", "user", "script", "out")
-_STRIP_EXACT = ("RUN_BLOCK_HEADLESS", "RUN_BLOCK_LABEL")
+# Card phase channel of `run` (docs/adr/0003-card-phase.md).
+PHASE_ENV = "RUN_BLOCK_PHASE_FD"
+PHASE_SCHEMA = 1
+PHASES = ("waiting", "running", "done")
+MAX_PHASE_LINE = 4096
+_STRIP_EXACT = ("RUN_BLOCK_HEADLESS", "RUN_BLOCK_LABEL", PHASE_ENV)
 _STRIP_PREFIX = ("RUN_BLOCK_PARENT_",)
 
 
@@ -200,6 +206,58 @@ def _short(text):
     return line[:200]
 
 
+def parse_phase(line, ref):
+    """Return (phase, card) of a phase event for `ref`, or None to ignore it.
+
+    Raises ValueError when the line is not a JSON object.
+    """
+    doc = json.loads(line.decode("utf-8"))
+    if not isinstance(doc, dict):
+        raise ValueError("phase event is not an object")
+    schema, phase = doc.get("schema"), doc.get("phase")
+    if (isinstance(schema, bool) or schema != PHASE_SCHEMA or doc.get("event") != "phase"
+            or doc.get("ref") != ref or phase not in PHASES):
+        return None
+    card = doc.get("card") if phase == "waiting" else None
+    return phase, card if isinstance(card, str) else None
+
+
+def _report_phase(line, ref, on_phase):
+    """Report one event line; False when the line is invalid."""
+    if len(line) > MAX_PHASE_LINE:
+        return False
+    try:
+        event = parse_phase(line, ref)
+    except ValueError:
+        return False
+    if event:
+        on_phase(*event)
+    return True
+
+
+def pump_phases(read_fd, proc, ref, on_phase):
+    """Report phase events until EOF, or until `proc` exits and the pipe is empty.
+
+    After an invalid line the rest is drained unread, so `run` never blocks.
+    """
+    buf, valid = b"", True
+    while True:
+        ready, _, _ = select.select([read_fd], [], [], 0.2)
+        if not ready:
+            if proc.poll() is not None:
+                return
+            continue
+        chunk = os.read(read_fd, 65536)
+        if not chunk:
+            return
+        if not valid:
+            continue
+        *lines, buf = (buf + chunk).split(b"\n")
+        valid = all(_report_phase(line, ref, on_phase) for line in lines)
+        if not valid or len(buf) > MAX_PHASE_LINE:
+            valid, buf = False, b""
+
+
 class RunCli:
     def __init__(self, settings, base_env, hold_file=None, run_bin="run", timeout=120,
                  card_frame=False):
@@ -287,35 +345,46 @@ class RunCli:
             args += ["--reasoning-file", reasoning_file]
         return self._json(args, stdin=script)
 
-    def execute(self, ref, sha256, json_out, fix=False, on_start=None):
+    def execute(self, ref, sha256, json_out, fix=False, on_start=None, on_phase=None):
         """Run the proposed step on the inherited TTY; return the exit code.
 
-        `on_start(pid)` gets the pid of the `run` child before the wait.
+        `on_start(pid)` gets the pid of the `run` child before the wait and
+        `on_phase(phase, card)` each valid card phase event of `ref`.
         """
         args = (["--fix"] if fix else []) + [
             "--expect-sha256", sha256, "--json-out", json_out, ref]
-        try:
-            proc = subprocess.Popen([self.run_bin] + args, env=self.env)
-        except OSError:
-            raise RunError("cannot execute run")
-        with proc:
-            if on_start:
-                on_start(proc.pid)
-            return proc.wait()
+        return self._wait_phases(args, ref, on_phase, on_start)
 
-    def reopen(self, session):
+    def _wait_phases(self, args, ref, on_phase=None, on_start=None):
+        """Run `run ARGS` with the phase pipe; report events while waiting."""
+        read_fd, write_fd = os.pipe()
+        try:
+            try:
+                proc = subprocess.Popen([self.run_bin] + args, pass_fds=(write_fd,),
+                                        env=dict(self.env, **{PHASE_ENV: str(write_fd)}))
+            except OSError:
+                raise RunError("cannot execute run")
+            finally:
+                os.close(write_fd)
+            with proc:
+                if on_start:
+                    on_start(proc.pid)
+                pump_phases(read_fd, proc, ref, on_phase or (lambda phase, card: None))
+                return proc.wait()
+        finally:
+            os.close(read_fd)
+
+    def reopen(self, session, on_phase=None):
         """Reopen a completed or archived session on the inherited TTY.
+
+        `on_phase(phase, card)` gets each valid card phase event of `session`.
 
         Returns normally on `reopened`; raises ReopenDeclined when declined and
         RunError for any other outcome.
         """
         with tempfile.TemporaryDirectory(prefix="run-pi-reopen-") as tmp:
             path = os.path.join(tmp, "reopen.json")
-            try:
-                subprocess.run([self.run_bin, "--reopen", session, "--json-out", path],
-                               env=self.env)
-            except OSError:
-                raise RunError("cannot execute run")
+            self._wait_phases(["--reopen", session, "--json-out", path], session, on_phase)
             try:
                 with open(path, encoding="utf-8") as handle:
                     doc = json.load(handle)

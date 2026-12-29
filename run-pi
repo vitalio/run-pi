@@ -282,6 +282,7 @@ def settings_report(settings, live=None):
 """The only place that invokes the `run` executable."""
 import json
 import os
+import select
 import subprocess
 import tempfile
 
@@ -298,7 +299,12 @@ OPTION_PREFIX = "opt-"
 SESSION_OPTIONS = ("auto_start", "auto_end_bytes", "auto_reopen", "focus")
 # `run --show` scopes: session scopes, then the parts of one step block.
 SHOW_SCOPES = ("system", "user", "script", "out")
-_STRIP_EXACT = ("RUN_BLOCK_HEADLESS", "RUN_BLOCK_LABEL")
+# Card phase channel of `run` (docs/adr/0003-card-phase.md).
+PHASE_ENV = "RUN_BLOCK_PHASE_FD"
+PHASE_SCHEMA = 1
+PHASES = ("waiting", "running", "done")
+MAX_PHASE_LINE = 4096
+_STRIP_EXACT = ("RUN_BLOCK_HEADLESS", "RUN_BLOCK_LABEL", PHASE_ENV)
 _STRIP_PREFIX = ("RUN_BLOCK_PARENT_",)
 
 
@@ -480,6 +486,58 @@ def _short(text):
     return line[:200]
 
 
+def parse_phase(line, ref):
+    """Return (phase, card) of a phase event for `ref`, or None to ignore it.
+
+    Raises ValueError when the line is not a JSON object.
+    """
+    doc = json.loads(line.decode("utf-8"))
+    if not isinstance(doc, dict):
+        raise ValueError("phase event is not an object")
+    schema, phase = doc.get("schema"), doc.get("phase")
+    if (isinstance(schema, bool) or schema != PHASE_SCHEMA or doc.get("event") != "phase"
+            or doc.get("ref") != ref or phase not in PHASES):
+        return None
+    card = doc.get("card") if phase == "waiting" else None
+    return phase, card if isinstance(card, str) else None
+
+
+def _report_phase(line, ref, on_phase):
+    """Report one event line; False when the line is invalid."""
+    if len(line) > MAX_PHASE_LINE:
+        return False
+    try:
+        event = parse_phase(line, ref)
+    except ValueError:
+        return False
+    if event:
+        on_phase(*event)
+    return True
+
+
+def pump_phases(read_fd, proc, ref, on_phase):
+    """Report phase events until EOF, or until `proc` exits and the pipe is empty.
+
+    After an invalid line the rest is drained unread, so `run` never blocks.
+    """
+    buf, valid = b"", True
+    while True:
+        ready, _, _ = select.select([read_fd], [], [], 0.2)
+        if not ready:
+            if proc.poll() is not None:
+                return
+            continue
+        chunk = os.read(read_fd, 65536)
+        if not chunk:
+            return
+        if not valid:
+            continue
+        *lines, buf = (buf + chunk).split(b"\n")
+        valid = all(_report_phase(line, ref, on_phase) for line in lines)
+        if not valid or len(buf) > MAX_PHASE_LINE:
+            valid, buf = False, b""
+
+
 class RunCli:
     def __init__(self, settings, base_env, hold_file=None, run_bin="run", timeout=120,
                  card_frame=False):
@@ -567,35 +625,46 @@ class RunCli:
             args += ["--reasoning-file", reasoning_file]
         return self._json(args, stdin=script)
 
-    def execute(self, ref, sha256, json_out, fix=False, on_start=None):
+    def execute(self, ref, sha256, json_out, fix=False, on_start=None, on_phase=None):
         """Run the proposed step on the inherited TTY; return the exit code.
 
-        `on_start(pid)` gets the pid of the `run` child before the wait.
+        `on_start(pid)` gets the pid of the `run` child before the wait and
+        `on_phase(phase, card)` each valid card phase event of `ref`.
         """
         args = (["--fix"] if fix else []) + [
             "--expect-sha256", sha256, "--json-out", json_out, ref]
-        try:
-            proc = subprocess.Popen([self.run_bin] + args, env=self.env)
-        except OSError:
-            raise RunError("cannot execute run")
-        with proc:
-            if on_start:
-                on_start(proc.pid)
-            return proc.wait()
+        return self._wait_phases(args, ref, on_phase, on_start)
 
-    def reopen(self, session):
+    def _wait_phases(self, args, ref, on_phase=None, on_start=None):
+        """Run `run ARGS` with the phase pipe; report events while waiting."""
+        read_fd, write_fd = os.pipe()
+        try:
+            try:
+                proc = subprocess.Popen([self.run_bin] + args, pass_fds=(write_fd,),
+                                        env=dict(self.env, **{PHASE_ENV: str(write_fd)}))
+            except OSError:
+                raise RunError("cannot execute run")
+            finally:
+                os.close(write_fd)
+            with proc:
+                if on_start:
+                    on_start(proc.pid)
+                pump_phases(read_fd, proc, ref, on_phase or (lambda phase, card: None))
+                return proc.wait()
+        finally:
+            os.close(read_fd)
+
+    def reopen(self, session, on_phase=None):
         """Reopen a completed or archived session on the inherited TTY.
+
+        `on_phase(phase, card)` gets each valid card phase event of `session`.
 
         Returns normally on `reopened`; raises ReopenDeclined when declined and
         RunError for any other outcome.
         """
         with tempfile.TemporaryDirectory(prefix="run-pi-reopen-") as tmp:
             path = os.path.join(tmp, "reopen.json")
-            try:
-                subprocess.run([self.run_bin, "--reopen", session, "--json-out", path],
-                               env=self.env)
-            except OSError:
-                raise RunError("cannot execute run")
+            self._wait_phases(["--reopen", session, "--json-out", path], session, on_phase)
             try:
                 with open(path, encoding="utf-8") as handle:
                     doc = json.load(handle)
@@ -928,6 +997,9 @@ READ_TIMEOUT = 10.0
 BELL_KEYS = {"confirm": "bell_confirm", "reply": "bell_reply"}
 NOT_RUN_NOTE = "run exited without a result"
 NOTHING_PENDING = {"ok": True, "step": ""}
+# Seconds without any phase event before a `run` without the phase channel
+# is assumed (docs/adr/0003-card-phase.md).
+PHASE_GRACE = 0.3
 
 
 def _peer_uid(conn):
@@ -959,6 +1031,54 @@ def _read_line(conn):
         if end >= 0:
             break
     return None if oversized else buf
+
+
+class CardPhase:
+    """Map the card phases of one `run` call to the run tab, bell and focus.
+
+    `waiting` shows `confirm` (with its bell) and selects the run window,
+    `running` shows `running` and keeps focus; without any event within
+    PHASE_GRACE the call is treated as waiting. On exit focus returns to the
+    agent only when this call switched it.
+    """
+
+    def __init__(self, broker):
+        self._broker = broker
+        self._lock = threading.Lock()
+        self._seen = False
+        self._switched = False
+        self._timer = threading.Timer(PHASE_GRACE, self._fallback)
+        self._timer.daemon = True
+
+    def __enter__(self):
+        self._timer.start()
+        return self
+
+    def __exit__(self, *exc):
+        self._timer.cancel()
+        self._timer.join()
+        with self._lock:
+            if self._switched:
+                self._broker._focus(WINDOW_PI)
+        return False
+
+    def report(self, phase, card):
+        with self._lock:
+            self._seen = True
+            if phase == "waiting":
+                self._wait()
+            elif phase == "running":
+                self._broker._mark(WINDOW_RUN, "running")
+
+    def _fallback(self):
+        with self._lock:
+            if not self._seen:
+                self._wait()
+
+    def _wait(self):
+        if self._broker._focus(WINDOW_RUN):
+            self._switched = True
+        self._broker._mark(WINDOW_RUN, "confirm")
 
 
 class Broker:
@@ -1095,6 +1215,8 @@ class Broker:
         """Bring the window or pane to the front, scrolled to the bottom, while focus is auto."""
         if effective_settings(self.settings, self._hold_dir())["focus"] == "auto":
             self.select_window(window)
+            return True
+        return False
 
     def notify_state(self, request):
         self._mark(WINDOW_PI, "reply" if request["state"] == "reply" else "")
@@ -1244,12 +1366,10 @@ class Broker:
 
     def _reopen(self):
         self._hold_prepare()
-        self._focus(WINDOW_RUN)
-        self._mark(WINDOW_RUN, "confirm")
         try:
-            self.cli.reopen(self.session)
+            with CardPhase(self) as phase:
+                self.cli.reopen(self.session, on_phase=phase.report)
         finally:
-            self._focus(WINDOW_PI)
             self._mark(WINDOW_RUN, "running")
             self._hold_release()
         self._reopened = True
@@ -1257,15 +1377,14 @@ class Broker:
     def _interactive(self, ref, sha, path, fix_target, script):
         limit = self._count_step()
         self._hold_prepare()
-        self._focus(WINDOW_RUN)
-        self._mark(WINDOW_RUN, "confirm")
         try:
             label = "--fix %s" % fix_target if fix_target else ref
             print_script(script, label, python=bool(fix_target))
-            self.cli.execute(ref, sha, path, bool(fix_target), on_start=self._step_started)
+            with CardPhase(self) as phase:
+                self.cli.execute(ref, sha, path, bool(fix_target),
+                                 on_start=self._step_started, on_phase=phase.report)
         finally:
             clear_step_pid(self._hold_dir())
-            self._focus(WINDOW_PI)
             self._mark(WINDOW_RUN, "running")
             self._hold_release()
             self._limit_check(limit)

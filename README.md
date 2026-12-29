@@ -351,8 +351,10 @@ is needed: the tab label and the status line carry the state of a window, kept
 in the window option `@runpi_state` (a pane option shown on the pane border
 with `layout = split`).
 
-- `[running]` - a step request is being handled.
-- `[confirm]` - the run window waits for you (START STEP, END STEP, reopen).
+- `[running]` - a step request is being handled, including the step output
+  after you confirm START STEP.
+- `[confirm]` - a card in the run window waits for you (START STEP, END STEP,
+  reopen).
 - `[reply]` - the model finished its turn and waits for you in the chat. The
   pi extension reports it at the end of a turn and clears it at the next turn
   start or tool call. The socket action carries only this fixed display state
@@ -368,9 +370,16 @@ start until the agent reports in, so a launcher waiting for Enter is not
 mistaken for a hang.
 `focus = manual` (or the menu entry `focus`) turns automatic switching off.
 
-Known limit: the broker cannot tell an interactive card from an
-auto-confirmed one, so with auto-confirm settings `[confirm]` may flash
-briefly while a step runs.
+`run` itself reports when a card waits: every step and reopen call gets a pipe
+named by `RUN_BLOCK_PHASE_FD`, on which `run` writes each card phase
+(`docs/adr/0003-card-phase.md`). An auto-confirmed card therefore shows no
+`[confirm]`, rings no bell and takes no focus, while each waiting card rings
+the bell once (with `bell_confirm = on`). After a confirmation focus stays on
+the run window while the step runs, so END STEP appears in place; when the call
+returns, focus goes back to the agent only if run-pi switched it during that
+call. A `run` without the phase channel reports nothing: after a short grace
+period run-pi shows `[confirm]`, rings and switches focus until the call
+returns.
 
 A controlling terminal is required, even when the bundle is piped on stdin:
 the tmux attach reads the real device path of that terminal (never the

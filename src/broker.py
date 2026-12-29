@@ -22,6 +22,9 @@ READ_TIMEOUT = 10.0
 BELL_KEYS = {"confirm": "bell_confirm", "reply": "bell_reply"}
 NOT_RUN_NOTE = "run exited without a result"
 NOTHING_PENDING = {"ok": True, "step": ""}
+# Seconds without any phase event before a `run` without the phase channel
+# is assumed (docs/adr/0003-card-phase.md).
+PHASE_GRACE = 0.3
 
 
 def _peer_uid(conn):
@@ -53,6 +56,54 @@ def _read_line(conn):
         if end >= 0:
             break
     return None if oversized else buf
+
+
+class CardPhase:
+    """Map the card phases of one `run` call to the run tab, bell and focus.
+
+    `waiting` shows `confirm` (with its bell) and selects the run window,
+    `running` shows `running` and keeps focus; without any event within
+    PHASE_GRACE the call is treated as waiting. On exit focus returns to the
+    agent only when this call switched it.
+    """
+
+    def __init__(self, broker):
+        self._broker = broker
+        self._lock = threading.Lock()
+        self._seen = False
+        self._switched = False
+        self._timer = threading.Timer(PHASE_GRACE, self._fallback)
+        self._timer.daemon = True
+
+    def __enter__(self):
+        self._timer.start()
+        return self
+
+    def __exit__(self, *exc):
+        self._timer.cancel()
+        self._timer.join()
+        with self._lock:
+            if self._switched:
+                self._broker._focus(WINDOW_PI)
+        return False
+
+    def report(self, phase, card):
+        with self._lock:
+            self._seen = True
+            if phase == "waiting":
+                self._wait()
+            elif phase == "running":
+                self._broker._mark(WINDOW_RUN, "running")
+
+    def _fallback(self):
+        with self._lock:
+            if not self._seen:
+                self._wait()
+
+    def _wait(self):
+        if self._broker._focus(WINDOW_RUN):
+            self._switched = True
+        self._broker._mark(WINDOW_RUN, "confirm")
 
 
 class Broker:
@@ -189,6 +240,8 @@ class Broker:
         """Bring the window or pane to the front, scrolled to the bottom, while focus is auto."""
         if effective_settings(self.settings, self._hold_dir())["focus"] == "auto":
             self.select_window(window)
+            return True
+        return False
 
     def notify_state(self, request):
         self._mark(WINDOW_PI, "reply" if request["state"] == "reply" else "")
@@ -338,12 +391,10 @@ class Broker:
 
     def _reopen(self):
         self._hold_prepare()
-        self._focus(WINDOW_RUN)
-        self._mark(WINDOW_RUN, "confirm")
         try:
-            self.cli.reopen(self.session)
+            with CardPhase(self) as phase:
+                self.cli.reopen(self.session, on_phase=phase.report)
         finally:
-            self._focus(WINDOW_PI)
             self._mark(WINDOW_RUN, "running")
             self._hold_release()
         self._reopened = True
@@ -351,15 +402,14 @@ class Broker:
     def _interactive(self, ref, sha, path, fix_target, script):
         limit = self._count_step()
         self._hold_prepare()
-        self._focus(WINDOW_RUN)
-        self._mark(WINDOW_RUN, "confirm")
         try:
             label = "--fix %s" % fix_target if fix_target else ref
             print_script(script, label, python=bool(fix_target))
-            self.cli.execute(ref, sha, path, bool(fix_target), on_start=self._step_started)
+            with CardPhase(self) as phase:
+                self.cli.execute(ref, sha, path, bool(fix_target),
+                                 on_start=self._step_started, on_phase=phase.report)
         finally:
             clear_step_pid(self._hold_dir())
-            self._focus(WINDOW_PI)
             self._mark(WINDOW_RUN, "running")
             self._hold_release()
             self._limit_check(limit)
