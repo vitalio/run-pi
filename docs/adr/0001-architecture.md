@@ -308,15 +308,16 @@ Starting a session with a card and a machine-readable result needs
   option like the auto-confirm switches: the menu and `ctl set focus` write it
   to the host state directory and the broker reads it before every switch, so
   the socket protocol still carries no settings. The extension reports
-  only the fixed display states `reply` and `idle` through the `state` socket
-  action (token-authenticated, strict key list); it carries no settings. The
+  only the fixed display states `working`, `reply` and `idle` through the
+  `state` socket action (token-authenticated, strict key list); it carries no
+  settings. The
   run tab follows the card phase that `run` reports
   (`docs/adr/0003-card-phase.md`), so auto-confirmed cards show no `confirm`.
 - Wait clock: the broker writes the epoch time of the last model answer to
   `wait-since` in the host state directory when a step request arrives
   (restarting it) or the agent reports `reply` (kept if already running), and
   removes it just before the step result is sent back (so a caller holding
-  the result never sees a stale clock), at `idle`, and at bind.
+  the result never sees a stale clock), at `working` or `idle`, and at bind.
   `ctl status` prints the elapsed time (`m:ss`, `h:mm:ss` from one hour) on
   every status refresh, so the socket protocol and the config gain nothing; a tmux
   option would need the broker to rewrite it every second, and tmux formats

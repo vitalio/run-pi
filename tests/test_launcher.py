@@ -296,7 +296,7 @@ class LaunchTest(LauncherCase):
                          if e["argv"][2] != "kill-session"]
                 # The plan is batched; a long one takes a few invocations, each short
                 # enough for tmux (it refuses a command line above about 16 KB).
-                self.assertLessEqual(len(calls), 6)
+                self.assertLessEqual(len(calls), 7)
                 for call in calls:
                     self.assertLess(sum(len(x.encode("utf-8")) + 1 for x in call), 16000)
                 self.assertEqual(calls[-1][0], "attach-session")

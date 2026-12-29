@@ -310,14 +310,15 @@ place: a collapsed tab takes the zoomed view and the other tab collapses, an
 expanded tab only gets the focus. Focus switching, the hold key and goto do
 the same. Tab clicks need tmux 3.2 or later and the mouse on. The
 pane borders carry the titles `agent` and `run` with the same state labels as
-the tabs (`[running]`, `[confirm]`, `[reply]`). The title of the active pane
-is styled like the active tab (bold dark text on purple `#bd93f9`), the other
-title like an inactive tab (on `#44475a`); both border lines stay `#44475a`
-whatever the focus. A click on a pane title selects nothing: tmux (checked
-with 3.4) sends no mouse event for the title line above side-by-side panes, so
-a pane is selected by its tab or a click inside it. Focus switching, the hold
-key and goto select panes by their tmux pane ids instead of windows. The width
-for `layout = auto` is checked once at launch; a later resize keeps the layout.
+the tabs (`[working]`, `[running]`, `[confirm]`, `[reply]`). The title of the
+active pane is styled like the active tab (bold dark text on purple
+`#bd93f9`), the other title like an inactive tab (on `#44475a`); both border
+lines stay `#44475a` whatever the focus. A click on a pane title selects
+nothing: tmux (checked with 3.4) sends no mouse event for the title line above
+side-by-side panes, so a pane is selected by its tab or a click inside it.
+Focus switching, the hold key and goto select panes by their tmux pane ids
+instead of windows. The width for `layout = auto` is checked once at launch; a
+later resize keeps the layout.
 
 With `shell = on` (the default) a third tab `shell` runs the operator
 login shell (`SHELL`, else the account shell, started with `-l`) on the
@@ -414,26 +415,35 @@ is needed: the tab label and the status line carry the state of a window, kept
 in the window option `@runpi_state` (a pane option shown on the pane border
 with `layout = split`).
 
+- `[working]` - the model works on a turn. The pi extension reports it at
+  every turn start; it stays while the step requests of the turn are handled
+  until `[reply]` replaces it. Session start sets no label.
 - `[running]` - a step request is being handled, including the step output
   after you confirm START STEP.
 - `[confirm]` - a card in the run window waits for you (START STEP, END STEP,
   reopen).
 - `[reply]` - the model finished its turn and waits for you in the chat. The
-  pi extension reports it at the end of a turn and clears it at the next turn
-  start or tool call. The socket action carries only this fixed display state
-  and is token-authenticated like the others.
+  pi extension reports it at the end of a turn; the next turn start replaces
+  it with `[working]` and a step request clears it. The socket action carries
+  only these fixed display states and is token-authenticated like the others.
+
+Labels that wait for you (`[confirm]`, `[reply]`) are drawn in bold dark text
+on yellow (`#f1fa8c`), so they stand out on every tab; labels of work in
+progress (`[working]`, `[running]`) are muted in `#6272a4`. Tabs, split pane
+titles and the status line prefix use the same colors.
 
 While the agent waits, the status line shows how long ago the model finished
 its last turn, so you can judge whether the next request still fits the
 provider prompt cache. The clock starts when a step request reaches the broker
 or the state turns `[reply]`, runs through `[confirm]`, `[running]` and
 `[reply]` (including the time a step executes), and stops when the step result
-goes back to the agent or `[reply]` is cleared. It is plain elapsed time
+goes back to the agent or `[reply]` gives way. It is plain elapsed time
 (`m:ss`, `h:mm:ss` from one hour) with no threshold and no config key, and is
 absent while the model works.
 
 `bell_confirm` and `bell_reply` ring the tmux bell on the matching window so
-its tab flashes; `[running]` never rings. The goto key (`goto_key`, default
+its tab flashes; `[working]` and `[running]` never ring, never move the focus,
+and goto never selects them. The goto key (`goto_key`, default
 `g` after the prefix; `goto_chord` for a prefix-less binding; also the menu
 entry `goto` and `run-pi ctl -s SESSION goto`) selects the window that needs
 attention, confirm first, then reply, leaves copy mode there, and does nothing

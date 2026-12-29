@@ -139,7 +139,7 @@ class ExtensionTest(unittest.TestCase):
     def test_state_notifications(self):
         states = [r for r in self.requests if r["action"] == "state"]
         self.assertEqual([r["state"] for r in states],
-                         ["idle", "idle", "reply", "reply", "reply"])
+                         ["idle", "working", "reply", "reply", "reply"])
         for req in states:
             self.assertEqual(sorted(req), ["action", "state", "token"])
             self.assertEqual(req["token"], self.TOKEN)

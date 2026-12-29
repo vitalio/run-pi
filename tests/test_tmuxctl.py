@@ -121,7 +121,8 @@ class AttentionTest(helpers.TmpDirCase):
                          + leave_copy("run-pi-S1:run"))
 
     def test_goto_without_waiting_window_does_nothing(self):
-        self.assertIsNone(self.goto("agent\t\nrun\trunning\n"))
+        self.assertIsNone(tmuxctl.pick_attention([("agent", "working"), ("run", "running")]))
+        self.assertIsNone(self.goto("agent\tworking\nrun\trunning\n"))
         self.assertEqual([c[2] for c in self.calls()], ["list-windows"])
 
     def test_select_fronts_and_leaves_copy_mode_only_in_the_target(self):
@@ -170,6 +171,35 @@ class AttentionTest(helpers.TmpDirCase):
         self.assertIn("#{@runpi_state}", tmuxctl.STATE_LINE)
         self.assertEqual(tmuxctl.TAB_FORMAT.count(" \u2581 #W"), 1)
         self.assertEqual(tmuxctl.CURRENT_TAB_FORMAT.count(" " + tmuxctl.ICONS_FORMAT + "#W"), 1)
+
+    def test_state_style_tells_waiting_from_working(self):
+        waiting, working = tmuxctl.WAITING_STATE_STYLE, tmuxctl.WORKING_STATE_STYLE
+        self.assertNotEqual(waiting, working)
+        for state, want in (("confirm", waiting), ("reply", waiting),
+                            ("working", working), ("running", working)):
+            with self.subTest(state=state):
+                self.assertEqual(render_state(tmuxctl.STATE_STYLE, state), want)
+                self.assertEqual(render_state(tmuxctl._state_label("R"), state),
+                                 " #[%s][%s]#[R]" % (want, state))
+                self.assertEqual(render_state(tmuxctl._state_item("#W"), state),
+                                 "#W: #[%s]%s#[default] | " % (want, state))
+        self.assertEqual(render_state(tmuxctl._state_label("R"), ""), "")
+        self.assertEqual(render_state(tmuxctl._state_item("#W"), ""), "")
+
+    def test_tabs_titles_and_status_line_share_the_state_style(self):
+        label = tmuxctl._state_label
+        for text, piece, want in (
+                (tmuxctl.TAB_FORMAT, label(tmuxctl.TAB_STYLE.replace(",", " ")), 1),
+                (tmuxctl.CURRENT_TAB_FORMAT,
+                 label(tmuxctl.CURRENT_TAB_STYLE.replace(",", " ")), 1),
+                (tmuxctl.PANE_BORDER_FORMAT, label(tmuxctl.PANE_TITLE_STYLE), 1),
+                (tmuxctl.SPLIT_TAB_FORMAT, label(tmuxctl.PANE_TAB_STYLE),
+                 2 * len(tmuxctl.SPLIT_TABS) * 2),
+                (tmuxctl.STATE_LINE, tmuxctl._state_item("#W"), 2),
+                (tmuxctl.PANE_STATE_LINE, tmuxctl._state_item("#{@runpi_name}"), 4)):
+            with self.subTest(piece=piece[-40:]):
+                self.assertEqual(text.count(piece), want)
+                self.assertEqual(text.count(tmuxctl.STATE_STYLE), want)
 
     def test_lock_icon_is_one_cell_and_shared_by_tabs_and_titles(self):
         glyph = tmuxctl.LOCK_GLYPH
@@ -233,13 +263,30 @@ def resolve_pane(text, values):
         text = resolved
 
 
+def render_state(text, state):
+    """Resolve the state conditions of `text` for the state option value `state`."""
+    text = text.replace("#{?#{@runpi_state},", "#{?%d," % bool(state))
+    text = text.replace("#{@runpi_state}", state)
+    text = re.sub(r"#\{==:([^,{}]*),([^,{}]*)\}",
+                  lambda m: "1" if m.group(1) == m.group(2) else "0", text)
+    text = re.sub(r"#\{\|\|:([01]),([01])\}", lambda m: str(int("1" in m.groups())), text)
+    branch = re.compile(r"#\{\?([01]),([^,{}]*),([^,{}]*)\}")
+    while True:
+        resolved = branch.sub(lambda m: m.group(2 if m.group(1) == "1" else 3), text)
+        if resolved == text:
+            return text
+        text = resolved
+
+
 def resolve_window(text, values):
     """Resolve a tabs window format for one window: `shell` (its name) and `start` (first entry).
 
     The labels become `LABEL` (collapsed) and `CURRENT` (current window).
     """
-    text = text.replace(tmuxctl._TAB_LABEL % (tmuxctl.COLLAPSED_MARK, "", "#W"), "LABEL")
-    text = text.replace(tmuxctl._TAB_LABEL % ("", tmuxctl.ICONS_FORMAT, "#W"), "CURRENT")
+    inactive = tmuxctl.TAB_STYLE.replace(",", " ")
+    active = tmuxctl.CURRENT_TAB_STYLE.replace(",", " ")
+    text = text.replace(tmuxctl._tab_label(tmuxctl.COLLAPSED_MARK, "", "#W", inactive), "LABEL")
+    text = text.replace(tmuxctl._tab_label("", tmuxctl.ICONS_FORMAT, "#W", active), "CURRENT")
     text = text.replace("#{?%s," % tmuxctl.SHELL_WINDOW_CONDITION,
                         "#{?%d," % values["shell"])
     text = text.replace("#{?window_start_flag,", "#{?%d," % values["start"])
@@ -396,6 +443,8 @@ class StatusFormatTest(unittest.TestCase):
         self.assertFalse(hasattr(tmuxctl, "DRACULA_PREFIX_BACKGROUND"))
         self.assertEqual(tmuxctl.AUTO_STYLE, "fg=#282a36,bg=#ffb86c,bold")
         self.assertEqual(tmuxctl.DRACULA_CYAN, "#8be9fd")
+        self.assertEqual(tmuxctl.WAITING_STATE_STYLE, "fg=#282a36 bg=#f1fa8c bold")
+        self.assertEqual(tmuxctl.WORKING_STATE_STYLE, "fg=#6272a4")
         self.assertEqual(tmuxctl.HINT_ACTIVE_STYLE, "fg=#282a36 bg=#8be9fd bold")
         self.assertEqual(tmuxctl.AUTO_MARK, "#[fg=#282a36,bg=#ffb86c,bold] auto #[default]")
 
@@ -405,7 +454,7 @@ class StatusFormatTest(unittest.TestCase):
         color = re.compile(r"#[0-9a-fA-F]{6}\b|colour\d+")
         palette = re.compile(r'DRACULA_[A-Z_]+ = "#[0-9a-f]{6}"')
         found = [l for l in lines if color.search(l)]
-        self.assertEqual(len(found), 8)
+        self.assertEqual(len(found), 9)
         for line in found:
             with self.subTest(line=line):
                 self.assertTrue(palette.fullmatch(line))
@@ -612,7 +661,8 @@ class SplitLayoutTest(helpers.TmpDirCase):
         name = "#{@runpi_name}"
         loops = []
         for tab in ("agent", "run", "shell"):
-            label = tmuxctl._TAB_LABEL % (tmuxctl.PANE_TAB_MARK, tmuxctl.PANE_ICONS, tab)
+            label = tmuxctl._tab_label(tmuxctl.PANE_TAB_MARK, tmuxctl.PANE_ICONS, tab,
+                                       tmuxctl.PANE_TAB_STYLE)
             sep = "" if tab == "agent" else tmuxctl.TAB_SEPARATOR
             text = "#[default]%s#[range=user|%s]#[%s]%s#[norange default]" % (
                 sep, tab, tmuxctl.PANE_TAB_STYLE, label)

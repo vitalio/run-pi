@@ -213,7 +213,9 @@ class Broker:
             request = parse_request(raw, self.session)
             action = request["action"]
             if action != "state":
-                self._mark(WINDOW_PI, "")
+                # A request clears `reply` and the startup label; the model keeps working.
+                if self._states.get(WINDOW_PI, "") != "working":
+                    self._mark(WINDOW_PI, "")
                 self._wait_begin(restart=True)
             if action == "run":
                 self._mark(WINDOW_RUN, "running")
@@ -261,10 +263,15 @@ class Broker:
             self.select_window(window)
 
     def notify_state(self, request):
-        """Show `reply` (or clear it); entering `reply` brings the agent to the front."""
-        reply = request["state"] == "reply"
+        """Show `working` or `reply` on the agent (`idle` clears the label).
+
+        Entering `reply` brings the agent to the front and starts the clock;
+        `working` and `idle` stop it and never ring or take the focus.
+        """
+        state = request["state"]
+        reply = state == "reply"
         entering = reply and self._states.get(WINDOW_PI, "") != "reply"
-        self._mark(WINDOW_PI, "reply" if reply else "")
+        self._mark(WINDOW_PI, "" if state == "idle" else state)
         if entering:
             self._focus(WINDOW_PI)
         if reply:

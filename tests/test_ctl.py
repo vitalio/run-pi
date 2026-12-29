@@ -370,7 +370,8 @@ class TmuxUiTest(unittest.TestCase):
         for name, style in (("window-status-format", tmuxctl.TAB_STYLE),
                             ("window-status-current-format", tmuxctl.CURRENT_TAB_STYLE)):
             with self.subTest(option=name):
-                self.assertEqual(opts[name].count("#[%s]" % style.replace(",", " ")), 1)
+                # The tab style, then again after the state label to restore it.
+                self.assertEqual(opts[name].count("#[%s]" % style.replace(",", " ")), 2)
 
     def test_look_xclip_binds_drag_copy(self):
         binds = [c[3:] for c in self.look(True) if c[3] == "bind-key"]
@@ -755,7 +756,7 @@ class NoSettingsActionTest(unittest.TestCase):
     def test_socket_protocol_has_no_settings_action(self):
         self.assertEqual(set(protocol.ALLOWED_KEYS), {"run", "done", "state", "resume"})
         self.assertEqual(protocol.ALLOWED_KEYS["resume"], {"action", "token"})
-        self.assertEqual(protocol.STATES, ("reply", "idle"))
+        self.assertEqual(protocol.STATES, ("working", "reply", "idle"))
         for action in ("hold", "sticky", "settings", "config", "set"):
             with self.subTest(action=action):
                 with self.assertRaises(protocol.ProtocolError):

@@ -19,7 +19,8 @@ HISTORY_LIMIT = "50000"
 # is split into invocations of at most this many argv bytes.
 BATCH_BYTES = 12000
 STATE_OPTION = "@runpi_state"
-# Attention order for the goto key; `running` never asks for the operator.
+# Attention order for the goto key: the waiting states, highlighted in labels.
+# `working` and `running` never ask for the operator and are drawn muted.
 ATTENTION_ORDER = ("confirm", "reply")
 # Focus lock: session option, set while the lock is on. The icon is drawn only
 # on the window or pane in front, so the lock follows the active one.
@@ -52,14 +53,30 @@ ICONS_FORMAT = icons_format("1")
 # bar stays aligned; expanded tabs carry no mark.
 COLLAPSED_GLYPH = "\u2581"
 COLLAPSED_MARK = COLLAPSED_GLYPH + " "
-_TAB_LABEL = " %s%s%s#{?#{" + STATE_OPTION + "}, [#{" + STATE_OPTION + "}],} "
-# Status line prefix listing every window that has a state.
-_STATE_ITEM = "#{?#{%s},#W: #{%s} | ,}" % (STATE_OPTION, STATE_OPTION)
-STATE_LINE = "#{W:%s,%s}" % (_STATE_ITEM, _STATE_ITEM)
+
+
+def _state_label(restore):
+    """` [state]` in the state style (`STATE_STYLE`), then `restore`; empty without a state.
+
+    `restore` is the style of the tab or title around the label.
+    """
+    return "#{?#{%s}, #[%s][#{%s}]#[%s],}" % (STATE_OPTION, STATE_STYLE, STATE_OPTION, restore)
+
+
+def _tab_label(mark, icons, name, restore):
+    """Tab label text drawn in the tab style `restore`."""
+    return " %s%s%s%s " % (mark, icons, name, _state_label(restore))
+
+
+def _state_item(name):
+    """Status line prefix item `name: state | ` with the state in its style; empty without one."""
+    return "#{?#{%s},%s: #[%s]#{%s}#[default] | ,}" % (
+        STATE_OPTION, name, STATE_STYLE, STATE_OPTION)
+
+
 # Split layout: pane option naming the pane (agent, run, shell); the pane border
 # title, the status prefix and the split tab bar read it next to the pane state.
 PANE_NAME_OPTION = "@runpi_name"
-_PANE_STATE_ITEM = "#{?#{%s},#{%s}: #{%s} | ,}" % (STATE_OPTION, PANE_NAME_OPTION, STATE_OPTION)
 
 
 def _each_pane(item):
@@ -68,7 +85,6 @@ def _each_pane(item):
     return "#{W:%s,%s}" % (panes, panes)
 
 
-PANE_STATE_LINE = _each_pane(_PANE_STATE_ITEM)
 PANE_ID_RE = re.compile(r"^%\d+$")
 COPY_TABLES = ("copy-mode", "copy-mode-vi")
 COPY_MODE_CONDITION = "#{==:#{pane_mode},copy-mode}"
@@ -109,6 +125,7 @@ DRACULA_PURPLE = "#bd93f9"
 DRACULA_PINK = "#ff79c6"
 DRACULA_ORANGE = "#ffb86c"
 DRACULA_CYAN = "#8be9fd"
+DRACULA_YELLOW = "#f1fa8c"
 BAR_BG = DRACULA_BACKGROUND
 STATUS_STYLE = "fg=%s,bg=%s" % (DRACULA_FOREGROUND, BAR_BG)
 TAB_STYLE = "fg=%s,bg=%s" % (DRACULA_FOREGROUND, DRACULA_CURRENT_LINE)
@@ -127,6 +144,27 @@ AUTO_MARK = "#[%s] auto #[default]" % AUTO_STYLE
 # the auto indicator and the prefix label stay apart. Attributes take spaces:
 # the style sits inside `#{?...}`.
 HINT_ACTIVE_STYLE = "fg=%s bg=%s bold" % (DRACULA_BACKGROUND, DRACULA_CYAN)
+# State labels: a waiting state (`ATTENTION_ORDER`) in bold dark text on yellow
+# so it stands out on every tab and on the bar, a working state in the muted
+# comment color. Attributes take spaces: the styles sit inside `#{?...}`.
+WAITING_STATE_STYLE = "fg=%s bg=%s bold" % (DRACULA_BACKGROUND, DRACULA_YELLOW)
+WORKING_STATE_STYLE = "fg=%s" % DRACULA_COMMENT
+
+
+def _any_state(states):
+    """Condition true while the state option holds one of `states`."""
+    tests = ["#{==:#{%s},%s}" % (STATE_OPTION, s) for s in states]
+    condition = tests[0]
+    for test in tests[1:]:
+        condition = "#{||:%s,%s}" % (condition, test)
+    return condition
+
+
+STATE_STYLE = "#{?%s,%s,%s}" % (_any_state(ATTENTION_ORDER), WAITING_STATE_STYLE,
+                                WORKING_STATE_STYLE)
+# Status line prefix listing every window (split: every named pane) that has a state.
+STATE_LINE = "#{W:%s,%s}" % ((_state_item("#W"),) * 2)
+PANE_STATE_LINE = _each_pane(_state_item("#{%s}" % PANE_NAME_OPTION))
 # Thin line between two neighboring tabs on the bar background, in a muted
 # color that differs from the bar color.
 TAB_SEPARATOR = "#[fg=%s]\u2502#[default]" % DRACULA_CURRENT_LINE
@@ -139,8 +177,9 @@ SHELL_WINDOW_CONDITION = "#{==:#{window_name},%s}" % WINDOW_SHELL
 
 def _window_tab(style, mark, icons):
     """Window tab in `style` (inside a conditional, so attributes take spaces)."""
+    style = style.replace(",", " ")
     return "#{?window_start_flag,,%s}#[%s]%s#[default]" % (
-        TAB_SEPARATOR, style.replace(",", " "), _TAB_LABEL % (mark, icons, "#W"))
+        TAB_SEPARATOR, style, _tab_label(mark, icons, "#W", style))
 
 
 TAB_FORMAT = "#{?%s,,%s}" % (SHELL_WINDOW_CONDITION,
@@ -180,8 +219,8 @@ PANE_EXPANDED = "#{?%s,0,%s}" % (HELD_CONDITION, PANE_ZOOM_SHOWN)
 PANE_CURRENT = "#{?%s,0,#{pane_active}}" % HELD_CONDITION
 PANE_TAB_STYLE = _active_style(PANE_CURRENT)
 PANE_ICONS = icons_format(PANE_CURRENT)
-PANE_BORDER_FORMAT = "#[%s] %s#{%s}#{?#{%s}, [#{%s}],} #[default]" % (
-    PANE_TITLE_STYLE, PANE_ICONS, PANE_NAME_OPTION, STATE_OPTION, STATE_OPTION)
+PANE_BORDER_FORMAT = "#[%s] %s#{%s}%s #[default]" % (
+    PANE_TITLE_STYLE, PANE_ICONS, PANE_NAME_OPTION, _state_label(PANE_TITLE_STYLE))
 PANE_TAB_MARK = "#{?%s,,%s}" % (PANE_EXPANDED, COLLAPSED_MARK)
 
 
@@ -192,7 +231,8 @@ def _pane_tab(name):
     """
     separator = "" if name == SPLIT_TABS[0] else TAB_SEPARATOR
     tab = "#[default]%s#[range=user|%s]#[%s]%s#[norange default]" % (
-        separator, name, PANE_TAB_STYLE, _TAB_LABEL % (PANE_TAB_MARK, PANE_ICONS, name))
+        separator, name, PANE_TAB_STYLE,
+        _tab_label(PANE_TAB_MARK, PANE_ICONS, name, PANE_TAB_STYLE))
     if name == WINDOW_SHELL:
         tab = "#{?%s,,%s}" % (HELD_CONDITION, tab)
     return "#{?#{==:#{%s},%s},%s,}" % (PANE_NAME_OPTION, name, tab)

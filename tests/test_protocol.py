@@ -13,6 +13,18 @@ def req(**kw):
 
 
 class ProtocolTest(unittest.TestCase):
+    def test_agent_states_exclude_host_states(self):
+        for state in protocol.STATES:
+            with self.subTest(state=state):
+                raw = json.dumps({"action": "state", "token": "t", "state": state}).encode()
+                self.assertEqual(protocol.parse_request(raw, "S")["state"], state)
+        self.assertIn("working", protocol.STATES)
+        for state in ("running", "confirm", ""):
+            with self.subTest(state=state):
+                raw = json.dumps({"action": "state", "token": "t", "state": state}).encode()
+                with self.assertRaises(protocol.ProtocolError):
+                    protocol.parse_request(raw, "S")
+
     def test_valid_run(self):
         out = protocol.parse_request(req(), "S")
         self.assertEqual((out["script"], out["fix_target"], out["reasoning"]),

@@ -207,7 +207,8 @@ function register(pi, env, dir, opts) {
     await notifyState("reply");
   });
 
-  // Display-only state for the tab label; the model waits for the operator after its turn.
+  // Display-only state for the tab label: the model works during a turn and
+  // waits for the operator after it.
   async function notifyState(state) {
     try {
       const b = getBridge();
@@ -232,7 +233,7 @@ function register(pi, env, dir, opts) {
     background = resumePending();
     return notifyState("idle");
   });
-  pi.on("turn_start", () => notifyState("idle"));
+  pi.on("turn_start", () => notifyState("working"));
 
   // The operator tracks the context limit, so automatic compaction at the fill
   // threshold is canceled; manual /compact and overflow recovery stay with pi.

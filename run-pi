@@ -955,8 +955,9 @@ MAX_REASONING_BYTES = 8192
 MAX_NOTE_BYTES = 4096
 MAX_REPORT_BYTES = 256 * 1024
 
-# Display states the agent side may report (never settings).
-STATES = ("reply", "idle")
+# Display states the agent side may report (never settings): the model works,
+# waits for a reply, or no label (session start).
+STATES = ("working", "reply", "idle")
 
 ALLOWED_KEYS = {
     "run": frozenset({"action", "token", "script", "fix_target", "reasoning"}),
@@ -1418,7 +1419,9 @@ class Broker:
             request = parse_request(raw, self.session)
             action = request["action"]
             if action != "state":
-                self._mark(WINDOW_PI, "")
+                # A request clears `reply` and the startup label; the model keeps working.
+                if self._states.get(WINDOW_PI, "") != "working":
+                    self._mark(WINDOW_PI, "")
                 self._wait_begin(restart=True)
             if action == "run":
                 self._mark(WINDOW_RUN, "running")
@@ -1466,10 +1469,15 @@ class Broker:
             self.select_window(window)
 
     def notify_state(self, request):
-        """Show `reply` (or clear it); entering `reply` brings the agent to the front."""
-        reply = request["state"] == "reply"
+        """Show `working` or `reply` on the agent (`idle` clears the label).
+
+        Entering `reply` brings the agent to the front and starts the clock;
+        `working` and `idle` stop it and never ring or take the focus.
+        """
+        state = request["state"]
+        reply = state == "reply"
         entering = reply and self._states.get(WINDOW_PI, "") != "reply"
-        self._mark(WINDOW_PI, "reply" if reply else "")
+        self._mark(WINDOW_PI, "" if state == "idle" else state)
         if entering:
             self._focus(WINDOW_PI)
         if reply:
@@ -1739,7 +1747,8 @@ HISTORY_LIMIT = "50000"
 # is split into invocations of at most this many argv bytes.
 BATCH_BYTES = 12000
 STATE_OPTION = "@runpi_state"
-# Attention order for the goto key; `running` never asks for the operator.
+# Attention order for the goto key: the waiting states, highlighted in labels.
+# `working` and `running` never ask for the operator and are drawn muted.
 ATTENTION_ORDER = ("confirm", "reply")
 # Focus lock: session option, set while the lock is on. The icon is drawn only
 # on the window or pane in front, so the lock follows the active one.
@@ -1772,14 +1781,30 @@ ICONS_FORMAT = icons_format("1")
 # bar stays aligned; expanded tabs carry no mark.
 COLLAPSED_GLYPH = "\u2581"
 COLLAPSED_MARK = COLLAPSED_GLYPH + " "
-_TAB_LABEL = " %s%s%s#{?#{" + STATE_OPTION + "}, [#{" + STATE_OPTION + "}],} "
-# Status line prefix listing every window that has a state.
-_STATE_ITEM = "#{?#{%s},#W: #{%s} | ,}" % (STATE_OPTION, STATE_OPTION)
-STATE_LINE = "#{W:%s,%s}" % (_STATE_ITEM, _STATE_ITEM)
+
+
+def _state_label(restore):
+    """` [state]` in the state style (`STATE_STYLE`), then `restore`; empty without a state.
+
+    `restore` is the style of the tab or title around the label.
+    """
+    return "#{?#{%s}, #[%s][#{%s}]#[%s],}" % (STATE_OPTION, STATE_STYLE, STATE_OPTION, restore)
+
+
+def _tab_label(mark, icons, name, restore):
+    """Tab label text drawn in the tab style `restore`."""
+    return " %s%s%s%s " % (mark, icons, name, _state_label(restore))
+
+
+def _state_item(name):
+    """Status line prefix item `name: state | ` with the state in its style; empty without one."""
+    return "#{?#{%s},%s: #[%s]#{%s}#[default] | ,}" % (
+        STATE_OPTION, name, STATE_STYLE, STATE_OPTION)
+
+
 # Split layout: pane option naming the pane (agent, run, shell); the pane border
 # title, the status prefix and the split tab bar read it next to the pane state.
 PANE_NAME_OPTION = "@runpi_name"
-_PANE_STATE_ITEM = "#{?#{%s},#{%s}: #{%s} | ,}" % (STATE_OPTION, PANE_NAME_OPTION, STATE_OPTION)
 
 
 def _each_pane(item):
@@ -1788,7 +1813,6 @@ def _each_pane(item):
     return "#{W:%s,%s}" % (panes, panes)
 
 
-PANE_STATE_LINE = _each_pane(_PANE_STATE_ITEM)
 PANE_ID_RE = re.compile(r"^%\d+$")
 COPY_TABLES = ("copy-mode", "copy-mode-vi")
 COPY_MODE_CONDITION = "#{==:#{pane_mode},copy-mode}"
@@ -1829,6 +1853,7 @@ DRACULA_PURPLE = "#bd93f9"
 DRACULA_PINK = "#ff79c6"
 DRACULA_ORANGE = "#ffb86c"
 DRACULA_CYAN = "#8be9fd"
+DRACULA_YELLOW = "#f1fa8c"
 BAR_BG = DRACULA_BACKGROUND
 STATUS_STYLE = "fg=%s,bg=%s" % (DRACULA_FOREGROUND, BAR_BG)
 TAB_STYLE = "fg=%s,bg=%s" % (DRACULA_FOREGROUND, DRACULA_CURRENT_LINE)
@@ -1847,6 +1872,27 @@ AUTO_MARK = "#[%s] auto #[default]" % AUTO_STYLE
 # the auto indicator and the prefix label stay apart. Attributes take spaces:
 # the style sits inside `#{?...}`.
 HINT_ACTIVE_STYLE = "fg=%s bg=%s bold" % (DRACULA_BACKGROUND, DRACULA_CYAN)
+# State labels: a waiting state (`ATTENTION_ORDER`) in bold dark text on yellow
+# so it stands out on every tab and on the bar, a working state in the muted
+# comment color. Attributes take spaces: the styles sit inside `#{?...}`.
+WAITING_STATE_STYLE = "fg=%s bg=%s bold" % (DRACULA_BACKGROUND, DRACULA_YELLOW)
+WORKING_STATE_STYLE = "fg=%s" % DRACULA_COMMENT
+
+
+def _any_state(states):
+    """Condition true while the state option holds one of `states`."""
+    tests = ["#{==:#{%s},%s}" % (STATE_OPTION, s) for s in states]
+    condition = tests[0]
+    for test in tests[1:]:
+        condition = "#{||:%s,%s}" % (condition, test)
+    return condition
+
+
+STATE_STYLE = "#{?%s,%s,%s}" % (_any_state(ATTENTION_ORDER), WAITING_STATE_STYLE,
+                                WORKING_STATE_STYLE)
+# Status line prefix listing every window (split: every named pane) that has a state.
+STATE_LINE = "#{W:%s,%s}" % ((_state_item("#W"),) * 2)
+PANE_STATE_LINE = _each_pane(_state_item("#{%s}" % PANE_NAME_OPTION))
 # Thin line between two neighboring tabs on the bar background, in a muted
 # color that differs from the bar color.
 TAB_SEPARATOR = "#[fg=%s]\u2502#[default]" % DRACULA_CURRENT_LINE
@@ -1859,8 +1905,9 @@ SHELL_WINDOW_CONDITION = "#{==:#{window_name},%s}" % WINDOW_SHELL
 
 def _window_tab(style, mark, icons):
     """Window tab in `style` (inside a conditional, so attributes take spaces)."""
+    style = style.replace(",", " ")
     return "#{?window_start_flag,,%s}#[%s]%s#[default]" % (
-        TAB_SEPARATOR, style.replace(",", " "), _TAB_LABEL % (mark, icons, "#W"))
+        TAB_SEPARATOR, style, _tab_label(mark, icons, "#W", style))
 
 
 TAB_FORMAT = "#{?%s,,%s}" % (SHELL_WINDOW_CONDITION,
@@ -1900,8 +1947,8 @@ PANE_EXPANDED = "#{?%s,0,%s}" % (HELD_CONDITION, PANE_ZOOM_SHOWN)
 PANE_CURRENT = "#{?%s,0,#{pane_active}}" % HELD_CONDITION
 PANE_TAB_STYLE = _active_style(PANE_CURRENT)
 PANE_ICONS = icons_format(PANE_CURRENT)
-PANE_BORDER_FORMAT = "#[%s] %s#{%s}#{?#{%s}, [#{%s}],} #[default]" % (
-    PANE_TITLE_STYLE, PANE_ICONS, PANE_NAME_OPTION, STATE_OPTION, STATE_OPTION)
+PANE_BORDER_FORMAT = "#[%s] %s#{%s}%s #[default]" % (
+    PANE_TITLE_STYLE, PANE_ICONS, PANE_NAME_OPTION, _state_label(PANE_TITLE_STYLE))
 PANE_TAB_MARK = "#{?%s,,%s}" % (PANE_EXPANDED, COLLAPSED_MARK)
 
 
@@ -1912,7 +1959,8 @@ def _pane_tab(name):
     """
     separator = "" if name == SPLIT_TABS[0] else TAB_SEPARATOR
     tab = "#[default]%s#[range=user|%s]#[%s]%s#[norange default]" % (
-        separator, name, PANE_TAB_STYLE, _TAB_LABEL % (PANE_TAB_MARK, PANE_ICONS, name))
+        separator, name, PANE_TAB_STYLE,
+        _tab_label(PANE_TAB_MARK, PANE_ICONS, name, PANE_TAB_STYLE))
     if name == WINDOW_SHELL:
         tab = "#{?%s,,%s}" % (HELD_CONDITION, tab)
     return "#{?#{==:#{%s},%s},%s,}" % (PANE_NAME_OPTION, name, tab)
@@ -2757,7 +2805,7 @@ import subprocess
 import sys
 
 
-EXT_SOURCE = '"use strict";\n// run-pi tool extension: registers run(script, fix_target?) and forwards\n// "[SESSION] DONE" replies. It talks to the run-pi broker over a Unix socket.\nconst fs = require("fs");\nconst net = require("net");\nconst path = require("path");\n\nconst DONE_RE = /^\\[([^\\]\\s]+)\\]\\s+DONE(?::\\s*(.*))?$/;\nconst MAX_MESSAGE = 200;\n\nfunction shortMessage(text) {\n  const line = String(text || "failed").trim().split("\\n")[0];\n  return line.slice(0, MAX_MESSAGE) || "failed";\n}\n\nfunction errorResult(text) {\n  return { content: [{ type: "text", text: "run-pi: " + shortMessage(text) }], isError: true, details: {} };\n}\n\nfunction loadBridge(env, dir) {\n  const file = env.RUN_PI_BRIDGE || path.join(dir, "bridge.json");\n  let doc;\n  try {\n    doc = JSON.parse(fs.readFileSync(file, "utf8"));\n  } catch (e) {\n    throw new Error("cannot read bridge.json");\n  }\n  if (!doc || typeof doc.token !== "string" || typeof doc.session !== "string") {\n    throw new Error("invalid bridge.json");\n  }\n  // A relative socket is resolved against the directory of the bridge.json actually loaded.\n  const fromDoc = typeof doc.socket === "string" && doc.socket\n    ? path.resolve(path.dirname(file), doc.socket) : "";\n  const socket = env.RUN_PI_SOCKET || fromDoc;\n  if (!socket) throw new Error("no broker socket");\n  return { socket, session: doc.session, token: doc.token };\n}\n\nconst RETRY_CODES = new Set(["ENOENT", "ECONNREFUSED"]);\nconst RETRY_DELAY_MS = 200;\nconst RETRY_LIMIT_MS = 10000;\n\n// One request line out, one reply line in. No reply timeout: human review can take minutes.\n// Connecting is retried while the broker is not listening yet; a written request is never resent.\nfunction request(socketPath, payload, limitMs) {\n  const limit = typeof limitMs === "number" ? limitMs : RETRY_LIMIT_MS;\n  const deadline = Date.now() + limit;\n  return new Promise((resolve, reject) => {\n    let sock = null;\n    let settled = false;\n    const finish = (fn, value) => {\n      if (settled) return;\n      settled = true;\n      if (sock) sock.destroy();\n      fn(value);\n    };\n    const attempt = () => {\n      let buf = "";\n      let connected = false;\n      sock = net.createConnection(socketPath);\n      sock.setTimeout(0);\n      sock.setEncoding("utf8");\n      sock.on("connect", () => {\n        connected = true;\n        sock.write(JSON.stringify(payload) + "\\n");\n      });\n      sock.on("data", (chunk) => {\n        buf += chunk;\n        const end = buf.indexOf("\\n");\n        if (end < 0) return;\n        try {\n          finish(resolve, JSON.parse(buf.slice(0, end)));\n        } catch (e) {\n          finish(reject, new Error("invalid reply from broker"));\n        }\n      });\n      sock.on("error", (err) => {\n        if (settled) return;\n        const code = (err && err.code) || "error";\n        if (!connected && RETRY_CODES.has(code) && Date.now() + RETRY_DELAY_MS <= deadline) {\n          sock.destroy();\n          setTimeout(() => { if (!settled) attempt(); }, RETRY_DELAY_MS);\n          return;\n        }\n        finish(reject, new Error("cannot reach the broker (" + code + " at " + socketPath + ")"));\n      });\n      sock.on("close", () => {\n        if (connected) finish(reject, new Error("broker closed the connection"));\n      });\n    };\n    attempt();\n  });\n}\n\n// Text blocks (never thinking) before the matching toolCall of its assistant message.\nfunction reasoningFor(ctx, toolCallId) {\n  try {\n    const branch = ctx.sessionManager.getBranch();\n    for (let i = branch.length - 1; i >= 0; i--) {\n      const msg = branch[i] && branch[i].message;\n      if (!msg || msg.role !== "assistant" || !Array.isArray(msg.content)) continue;\n      const at = msg.content.findIndex((b) => b && b.type === "toolCall" && b.id === toolCallId);\n      if (at < 0) continue;\n      return msg.content\n        .slice(0, at)\n        .filter((b) => b && b.type === "text" && typeof b.text === "string")\n        .map((b) => b.text.trim())\n        .filter(Boolean)\n        .join("\\n\\n");\n    }\n  } catch (e) {\n    // reasoning is display-only; never fail a step because of it\n  }\n  return "";\n}\n\nfunction lastAssistantText(messages) {\n  for (let i = (messages || []).length - 1; i >= 0; i--) {\n    const msg = messages[i];\n    if (!msg || msg.role !== "assistant") continue;\n    if (msg.stopReason === "error" || msg.stopReason === "aborted") return null;\n    if (!Array.isArray(msg.content) || msg.content.some((b) => b && b.type === "toolCall")) return null;\n    return msg.content\n      .filter((b) => b && b.type === "text" && typeof b.text === "string")\n      .map((b) => b.text)\n      .join("\\n")\n      .trim();\n  }\n  return null;\n}\n\n// The follow-up message for a step re-issued after a resume: pi answered the\n// original tool call with a synthetic error result, so the result comes here.\nfunction resumeMessage(reply) {\n  const lines = [\n    "run-pi: step " + reply.step + " was still waiting for confirmation when the " +\n      "session stopped, so its tool call got no result. It was shown again after the " +\n      "resume; outcome: " + (reply.outcome || "unknown") + ".",\n    "",\n    String(reply.output || "") || "(no output)",\n  ];\n  if (typeof reply.prompt === "string" && reply.prompt) lines.push("", reply.prompt);\n  return lines.join("\\n");\n}\n\nfunction parseDone(text, session) {\n  const lines = (text || "").split("\\n").map((l) => l.trim()).filter(Boolean);\n  const m = lines.length ? DONE_RE.exec(lines[lines.length - 1]) : null;\n  if (!m || m[1] !== session) return null;\n  return { note: (m[2] || "").trim() || "Completed", report: text };\n}\n\nfunction register(pi, env, dir, opts) {\n  env = env || process.env;\n  const limitMs = opts && opts.connectLimitMs;\n  dir = dir || __dirname;\n  let bridge = null;\n  const getBridge = () => bridge || (bridge = loadBridge(env, dir));\n  let background = Promise.resolve();\n\n  pi.registerTool({\n    name: "run",\n    label: "run",\n    description: "Run a shell script through the human-reviewed run-block bridge. " +\n      "Pass fix_target (a step of this session) to repair a failed step.",\n    parameters: {\n      type: "object",\n      properties: {\n        script: { type: "string", description: "Script to run" },\n        fix_target: { type: "string", description: "Failed step to repair (optional)" },\n      },\n      required: ["script"],\n      additionalProperties: false,\n    },\n    async execute(toolCallId, params, signal, onUpdate, ctx) {\n      try {\n        const b = getBridge();\n        const req = { action: "run", token: b.token, script: params.script, reasoning: reasoningFor(ctx, toolCallId) };\n        if (params.fix_target) req.fix_target = params.fix_target;\n        const reply = await request(b.socket, req, limitMs);\n        if (!reply || !reply.ok) return errorResult(reply && reply.error);\n        if (typeof reply.prompt === "string" && reply.prompt) {\n          pi.sendUserMessage(reply.prompt, { deliverAs: "steer" });\n        }\n        return {\n          content: [{ type: "text", text: String(reply.output || "") || "(no output)" }],\n          details: { step: reply.step, outcome: reply.outcome },\n        };\n      } catch (e) {\n        return errorResult(e && e.message);\n      }\n    },\n  });\n\n  pi.on("agent_end", async (event, ctx) => {\n    try {\n      const b = getBridge();\n      const text = lastAssistantText(event.messages);\n      const done = text && parseDone(text, b.session);\n      if (done) {\n        const reply = await request(b.socket, { action: "done", token: b.token, note: done.note, report: done.report }, limitMs);\n        if (!reply || !reply.ok) throw new Error(reply && reply.error);\n      }\n    } catch (e) {\n      if (ctx && ctx.hasUI && ctx.ui) ctx.ui.notify("run-pi: " + shortMessage(e && e.message), "error");\n    }\n    await notifyState("reply");\n  });\n\n  // Display-only state for the tab label; the model waits for the operator after its turn.\n  async function notifyState(state) {\n    try {\n      const b = getBridge();\n      await request(b.socket, { action: "state", token: b.token, state }, limitMs);\n    } catch (e) {\n      // best effort: a missing broker must never disturb the agent\n    }\n  }\n  // Ask the broker to re-issue a step left pending by an earlier launch. Not\n  // awaited: its card waits for the operator while pi finishes starting.\n  async function resumePending() {\n    try {\n      const b = getBridge();\n      const reply = await request(b.socket, { action: "resume", token: b.token }, limitMs);\n      if (!reply || !reply.ok || !reply.step) return;\n      pi.sendUserMessage(resumeMessage(reply), { deliverAs: "followUp" });\n    } catch (e) {\n      // best effort: a missing broker must never disturb the agent\n    }\n  }\n  pi.on("session_start", () => {\n    background = resumePending();\n    return notifyState("idle");\n  });\n  pi.on("turn_start", () => notifyState("idle"));\n\n  // The operator tracks the context limit, so automatic compaction at the fill\n  // threshold is canceled; manual /compact and overflow recovery stay with pi.\n  pi.on("session_before_compact", (event) =>\n    (event && event.reason === "threshold" ? { cancel: true } : undefined));\n\n  // Lets a test harness wait for the background resume request.\n  return { background: () => background };\n}\n\nmodule.exports = (pi) => register(pi);\nmodule.exports.default = module.exports;\nmodule.exports.register = register;\n'
+EXT_SOURCE = '"use strict";\n// run-pi tool extension: registers run(script, fix_target?) and forwards\n// "[SESSION] DONE" replies. It talks to the run-pi broker over a Unix socket.\nconst fs = require("fs");\nconst net = require("net");\nconst path = require("path");\n\nconst DONE_RE = /^\\[([^\\]\\s]+)\\]\\s+DONE(?::\\s*(.*))?$/;\nconst MAX_MESSAGE = 200;\n\nfunction shortMessage(text) {\n  const line = String(text || "failed").trim().split("\\n")[0];\n  return line.slice(0, MAX_MESSAGE) || "failed";\n}\n\nfunction errorResult(text) {\n  return { content: [{ type: "text", text: "run-pi: " + shortMessage(text) }], isError: true, details: {} };\n}\n\nfunction loadBridge(env, dir) {\n  const file = env.RUN_PI_BRIDGE || path.join(dir, "bridge.json");\n  let doc;\n  try {\n    doc = JSON.parse(fs.readFileSync(file, "utf8"));\n  } catch (e) {\n    throw new Error("cannot read bridge.json");\n  }\n  if (!doc || typeof doc.token !== "string" || typeof doc.session !== "string") {\n    throw new Error("invalid bridge.json");\n  }\n  // A relative socket is resolved against the directory of the bridge.json actually loaded.\n  const fromDoc = typeof doc.socket === "string" && doc.socket\n    ? path.resolve(path.dirname(file), doc.socket) : "";\n  const socket = env.RUN_PI_SOCKET || fromDoc;\n  if (!socket) throw new Error("no broker socket");\n  return { socket, session: doc.session, token: doc.token };\n}\n\nconst RETRY_CODES = new Set(["ENOENT", "ECONNREFUSED"]);\nconst RETRY_DELAY_MS = 200;\nconst RETRY_LIMIT_MS = 10000;\n\n// One request line out, one reply line in. No reply timeout: human review can take minutes.\n// Connecting is retried while the broker is not listening yet; a written request is never resent.\nfunction request(socketPath, payload, limitMs) {\n  const limit = typeof limitMs === "number" ? limitMs : RETRY_LIMIT_MS;\n  const deadline = Date.now() + limit;\n  return new Promise((resolve, reject) => {\n    let sock = null;\n    let settled = false;\n    const finish = (fn, value) => {\n      if (settled) return;\n      settled = true;\n      if (sock) sock.destroy();\n      fn(value);\n    };\n    const attempt = () => {\n      let buf = "";\n      let connected = false;\n      sock = net.createConnection(socketPath);\n      sock.setTimeout(0);\n      sock.setEncoding("utf8");\n      sock.on("connect", () => {\n        connected = true;\n        sock.write(JSON.stringify(payload) + "\\n");\n      });\n      sock.on("data", (chunk) => {\n        buf += chunk;\n        const end = buf.indexOf("\\n");\n        if (end < 0) return;\n        try {\n          finish(resolve, JSON.parse(buf.slice(0, end)));\n        } catch (e) {\n          finish(reject, new Error("invalid reply from broker"));\n        }\n      });\n      sock.on("error", (err) => {\n        if (settled) return;\n        const code = (err && err.code) || "error";\n        if (!connected && RETRY_CODES.has(code) && Date.now() + RETRY_DELAY_MS <= deadline) {\n          sock.destroy();\n          setTimeout(() => { if (!settled) attempt(); }, RETRY_DELAY_MS);\n          return;\n        }\n        finish(reject, new Error("cannot reach the broker (" + code + " at " + socketPath + ")"));\n      });\n      sock.on("close", () => {\n        if (connected) finish(reject, new Error("broker closed the connection"));\n      });\n    };\n    attempt();\n  });\n}\n\n// Text blocks (never thinking) before the matching toolCall of its assistant message.\nfunction reasoningFor(ctx, toolCallId) {\n  try {\n    const branch = ctx.sessionManager.getBranch();\n    for (let i = branch.length - 1; i >= 0; i--) {\n      const msg = branch[i] && branch[i].message;\n      if (!msg || msg.role !== "assistant" || !Array.isArray(msg.content)) continue;\n      const at = msg.content.findIndex((b) => b && b.type === "toolCall" && b.id === toolCallId);\n      if (at < 0) continue;\n      return msg.content\n        .slice(0, at)\n        .filter((b) => b && b.type === "text" && typeof b.text === "string")\n        .map((b) => b.text.trim())\n        .filter(Boolean)\n        .join("\\n\\n");\n    }\n  } catch (e) {\n    // reasoning is display-only; never fail a step because of it\n  }\n  return "";\n}\n\nfunction lastAssistantText(messages) {\n  for (let i = (messages || []).length - 1; i >= 0; i--) {\n    const msg = messages[i];\n    if (!msg || msg.role !== "assistant") continue;\n    if (msg.stopReason === "error" || msg.stopReason === "aborted") return null;\n    if (!Array.isArray(msg.content) || msg.content.some((b) => b && b.type === "toolCall")) return null;\n    return msg.content\n      .filter((b) => b && b.type === "text" && typeof b.text === "string")\n      .map((b) => b.text)\n      .join("\\n")\n      .trim();\n  }\n  return null;\n}\n\n// The follow-up message for a step re-issued after a resume: pi answered the\n// original tool call with a synthetic error result, so the result comes here.\nfunction resumeMessage(reply) {\n  const lines = [\n    "run-pi: step " + reply.step + " was still waiting for confirmation when the " +\n      "session stopped, so its tool call got no result. It was shown again after the " +\n      "resume; outcome: " + (reply.outcome || "unknown") + ".",\n    "",\n    String(reply.output || "") || "(no output)",\n  ];\n  if (typeof reply.prompt === "string" && reply.prompt) lines.push("", reply.prompt);\n  return lines.join("\\n");\n}\n\nfunction parseDone(text, session) {\n  const lines = (text || "").split("\\n").map((l) => l.trim()).filter(Boolean);\n  const m = lines.length ? DONE_RE.exec(lines[lines.length - 1]) : null;\n  if (!m || m[1] !== session) return null;\n  return { note: (m[2] || "").trim() || "Completed", report: text };\n}\n\nfunction register(pi, env, dir, opts) {\n  env = env || process.env;\n  const limitMs = opts && opts.connectLimitMs;\n  dir = dir || __dirname;\n  let bridge = null;\n  const getBridge = () => bridge || (bridge = loadBridge(env, dir));\n  let background = Promise.resolve();\n\n  pi.registerTool({\n    name: "run",\n    label: "run",\n    description: "Run a shell script through the human-reviewed run-block bridge. " +\n      "Pass fix_target (a step of this session) to repair a failed step.",\n    parameters: {\n      type: "object",\n      properties: {\n        script: { type: "string", description: "Script to run" },\n        fix_target: { type: "string", description: "Failed step to repair (optional)" },\n      },\n      required: ["script"],\n      additionalProperties: false,\n    },\n    async execute(toolCallId, params, signal, onUpdate, ctx) {\n      try {\n        const b = getBridge();\n        const req = { action: "run", token: b.token, script: params.script, reasoning: reasoningFor(ctx, toolCallId) };\n        if (params.fix_target) req.fix_target = params.fix_target;\n        const reply = await request(b.socket, req, limitMs);\n        if (!reply || !reply.ok) return errorResult(reply && reply.error);\n        if (typeof reply.prompt === "string" && reply.prompt) {\n          pi.sendUserMessage(reply.prompt, { deliverAs: "steer" });\n        }\n        return {\n          content: [{ type: "text", text: String(reply.output || "") || "(no output)" }],\n          details: { step: reply.step, outcome: reply.outcome },\n        };\n      } catch (e) {\n        return errorResult(e && e.message);\n      }\n    },\n  });\n\n  pi.on("agent_end", async (event, ctx) => {\n    try {\n      const b = getBridge();\n      const text = lastAssistantText(event.messages);\n      const done = text && parseDone(text, b.session);\n      if (done) {\n        const reply = await request(b.socket, { action: "done", token: b.token, note: done.note, report: done.report }, limitMs);\n        if (!reply || !reply.ok) throw new Error(reply && reply.error);\n      }\n    } catch (e) {\n      if (ctx && ctx.hasUI && ctx.ui) ctx.ui.notify("run-pi: " + shortMessage(e && e.message), "error");\n    }\n    await notifyState("reply");\n  });\n\n  // Display-only state for the tab label: the model works during a turn and\n  // waits for the operator after it.\n  async function notifyState(state) {\n    try {\n      const b = getBridge();\n      await request(b.socket, { action: "state", token: b.token, state }, limitMs);\n    } catch (e) {\n      // best effort: a missing broker must never disturb the agent\n    }\n  }\n  // Ask the broker to re-issue a step left pending by an earlier launch. Not\n  // awaited: its card waits for the operator while pi finishes starting.\n  async function resumePending() {\n    try {\n      const b = getBridge();\n      const reply = await request(b.socket, { action: "resume", token: b.token }, limitMs);\n      if (!reply || !reply.ok || !reply.step) return;\n      pi.sendUserMessage(resumeMessage(reply), { deliverAs: "followUp" });\n    } catch (e) {\n      // best effort: a missing broker must never disturb the agent\n    }\n  }\n  pi.on("session_start", () => {\n    background = resumePending();\n    return notifyState("idle");\n  });\n  pi.on("turn_start", () => notifyState("working"));\n\n  // The operator tracks the context limit, so automatic compaction at the fill\n  // threshold is canceled; manual /compact and overflow recovery stay with pi.\n  pi.on("session_before_compact", (event) =>\n    (event && event.reason === "threshold" ? { cancel: true } : undefined));\n\n  // Lets a test harness wait for the background resume request.\n  return { background: () => background };\n}\n\nmodule.exports = (pi) => register(pi);\nmodule.exports.default = module.exports;\nmodule.exports.register = register;\n'
 EXT_NAME = "run_tool.js"
 SESSION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
 MAX_SOCKET_PATH = 100
@@ -3446,13 +3494,14 @@ def ctl_help_doc(settings):
     chords = [_binding_row(readable_key(settings[c]), a) for a, _, c in BINDINGS if settings[c]]
     if chords:
         doc += [doc_text(), doc_heading("Chords (no prefix)")] + chords
-    sections = (("States", "[running] step runs, [confirm] run window waits, "
-                           "[reply] model waits in the chat"),
-                ("Highlights", "Bold on cyan: lock on, zoom on, shell open, help or menu "
-                                "open, pause requested"),
-                ("More", "Settings, layouts and tabs: see README and run-pi --help"))
-    for heading, line in sections:
-        doc += [doc_text(), doc_heading(heading), doc_text(line)]
+    sections = (("States", ("[working] model works, [running] step runs (muted)",
+                            "[confirm] run window waits, [reply] model waits in the chat "
+                            "(on yellow)")),
+                ("Highlights", ("Bold on cyan: lock on, zoom on, shell open, help or menu "
+                                "open, pause requested",)),
+                ("More", ("Settings, layouts and tabs: see README and run-pi --help",)))
+    for heading, lines in sections:
+        doc += [doc_text(), doc_heading(heading)] + [doc_text(line) for line in lines]
     if settings["help_file"]:
         doc += help_file_doc(settings["help_file"])
     return doc
@@ -3895,9 +3944,13 @@ _NOTES = [
     "the remaining auto-confirmed steps (or HOLD all when the limit caused it); "
     "while the agent waits it shows the time since the model last answered "
     "(m:ss, h:mm:ss from one hour).",
-    "Tabs and the status line mark a window [running] (a step executes), [confirm] "
+    "Tabs, pane titles and the status line mark a window [working] (the model works "
+    "on a turn), [running] (a step executes), [confirm] "
     "(the run window waits for you: START STEP, END STEP, reopen) or [reply] (the model "
-    "finished its turn). bell_confirm and bell_reply (on|off, default off) ring the "
+    "finished its turn); the waiting states confirm and reply are drawn bold dark on "
+    "yellow, the working states working and running muted. working never rings, never "
+    "takes the focus and goto never selects it. bell_confirm and bell_reply "
+    "(on|off, default off) ring the "
     "tmux bell on the matching window. The broker cannot tell an interactive card from "
     "an auto-confirmed one, so confirm may flash briefly with auto-confirm settings. "
     "With focus = auto, the default in both layouts, the broker switches windows or "

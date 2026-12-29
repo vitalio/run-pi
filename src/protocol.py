@@ -8,8 +8,9 @@ MAX_REASONING_BYTES = 8192
 MAX_NOTE_BYTES = 4096
 MAX_REPORT_BYTES = 256 * 1024
 
-# Display states the agent side may report (never settings).
-STATES = ("reply", "idle")
+# Display states the agent side may report (never settings): the model works,
+# waits for a reply, or no label (session start).
+STATES = ("working", "reply", "idle")
 
 ALLOWED_KEYS = {
     "run": frozenset({"action", "token", "script", "fix_target", "reasoning"}),

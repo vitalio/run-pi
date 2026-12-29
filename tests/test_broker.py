@@ -576,6 +576,22 @@ class BrokerAttentionTest(BrokerCase):
                 self.assertEqual(self.windows, [])
                 self.assertEqual(self.states, [("agent", "reply")])
 
+    def test_working_never_rings_or_takes_focus_until_reply(self):
+        self.start(focus="auto", bell_confirm="on", bell_reply="on")
+        self.call(action="state", state="working")
+        self.assertEqual((self.states, self.bells, self.windows),
+                         ([("agent", "working")], [], []))
+        self.call()
+        self.call(action="state", state="reply")
+        agent = [s for s in self.states if s[0] == "agent"]
+        self.assertEqual(agent, [("agent", "working"), ("agent", "reply")])
+        self.assertEqual((self.bells.count("agent"), self.windows.count("agent")), (1, 1))
+        self.call(action="state", state="working")
+        self.assertEqual(self.states[-1], ("agent", "working"))
+        self.assertEqual((self.bells.count("agent"), self.windows.count("agent")), (1, 1))
+        self.call(action="state", state="idle")
+        self.assertEqual(self.states[-1], ("agent", ""))
+
     def test_reply_state_cleared_by_next_request(self):
         self.start()
         self.call(action="state", state="reply")
@@ -702,6 +718,10 @@ class BrokerWaitClockTest(BrokerCase):
         self.call(action="state", state="reply")
         self.assertEqual(self.wait(), since)
         self.call(action="state", state="idle")
+        self.assertIsNone(self.wait())
+        self.call(action="state", state="reply")
+        self.assertIsNotNone(self.wait())
+        self.call(action="state", state="working")
         self.assertIsNone(self.wait())
 
 
