@@ -1,4 +1,4 @@
-### 🎯 [NEXT] B22: Phase grace is shorter than run start-up
+### 🔵 [WIP] B22: Phase grace is shorter than run start-up
 
 > - **Note:** Bump: PATCH
 
@@ -48,6 +48,26 @@ Open questions to settle:
 - Pause behavior: reuse the sticky hold of `src/ctl.py`, how it is shown in the status line, how the operator lifts it, and whether it triggers once per session.
 
 Outcome: an ADR in `docs/adr/` with the agreed design and follow-up implementation tasks.
+
+---
+
+### 🎯 [NEXT] F76: Show waiting states as a status card and make working labels readable
+
+> - **Depends on:** `B22`
+> - **Note:** Bump: MINOR
+
+Wish: after F75 the status line prints every state (`agent: working | run: running`) and the label colors are poor: working and running labels are barely visible, while the waiting labels stand out as a patch inside tabs. Only a state that needs the operator should draw attention, and a state that resolves itself should not flash.
+
+Behavior:
+- The status line no longer prints the state of the windows or panes (`STATE_LINE`, `PANE_STATE_LINE` in `src/tmuxctl.py` leave the status text); working and running states stay visible only in tabs, pane titles and window titles.
+- While a window or pane waits for the operator (`confirm`, `reply`), the status line shows a card to the left of the prefix key hint, such as `run: confirm` or `agent: reply`: the whole card in yellow with a padding on both sides, drawn like the prefix mark (`PREFIX_NAME_MARK`). No card when nothing waits. If several states wait at once, one card per state in a row.
+- Tab and pane title labels of working states (`working`, `running`) get a readable but calm style (`WORKING_STATE_STYLE`), not the barely visible comment color; waiting labels keep standing out. Pick the colors in this task and keep them consistent with the pane title styling.
+- A `confirm` that resolves by itself is not a card: this relies on the longer phase grace of `B22`, nothing else changes there.
+
+Acceptance criteria:
+- Tests in `tests/test_tmuxctl.py` cover: no state text in the status line, the card for `confirm` and for `reply`, no card for `working` and `running`, several waiting states in a row, and the new label styles in tabs and pane titles.
+- README state list, colors and `--help` rows change together; `tests/test_readme.py` passes.
+- `python3 -m unittest discover -s tests` passes.
 
 ---
 
