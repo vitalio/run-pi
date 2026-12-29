@@ -81,3 +81,26 @@ Open questions to settle:
 - How it relates to the dashboard idea and to the `ALLOWED_KEYS` rules in `src/protocol.py`.
 
 Outcome: an ADR in `docs/adr/` with the agreed contract and follow-up tasks.
+
+---
+
+### ⚪ [NEW] F65: Hide the shell tab until it is opened with the shell key
+
+> - **Note:** Bump: MINOR
+
+Wish: with `shell = on` (the default) the `shell` tab is not drawn until the operator opens the shell with `shell_key` (`Ctrl+b s` by default); the shell itself still starts with the session, only its tab is hidden.
+
+Agreed:
+- Works by default with `shell = on`; no new setting. `shell = off` stays as it is.
+- The hint line always lists `shell` among the other keys (`pause goto ... shell`) when `shell = on`, also with `mouse = on`; the current rule that hides it with the mouse on (`src/tmuxctl.py`, the shell-key filter before `hint_line`) goes away.
+- In `split` the tab appears while the shell pane is expanded and disappears again when it is collapsed; the shell process keeps running.
+
+Open (to settle before scoping): in `tabs`, whether the tab stays drawn after the operator leaves the shell window or is hidden again; hiding must be checked live in tmux (conditional tab format keyed on a window option, as `SPLIT_TAB_FORMAT` and the hidden `collapsed` window already do).
+
+Affected: `TAB_FORMAT`, `CURRENT_TAB_FORMAT`, `SPLIT_TAB_FORMAT` and the hint filter in `src/tmuxctl.py`, `src/cli.py` help rows, README (shell tab section, key hint paragraph, `--shell` and `shell_key` rows), `docs/adr/0001-architecture.md` where it describes the shell tab, tests.
+
+Acceptance criteria:
+- A fresh session shows no `shell` tab; `shell_key` opens the shell and the tab appears; in `split` collapsing hides it again.
+- The hint lists `shell` with `shell = on` for any `mouse` value and omits it with `shell = off`.
+- Help, `--help` and README agree and the README parity tests pass.
+- The repository verification commands and the test suite pass.
