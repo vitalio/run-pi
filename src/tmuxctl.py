@@ -44,8 +44,6 @@ ICONS_FORMAT = icons_format("1")
 COLLAPSED_GLYPH = "\u2581"
 COLLAPSED_MARK = COLLAPSED_GLYPH + " "
 _TAB_LABEL = " %s%s%s#{?#{" + STATE_OPTION + "}, [#{" + STATE_OPTION + "}],} "
-TAB_FORMAT = _TAB_LABEL % (COLLAPSED_MARK, "", "#W")
-CURRENT_TAB_FORMAT = _TAB_LABEL % ("", ICONS_FORMAT, "#W")
 # Status line prefix listing every window that has a state.
 _STATE_ITEM = "#{?#{%s},#W: #{%s} | ,}" % (STATE_OPTION, STATE_OPTION)
 STATE_LINE = "#{W:%s,%s}" % (_STATE_ITEM, _STATE_ITEM)
@@ -117,6 +115,22 @@ AUTO_MARK = "#[%s] auto #[default]" % AUTO_STYLE
 # Thin line between two neighboring tabs on the bar background, in a muted
 # color that differs from the bar color.
 TAB_SEPARATOR = "#[fg=%s]\u2502#[default]" % DRACULA_CURRENT_LINE
+# Tabs layout: every window entry draws its own style and, unless it is the
+# first entry, the separator in front of it (the window styles stay default and
+# tmux adds no window separator), so a hidden entry leaves no stray separator.
+# The shell window draws its tab only while it is the current window.
+SHELL_WINDOW_CONDITION = "#{==:#{window_name},%s}" % WINDOW_SHELL
+
+
+def _window_tab(style, mark, icons):
+    """Window tab in `style` (inside a conditional, so attributes take spaces)."""
+    return "#{?window_start_flag,,%s}#[%s]%s#[default]" % (
+        TAB_SEPARATOR, style.replace(",", " "), _TAB_LABEL % (mark, icons, "#W"))
+
+
+TAB_FORMAT = "#{?%s,,%s}" % (SHELL_WINDOW_CONDITION,
+                             _window_tab(TAB_STYLE, COLLAPSED_MARK, ""))
+CURRENT_TAB_FORMAT = _window_tab(CURRENT_TAB_STYLE, "", ICONS_FORMAT)
 
 
 def _active_style(condition):
@@ -142,10 +156,10 @@ PANE_BORDER_STYLE = "fg=%s" % DRACULA_CURRENT_LINE
 # every other pane (expanded or collapsed) the inactive one. Each tab is a user
 # range named after the pane, so a click reaches `MouseDown1Status` with that
 # name in `mouse_status_range`. `default` comes first: it would also reset the
-# range. Other windows (the holding window) draw no entry.
+# range. Other windows (the holding window) draw no entry. The shell tab is
+# drawn only while the shell is open, that is while its pane is not held.
 SPLIT_TABS = (WINDOW_PI, WINDOW_RUN, WINDOW_SHELL)
 HELD_CONDITION = "#{==:#{window_name},%s}" % WINDOW_HOLD
-PANE_ACTIVE_CONDITION = "#{pane_active}"
 PANE_ZOOM_SHOWN = "#{?window_zoomed_flag,#{pane_active},1}"
 PANE_EXPANDED = "#{?%s,0,%s}" % (HELD_CONDITION, PANE_ZOOM_SHOWN)
 PANE_CURRENT = "#{?%s,0,#{pane_active}}" % HELD_CONDITION
@@ -162,9 +176,11 @@ def _pane_tab(name):
     Every tab after the first of `SPLIT_TABS` starts with the tab separator.
     """
     separator = "" if name == SPLIT_TABS[0] else TAB_SEPARATOR
-    return "#{?#{==:#{%s},%s},#[default]%s#[range=user|%s]#[%s]%s#[norange default],}" % (
-        PANE_NAME_OPTION, name, separator, name, PANE_TAB_STYLE,
-        _TAB_LABEL % (PANE_TAB_MARK, PANE_ICONS, name))
+    tab = "#[default]%s#[range=user|%s]#[%s]%s#[norange default]" % (
+        separator, name, PANE_TAB_STYLE, _TAB_LABEL % (PANE_TAB_MARK, PANE_ICONS, name))
+    if name == WINDOW_SHELL:
+        tab = "#{?%s,,%s}" % (HELD_CONDITION, tab)
+    return "#{?#{==:#{%s},%s},%s,}" % (PANE_NAME_OPTION, name, tab)
 
 
 SPLIT_TAB_FORMAT = "#{?#{==:#{window_name},%s},%s,}" % (
@@ -246,25 +262,16 @@ def active_bindings(settings, split=False):
             if (b[0] != "shell" or settings["shell"] == "on") and (b[0] != "zoom" or split)]
 
 
-def _hint_bindings(settings, split=False):
-    """Bindings named in the key hint: the shell key only with the mouse off.
-
-    With the mouse on a click reaches the shell tab, so the hint stays short;
-    the key itself stays bound either way.
-    """
-    return [b for b in active_bindings(settings, split)
-            if b[0] != "shell" or settings["mouse"] == "off"]
-
-
 def key_hint(settings, key_mark="%s", prefix_mark="%s:", split=False):
     """Effective keys, e.g. `Ctrl+b: pause goto interrupt help menu quit`.
 
     `prefix_mark` wraps the prefix name (with its colon) and `key_mark` each
     key pressed after the prefix (the first letter of its word); chords need
     no prefix, stay unmarked and follow after `|`. `split` adds the zoom key
-    of the split layout.
+    of the split layout; `shell = on` adds the shell key for any mouse value
+    (the shell tab is hidden until the key opens it).
     """
-    bindings = _hint_bindings(settings, split)
+    bindings = active_bindings(settings, split)
     prefixed = [_hint(settings[k], a, key_mark) for a, k, _ in bindings if settings[k]]
     chords = [_hint(settings[c], a, "%s") for a, _, c in bindings if settings[c]]
     parts = []
@@ -483,13 +490,13 @@ class Tmux:
     def look_commands(self, settings, xclip=False):
         """Tabs, pane borders and tab clicks (split), status-line look, mouse, clipboard.
 
-        `xclip` enables drag-to-copy. Split draws its own tab per pane over the
-        bar background with its own separators, so the window entry itself keeps
-        the default style and windows get no separator.
+        `xclip` enables drag-to-copy. Both layouts draw the tab styles and
+        separators inside the tab formats (a tab per pane in split, a tab per
+        window in tabs), so the window entries keep the default style and
+        windows get no separator.
         """
-        tab_format, current_format, tab_style, current_style, separator = (
-            (SPLIT_TAB_FORMAT, SPLIT_TAB_FORMAT, "default", "default", "") if self.panes
-            else (TAB_FORMAT, CURRENT_TAB_FORMAT, TAB_STYLE, CURRENT_TAB_STYLE, TAB_SEPARATOR))
+        tab_format, current_format = ((SPLIT_TAB_FORMAT, SPLIT_TAB_FORMAT) if self.panes
+                                      else (TAB_FORMAT, CURRENT_TAB_FORMAT))
         cmds = [
             self.argv("set-option", "mouse", settings["mouse"]),
             self.argv("set-option", "-g", "set-clipboard", "on"),
@@ -497,12 +504,12 @@ class Tmux:
             self.argv("set-option", "-wg", "allow-rename", "off"),
             self.argv("set-option", "status-left-length", "40"),
             self.argv("set-option", "status-left", " #S | "),
-            self.argv("set-option", "-g", "window-status-separator", separator),
+            self.argv("set-option", "-g", "window-status-separator", ""),
             self.argv("set-option", "-wg", "window-status-format", tab_format),
             self.argv("set-option", "-wg", "window-status-current-format", current_format),
             self.argv("set-option", "-g", "status-style", STATUS_STYLE),
-            self.argv("set-option", "-wg", "window-status-style", tab_style),
-            self.argv("set-option", "-wg", "window-status-current-style", current_style),
+            self.argv("set-option", "-wg", "window-status-style", "default"),
+            self.argv("set-option", "-wg", "window-status-current-style", "default"),
         ]
         if self.panes:
             cmds += [
@@ -686,7 +693,7 @@ class Tmux:
         expanded, so expanding only moves the focus. While the window is zoomed
         the zoomed view is the one place shown; `-Z` keeps the zoom, so a
         collapsed tab takes that place and the tab that held it collapses.
-        While the shell is expanded (right place) agent and run share the left
+        While the shell is open (right place) agent and run share the left
         place: a tab held in the holding window swaps with the other one.
         """
         if not self.panes:
@@ -715,39 +722,33 @@ class Tmux:
         return ["swap-pane", "-d", "-s", self.panes[source], "-t", self.panes[target]]
 
     def shell_command(self):
-        """Shell key: select-window in tabs; in split expand or collapse the shell pane.
+        """Shell key: open the shell with the focus, or hide it again.
 
-        Expanding swaps the shell into the right place (run goes to the holding
-        window) and selects it. Collapsing swaps the held pane back so agent is
-        left and run right again; the shell process keeps running in the
-        holding window.
+        In tabs it selects the shell window (its tab shows while it is current)
+        and from the shell window returns to the last window. In split opening
+        swaps the held shell into the right place (run goes to the holding
+        window) and selects it; hiding swaps the held pane back so agent is
+        left and run right again. The shell process keeps running either way.
         """
         if not self.panes:
-            return ("select-window", "-t", self._window(WINDOW_SHELL))
-        return self._shell_place(self._shell_collapse())
-
-    def shell_click_command(self):
-        """Split shell tab click: expand if held, focus if shown, collapse if active.
-
-        A shown shell that is not the active pane only gets the focus, as for
-        the other tabs; `select-pane -Z` keeps a zoom and gives the shell the
-        zoomed view.
-        """
-        shell = self.panes[WINDOW_SHELL]
-        focus = shlex.join(["select-pane", "-Z", "-t", shell])
-        shown = shlex.join(["if-shell", "-F", "-t", shell, PANE_ACTIVE_CONDITION,
-                            self._shell_collapse(), focus])
-        return self._shell_place(shown)
-
-    def _shell_place(self, shown):
-        """Expand the held shell into the right place and select it, else run `shown`."""
+            return ("if-shell", "-F", SHELL_WINDOW_CONDITION,
+                    shlex.join(["last-window", "-t", self.name]),
+                    shlex.join(["select-window", "-t", self._window(WINDOW_SHELL)]))
         shell = self.panes[WINDOW_SHELL]
         expand = _chain([self._swap(WINDOW_SHELL, WINDOW_RUN), ["select-pane", "-t", shell]],
                         quoted=True)
-        return ("if-shell", "-F", "-t", shell, HELD_CONDITION, expand, shown)
+        return ("if-shell", "-F", "-t", shell, HELD_CONDITION, expand, self._shell_collapse())
+
+    def shell_click_command(self):
+        """Split shell tab click: give the open shell pane the focus, never hide it.
+
+        The tab is drawn only while the shell is open; `select-pane -Z` keeps a
+        zoom and gives the shell the zoomed view, and an active shell stays as it is.
+        """
+        return ("select-pane", "-Z", "-t", self.panes[WINDOW_SHELL])
 
     def _shell_collapse(self):
-        """Swap the held pane back so agent is left and run right again."""
+        """Hide the shell: swap the held pane back so agent is left and run right again."""
         return shlex.join([
             "if-shell", "-F", "-t", self.panes[WINDOW_RUN], HELD_CONDITION,
             shlex.join(self._swap(WINDOW_RUN, WINDOW_SHELL)),

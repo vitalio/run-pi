@@ -282,11 +282,15 @@ class TmuxUiTest(unittest.TestCase):
         cmds = [c[3:] for c in self.look(False)]
         opts = dict(c[-2:] for c in cmds)
         self.assertIn("bg=%s" % tmuxctl.BAR_BG, opts["status-style"])
-        tabs = [dict(kv.split("=") for kv in opts[n].split(",") if "=" in kv)["bg"]
-                for n in ("window-status-style", "window-status-current-style")]
+        tabs = [dict(kv.split("=") for kv in style.split(",") if "=" in kv)["bg"]
+                for style in (tmuxctl.TAB_STYLE, tmuxctl.CURRENT_TAB_STYLE)]
         bgs = [tmuxctl.BAR_BG] + tabs
         self.assertEqual(len(set(bgs)), 3)
-        self.assertTrue(opts["window-status-current-style"].endswith(",bold"))
+        self.assertTrue(tmuxctl.CURRENT_TAB_STYLE.endswith(",bold"))
+        for name, style in (("window-status-format", tmuxctl.TAB_STYLE),
+                            ("window-status-current-format", tmuxctl.CURRENT_TAB_STYLE)):
+            with self.subTest(option=name):
+                self.assertEqual(opts[name].count("#[%s]" % style.replace(",", " ")), 1)
 
     def test_look_xclip_binds_drag_copy(self):
         binds = [c[3:] for c in self.look(True) if c[3] == "bind-key"]
@@ -473,8 +477,8 @@ class TmuxUiTest(unittest.TestCase):
         for name in ("window-status-style", "window-status-current-style"):
             with self.subTest(option=name):
                 self.assertNotIn("client_prefix", opts[name])
-        self.assertEqual(opts["window-status-style"], tmuxctl.TAB_STYLE)
-        self.assertEqual(opts["window-status-current-style"], tmuxctl.CURRENT_TAB_STYLE)
+        self.assertEqual(opts["window-status-style"], "default")
+        self.assertEqual(opts["window-status-current-style"], "default")
 
 
 class SessionMenuTest(CtlCase):

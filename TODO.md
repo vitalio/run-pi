@@ -26,9 +26,9 @@ Decision (operator): keep the pane titles on top and document the tmux limitatio
 
 ---
 
-### 🎯 [NEXT] F65: Show the shell tab only while the shell is open
+### 🔎 [REVIEW] F65: Show the shell tab only while the shell is open
 
-> - **Note:** Bump: MINOR
+> - **Note:** Shell tab hidden until shell_key opens it (tabs: drawn only while current; split: not drawn while held); key toggles, click only focuses, hint lists shell for any mouse value
 
 Wish: with `shell = on` (the default) the `shell` tab is hidden; `shell_key` (`Ctrl+b s` by default) opens the shell and the same key hides it. The shell process still starts with the session; only its tab and place are shown on demand.
 

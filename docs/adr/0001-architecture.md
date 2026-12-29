@@ -367,21 +367,32 @@ With `shell = on` (the default; `off` drops it) the shell is a third named
 pane. Collapsed panes wait in a hidden holding window (`collapsed`, created
 before the run pane so the handoff also carries the shell pane id). The tab
 bar loops over the panes of every window in the fixed order agent, run, shell
-and is drawn only in the list entry of the agent window. Expanding the shell
-swaps it with run into the right place (`swap-pane -d`); agent and run then
-share the left place and swap with each other; collapsing swaps back to agent
-left and run right, so the shell process survives. A shell tab click
-collapses only an active shell; a shown inactive one only gets the focus
-(`select-pane -Z`), like the other tabs, while the shell key keeps toggling.
-Each operation is a
+and is drawn only in the list entry of the agent window; the shell tab is
+drawn only while the shell pane is not held, so a hidden shell has no tab and
+there is no collapsed shell tab. The shell key opens the shell by swapping it
+with run into the right place (`swap-pane -d`) and selecting it; agent and run
+then share the left place and swap with each other; hiding swaps back to agent
+left and run right, so the shell process survives. A shell tab click only
+gives the open shell the focus (`select-pane -Z`) and never hides it; only the
+shell key does. Each operation is a
 tmux-side `if-shell -F -t <pane>` test on the window of a pane, so clicks need
-no host process. Broker focus and goto use the same expand commands, so a
-card waiting for input takes the keyboard from an expanded shell too, and
+no host process. Broker focus and goto use the same expand commands, so
+with the focus lock off a card waiting for input takes the keyboard from an
+open shell too (the shell stays on the right), and
 then leave copy mode in the target (`send-keys -X cancel` when `pane_mode`
 is `copy-mode`), so its last line is visible.
 Rejected: tracking the placement in a tmux option (drifts when the operator
 moves panes by hand) and a `ctl` round trip per click (a host process per
 click).
+
+In `tabs` the shell window draws its tab only while it is the current window
+(the inactive tab format is empty for the window named `shell`), so the shell
+key selects it and, from the shell window, returns to the last window. Every
+window tab draws its own style and, unless it is the first entry
+(`window_start_flag`), the separator in front of it; the window styles stay
+`default` and tmux adds no window separator, so the empty shell entry leaves
+no stray separator after the last visible tab. Rejected: an always visible
+collapsed shell tab (the bar shows the shell only while it is in use).
 
 ### Security invariants
 

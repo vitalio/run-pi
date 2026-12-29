@@ -106,7 +106,7 @@ run-pi --update --check
 | `--auto-max-steps N` | After N auto-confirmed steps in a row, hold every step until 'ctl sticky off' (config: auto_max_steps; default 0 = no limit). |
 | `--focus manual\|auto` | manual never switches the visible window or pane; auto shows the run window while a card needs input and the agent window afterwards, leaving copy mode there (config: focus; default auto in both layouts; the menu switches it per session). |
 | `--layout tabs\|split\|auto` | tabs: agent and run windows as tabs; split: one window with the agent pane left (split_ratio percent, default 50) and the run pane right; auto: split when the terminal has at least split_min_cols columns (default 160) at launch, else tabs (config: layout; default auto). |
-| `--shell on\|off` | on adds a third tab, shell: the operator login shell on the host, started in the session workdir without the RUN_PI_* contract; it is not part of the session steps (config: shell; default on). In split a click on its tab (or shell_key) expands its pane in the right place and a second one collapses it. |
+| `--shell on\|off` | on adds the shell: the operator login shell on the host, started in the session workdir without the RUN_PI_* contract; it is not part of the session steps (config: shell; default on). Its tab stays hidden until shell_key opens the shell with the focus; the same key hides it again and the process keeps running. |
 | `--menu-items LIST` | Comma list of menu entries to show: hold, goto, interrupt, hold_all, auto_start, auto_end, auto_reopen, focus, lock, settings, help, quit (config: menu_items; default all). |
 | `-n, --dry-run` | Print the env contract, the resolved run and runner paths, the window PATH, and tmux commands; change nothing. |
 | `--check` | With --update: report only; exit 10 when a newer version exists. |
@@ -162,7 +162,7 @@ auto_allow = docs, tests
 | `layout` | `auto` | `tabs`: windows `0:agent` and `1:run`; `split`: one window, agent pane left (focused at start), run pane right; `auto`: `split` when the terminal is at least `split_min_cols` columns wide at launch, else `tabs`. |
 | `split_ratio` | `50` | Percent of the width taken by the agent pane in `split` (10-90), applied once at launch. |
 | `split_min_cols` | `160` | Terminal columns at launch from which `auto` picks `split`. |
-| `shell` | `on` | `on` adds the tab `shell` (a third window in `tabs`, a pane expanded in the right place or collapsed in `split`): the operator login shell on the host, started in the session workdir. |
+| `shell` | `on` | `on` adds the tab `shell` (a third window in `tabs`, a pane in the right place in `split`), shown only while the shell is open: the operator login shell on the host, started in the session workdir. |
 | `bell_confirm` | `off` | `on` rings the tmux bell on the run window when it waits for you (`[confirm]`). |
 | `bell_reply` | `off` | `on` rings the tmux bell on the agent window when the model waits for you (`[reply]`). |
 | `prefix` | `C-b` | tmux prefix key. |
@@ -171,9 +171,9 @@ auto_allow = docs, tests
 | `help_key` | `h` | Key after the prefix: help popup. |
 | `menu_key` | `m` | Key after the prefix: menu. |
 | `quit_key` | `q` | Key after the prefix: confirm, then stop the agent and close the session. |
-| `shell_key` | `s` | Key after the prefix with `shell = on`: expand or collapse the shell tab in `split`, select the shell window in `tabs`. |
+| `shell_key` | `s` | Key after the prefix with `shell = on`: open the shell (its tab shows and gets the focus) or hide it again; the process keeps running. |
 | `interrupt_key` | `i` | Key after the prefix: confirm, then stop the running step (SIGINT to its `run` process). |
-| `zoom_key` | `z` | Key after the prefix in `split`: zoom the active pane (agent, run or the expanded shell) to the whole window and back. |
+| `zoom_key` | `z` | Key after the prefix in `split`: zoom the active pane (agent, run or the open shell) to the whole window and back. |
 | `lock_key` | `l` | Key after the prefix: lock the focus on the current window or pane until pressed again (see Window states). |
 | `hold_chord` | `none` | Prefix-less binding for hold. |
 | `goto_chord` | `none` | Prefix-less binding for goto. |
@@ -188,8 +188,8 @@ auto_allow = docs, tests
 Keys inside the tmux session are pressed after the prefix. `none` disables a
 key. The status line shows the keys as one short line,
 `Ctrl+b: pause goto interrupt lock help menu quit`, plus `zoom` in `split` and
-`shell` with `shell = on` and `mouse = off` (with the mouse on a click reaches
-the shell tab; the key stays bound). The first letter of each word
+`shell` with `shell = on` for any `mouse` value (the shell tab stays hidden
+until the key opens it). The first letter of each word
 (underlined, bold while the prefix is held) is the key; a key that is not that letter shows as
 `x:pause`, and chords follow after `|` (`F6:menu`). After the keys an
 `auto` indicator (bold dark text on orange `#ffb86c`) lights up while
@@ -285,23 +285,34 @@ the window shows no state and goto never selects it, and
 `env -u` drops every `RUN_PI_*` contract variable (socket and session paths)
 from its environment; the token is never in any environment.
 
-In `split` the shell tab starts collapsed: its pane waits in a hidden holding
-window `collapsed`, which draws no tab. A click on the shell tab (or
-`shell_key`, default `s` after the prefix) expands it in the right place and
-selects the shell pane, while run moves to the holding window. Agent and run
-then share the left place: a click on their tab expands it there and
-collapses the one that held it, and hold, goto and focus switching do the
-same and select that pane, so a card waiting for input takes the keyboard
-from the shell. A click on the expanded shell tab only selects the shell pane
-while another pane is active; once the shell is active, a click collapses it
-(the shell key always toggles): agent returns to the left place and run to
-the right one, and the shell process keeps running in the holding window.
+The shell starts with the session, but its tab stays hidden until
+`shell_key` (default `s` after the prefix) opens it: the tab shows and the
+shell gets the focus. The same key hides it again and the shell process keeps
+running; a hidden shell draws no tab at all. With the focus lock on, auto-focus
+never takes the focus from an open shell and never hides it.
+
+In `tabs` the shell window draws its tab only while it is the current window:
+the key selects it, and from the shell window returns to the last window. With
+the lock off, auto-focus selects the run or agent window as from any other
+window, so the shell tab disappears until the key opens it again.
+
+In `split` the hidden shell pane waits in the holding window `collapsed`,
+which draws no tab. Opening it moves it into the right place and selects the
+shell pane, while run moves to the holding window. Agent and run then share
+the left place: a click on their tab expands it there and collapses the one
+that held it, and hold, goto and focus switching do the same and select that
+pane, so with the lock off a card waiting for input takes the keyboard from
+the shell, which stays open on the right. A click on the open shell tab
+selects the shell pane while another pane is active and does nothing once it
+is active; it never hides the shell. Only `shell_key` hides it: agent returns
+to the left place and run to the right one, and the shell process keeps
+running in the holding window.
 State labels, bells and goto follow the panes by their tmux pane ids wherever
 they are.
 
 The zoom key (`zoom_key`, default `z` after the prefix, as in plain tmux;
 `zoom_chord` for a prefix-less binding) zooms the active pane of the `split`
-window (agent, run or the expanded shell) to the whole window and back
+window (agent, run or the open shell) to the whole window and back
 (`resize-pane -Z`). While the window is zoomed the tab of the hidden pane is
 collapsed (`▁`); a click on the agent or run tab, focus, hold and goto show
 their pane in the zoomed view. The key is bound and shown only in `split`.

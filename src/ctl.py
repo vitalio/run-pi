@@ -179,9 +179,9 @@ def ctl_help_text(settings):
              "help": "help: this screen",
              "quit": "quit: ask to confirm, then stop the agent and close the session",
              "menu": "menu: settings with check marks (this session only), help, quit",
-             "shell": "shell: expand or collapse the shell tab in split, select the shell "
-                      "window in tabs (shell = on)",
-             "zoom": "zoom: zoom the active pane (agent, run or the expanded shell) to "
+             "shell": "shell: open the shell (its tab shows and gets the focus) or hide "
+                      "it again; the process keeps running (shell = on)",
+             "zoom": "zoom: zoom the active pane (agent, run or the open shell) to "
                      "the whole window and back (split only)",
              "lock": "lock: lock the focus (a key icon \u26bf marks the active window or pane "
                      "and follows it; auto-focus stops switching) until pressed again"}
@@ -220,8 +220,8 @@ def ctl_help_text(settings):
               "While the agent waits the status line shows the time since the model "
               "last answered (m:ss): from a step request or [reply] until the next "
               "model request.",
-              "In split the status line draws a tab per pane (agent, run, shell "
-              "with shell = on): "
+              "In split the status line draws a tab per pane (agent, run, and shell "
+              "while it is open): "
               "an expanded tab (shown in a pane) starts with a window mark, a collapsed one "
               "(hidden while the window is zoomed on the other pane) with a low bar; the tab "
               "of the active pane is styled like the active tab, the others like an "
@@ -229,11 +229,12 @@ def ctl_help_text(settings):
               "click on a tab shows its pane in its place, as focus, hold and goto do.",
               "With config key shell = on a third tab shell runs the operator login "
               "shell on the host in the session workdir; it is not part of the session "
-              "steps and shows no state. In split a click on its tab (or shell_key) "
-              "expands the shell pane in the right place and selects it; agent and run "
-              "then share the left place, focus selects the one it shows, and a click "
-              "on the active shell tab collapses the shell "
-              "(its process keeps running).",
+              "steps and shows no state. Its tab stays hidden until shell_key opens "
+              "the shell with the focus; the same key hides it again (its process keeps "
+              "running). In tabs the tab shows only while the shell window is current; in "
+              "split the shell takes the right place, agent and run share the left one, "
+              "focus selects the one it shows, and a click on the shell tab only selects "
+              "the shell pane.",
               "Auto-focus (config key focus, menu entry, ctl set focus) shows the run "
               "window or pane while a card needs input and the agent afterwards, "
               "leaving copy mode there; "

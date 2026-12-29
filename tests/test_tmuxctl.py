@@ -112,8 +112,8 @@ class AttentionTest(helpers.TmpDirCase):
     def test_tab_format_reads_the_state_option(self):
         self.assertIn("#{@runpi_state}", tmuxctl.TAB_FORMAT)
         self.assertIn("#{@runpi_state}", tmuxctl.STATE_LINE)
-        self.assertTrue(tmuxctl.TAB_FORMAT.startswith(" \u2581 #W"))
-        self.assertTrue(tmuxctl.CURRENT_TAB_FORMAT.startswith(" " + tmuxctl.ICONS_FORMAT + "#W"))
+        self.assertEqual(tmuxctl.TAB_FORMAT.count(" \u2581 #W"), 1)
+        self.assertEqual(tmuxctl.CURRENT_TAB_FORMAT.count(" " + tmuxctl.ICONS_FORMAT + "#W"), 1)
 
     def test_lock_icon_is_one_cell_and_shared_by_tabs_and_titles(self):
         glyph = tmuxctl.LOCK_GLYPH
@@ -169,6 +169,24 @@ def resolve_pane(text, values):
     for name in ("window_zoomed_flag", "pane_active"):
         bit = "1" if values[name] else "0"
         text = text.replace("#{%s}" % name, bit).replace("#{?%s," % name, "#{?%s," % bit)
+    branch = re.compile(r"#\{\?([01]),([^,{}]*),([^,{}]*)\}")
+    while True:
+        resolved = branch.sub(lambda m: m.group(2 if m.group(1) == "1" else 3), text)
+        if resolved == text:
+            return text
+        text = resolved
+
+
+def resolve_window(text, values):
+    """Resolve a tabs window format for one window: `shell` (its name) and `start` (first entry).
+
+    The labels become `LABEL` (collapsed) and `CURRENT` (current window).
+    """
+    text = text.replace(tmuxctl._TAB_LABEL % (tmuxctl.COLLAPSED_MARK, "", "#W"), "LABEL")
+    text = text.replace(tmuxctl._TAB_LABEL % ("", tmuxctl.ICONS_FORMAT, "#W"), "CURRENT")
+    text = text.replace("#{?%s," % tmuxctl.SHELL_WINDOW_CONDITION,
+                        "#{?%d," % values["shell"])
+    text = text.replace("#{?window_start_flag,", "#{?%d," % values["start"])
     branch = re.compile(r"#\{\?([01]),([^,{}]*),([^,{}]*)\}")
     while True:
         resolved = branch.sub(lambda m: m.group(2 if m.group(1) == "1" else 3), text)
@@ -433,28 +451,43 @@ class SplitLayoutTest(helpers.TmpDirCase):
             with self.subTest(option=name):
                 self.assertEqual(opts[name], want)
 
-    def test_tabs_layout_keeps_window_tabs(self):
+    def test_tabs_layout_draws_styles_and_separators_in_window_tabs(self):
         look = tmuxctl.Tmux("S1").look_commands(defaults())
         opts = {c[-2]: c[-1] for c in look if c[3] == "set-option"}
-        label = "#W#{?#{@runpi_state}, [#{@runpi_state}],} "
-        self.assertEqual(tmuxctl.TAB_FORMAT, " \u2581 " + label)
-        self.assertEqual(tmuxctl.CURRENT_TAB_FORMAT, " " + tmuxctl.ICONS_FORMAT + label)
-        self.assertEqual(opts["window-status-separator"], tmuxctl.TAB_SEPARATOR)
-        self.assertEqual(opts["window-status-format"], tmuxctl.TAB_FORMAT)
-        self.assertEqual(opts["window-status-current-format"], tmuxctl.CURRENT_TAB_FORMAT)
-        self.assertEqual(opts["window-status-style"], tmuxctl.TAB_STYLE)
-        self.assertEqual(opts["window-status-current-style"], tmuxctl.CURRENT_TAB_STYLE)
+        for name, want in (("window-status-format", tmuxctl.TAB_FORMAT),
+                           ("window-status-current-format", tmuxctl.CURRENT_TAB_FORMAT),
+                           ("window-status-style", "default"),
+                           ("window-status-current-style", "default"),
+                           ("window-status-separator", "")):
+            with self.subTest(option=name):
+                self.assertEqual(opts[name], want)
         self.assertEqual([c for c in look if tmuxctl.TAB_CLICK_KEY in c], [])
+
+    def test_tabs_shell_tab_shows_only_while_current(self):
+        sep = tmuxctl.TAB_SEPARATOR
+        inactive = "#[%s]" % tmuxctl.TAB_STYLE.replace(",", " ")
+        active = "#[%s]" % tmuxctl.CURRENT_TAB_STYLE.replace(",", " ")
+        for text, shell, start, want in (
+                (tmuxctl.TAB_FORMAT, 0, 1, inactive + "LABEL#[default]"),
+                (tmuxctl.TAB_FORMAT, 0, 0, sep + inactive + "LABEL#[default]"),
+                (tmuxctl.TAB_FORMAT, 1, 0, ""),
+                (tmuxctl.CURRENT_TAB_FORMAT, 1, 0, sep + active + "CURRENT#[default]"),
+                (tmuxctl.CURRENT_TAB_FORMAT, 0, 1, active + "CURRENT#[default]")):
+            values = {"shell": shell, "start": start}
+            with self.subTest(current=text is tmuxctl.CURRENT_TAB_FORMAT, **values):
+                self.assertEqual(resolve_window(text, values), want)
 
     def test_split_tab_label_matches_window_tab(self):
         name = "#{@runpi_name}"
         loops = []
         for tab in ("agent", "run", "shell"):
-            label = tmuxctl.TAB_FORMAT.replace(tmuxctl.COLLAPSED_MARK, tmuxctl.PANE_TAB_MARK, 1)
-            label = label.replace("#W", tmuxctl.PANE_ICONS + tab)
+            label = tmuxctl._TAB_LABEL % (tmuxctl.PANE_TAB_MARK, tmuxctl.PANE_ICONS, tab)
             sep = "" if tab == "agent" else tmuxctl.TAB_SEPARATOR
-            item = "#{?#{==:%s,%s},#[default]%s#[range=user|%s]#[%s]%s#[norange default],}" % (
-                name, tab, sep, tab, tmuxctl.PANE_TAB_STYLE, label)
+            text = "#[default]%s#[range=user|%s]#[%s]%s#[norange default]" % (
+                sep, tab, tmuxctl.PANE_TAB_STYLE, label)
+            if tab == "shell":
+                text = "#{?%s,,%s}" % (tmuxctl.HELD_CONDITION, text)
+            item = "#{?#{==:%s,%s},%s,}" % (name, tab, text)
             panes = "#{P:%s,%s}" % (item, item)
             loops.append("#{W:%s,%s}" % (panes, panes))
         self.assertEqual(tmuxctl.SPLIT_TAB_FORMAT,
@@ -553,9 +586,7 @@ class PaneModel:
         if name == "if-shell" and args[:2] == ["-F", "-t"]:
             window = self.window_of(args[2])
             held = window == tmuxctl.WINDOW_HOLD
-            active = self.windows[window][self.active[window]] == args[2]
             truth = {tmuxctl.HELD_CONDITION: held,
-                     tmuxctl.PANE_ACTIVE_CONDITION: active,
                      tmuxctl.COPY_MODE_CONDITION: args[2] in self.copy}[args[3]]
             chosen = args[4] if truth else (args[5:] or [None])[0]
             if chosen:
@@ -585,6 +616,10 @@ class ShellPaneTest(helpers.TmpDirCase):
     def click(self, tab):
         self.model.run(click_command(self.tmux, tab))
 
+    def open_shell(self):
+        """Shell key; the shell tab is drawn (and clickable) only once it is open."""
+        self.model.run(self.tmux.shell_command())
+
     def focus(self, window):
         """Broker focus call: run what `Tmux.select` sent to the stub tmux."""
         log = os.path.join(self.tmp, "tmux.log")
@@ -595,30 +630,29 @@ class ShellPaneTest(helpers.TmpDirCase):
             (argv,) = [json.loads(line)[2:] for line in handle]
         self.model.run_chain(argv)
 
-    def test_shell_tab_expands_right_and_collapses(self):
-        self.click("shell")
+    def test_shell_key_opens_and_hides_the_shell(self):
+        self.open_shell()
         self.assertEqual(self.model.place(), ("%3", "%5", "%4", "%5"))
-        self.click("shell")
+        self.open_shell()
         self.assertEqual(self.model.place(), ("%3", "%4", "%5", "%4"))
 
-    def test_shell_tab_click_focuses_an_inactive_shell(self):
-        self.click("shell")
+    def test_shell_tab_click_only_focuses_the_open_shell(self):
+        self.open_shell()
         self.click("agent")
         self.assertEqual(self.model.place(), ("%3", "%5", "%4", "%3"))
-        self.click("shell")
-        self.assertEqual(self.model.place(), ("%3", "%5", "%4", "%5"))
-        self.click("shell")
-        self.assertEqual(self.model.place(), ("%3", "%4", "%5", "%4"))
-        self.assertEqual(self.tmux.shell_click_command()[-1].count("select-pane -Z -t %5"), 1)
+        for _ in range(2):
+            self.click("shell")
+            self.assertEqual(self.model.place(), ("%3", "%5", "%4", "%5"))
+        self.assertEqual(self.tmux.shell_click_command(), ("select-pane", "-Z", "-t", "%5"))
 
-    def test_shell_key_toggles_an_inactive_shell(self):
-        self.click("shell")
+    def test_shell_key_hides_an_inactive_shell(self):
+        self.open_shell()
         self.click("agent")
-        self.model.run(self.tmux.shell_command())
+        self.open_shell()
         self.assertEqual(self.model.place(), ("%3", "%4", "%5", "%3"))
 
     def test_agent_and_run_tabs_switch_the_left_place(self):
-        self.click("shell")
+        self.open_shell()
         self.click("run")
         self.assertEqual(self.model.place(), ("%4", "%5", "%3", "%4"))
         self.click("agent")
@@ -626,11 +660,11 @@ class ShellPaneTest(helpers.TmpDirCase):
         self.click("run")
         self.click("shell")
         self.assertEqual(self.model.place(), ("%4", "%5", "%3", "%5"))
-        self.click("shell")
+        self.open_shell()
         self.assertEqual(self.model.place(), ("%3", "%4", "%5", "%4"))
 
     def test_focus_selects_the_target_over_the_active_shell(self):
-        self.click("shell")
+        self.open_shell()
         for window, want in (("run", ("%4", "%5", "%3", "%4")),
                              ("agent", ("%3", "%5", "%4", "%3")),
                              ("agent", ("%3", "%5", "%4", "%3"))):
@@ -639,7 +673,7 @@ class ShellPaneTest(helpers.TmpDirCase):
                 self.assertEqual(self.model.place(), want)
 
     def test_focus_moves_after_the_left_pane_is_selected(self):
-        self.click("shell")
+        self.open_shell()
         self.model.run(["select-pane", "-t", "%3"])
         self.focus("run")
         self.assertEqual(self.model.place(), ("%4", "%5", "%3", "%4"))
@@ -651,7 +685,7 @@ class ShellPaneTest(helpers.TmpDirCase):
             with self.subTest(shell=shell):
                 self.model = PaneModel(self.PANES)
                 if shell:
-                    self.click("shell")
+                    self.open_shell()
                 self.model.copy.update({"%3", "%4"})
                 self.focus("run")
                 self.assertEqual(self.model.copy, {"%3"})
@@ -671,24 +705,35 @@ class ShellPaneTest(helpers.TmpDirCase):
         self.assertEqual(self.model.place(), ("%3", "%4", "%5", "%3"))
 
     def test_hold_and_goto_expand_like_a_click(self):
-        self.click("shell")
+        self.open_shell()
         self.model.run(self.tmux.expand_command("run"))
         self.assertEqual(self.model.place(), ("%4", "%5", "%3", "%4"))
 
     def test_shell_key_binds_only_with_shell(self):
         on = dict(defaults(), shell="on")
-        for panes, want in ((self.PANES, list(self.tmux.shell_command())),
-                            (None, ["select-window", "-t", "run-pi-S1:shell"])):
+        for panes in (self.PANES, None):
             with self.subTest(split=bool(panes)):
-                ui = [c[3:] for c in tmuxctl.Tmux("S1", panes=panes).ui_commands(on, ["ctl"])]
+                tmux = tmuxctl.Tmux("S1", panes=panes)
+                ui = [c[3:] for c in tmux.ui_commands(on, ["ctl"])]
                 self.assertEqual([c for c in ui if c[:2] == ["bind-key", "s"]],
-                                 [["bind-key", "s"] + want])
+                                 [["bind-key", "s"] + list(tmux.shell_command())])
         off_settings = dict(defaults(), shell="off")
         off = tmuxctl.Tmux("S1").ui_commands(off_settings, ["ctl"])
         self.assertEqual([c for c in off if c[3:5] == ["bind-key", "s"]], [])
-        self.assertEqual(tmuxctl.key_hint(on).count("shell"), 0)
-        self.assertEqual(tmuxctl.key_hint(dict(on, mouse="off")).count(" shell"), 1)
-        self.assertEqual(tmuxctl.key_hint(dict(off_settings, mouse="off")).count("shell"), 0)
+
+    def test_hint_lists_shell_with_shell_on_for_any_mouse(self):
+        for shell, mouse, want in (("on", "on", 1), ("on", "off", 1),
+                                   ("off", "on", 0), ("off", "off", 0)):
+            settings = dict(defaults(), shell=shell, mouse=mouse)
+            with self.subTest(shell=shell, mouse=mouse):
+                self.assertEqual(tmuxctl.key_hint(settings).count(" shell"), want)
+                self.assertEqual(tmuxctl.hint_line(settings).count("shell"), want)
+
+    def test_tabs_shell_key_opens_or_leaves_the_shell_window(self):
+        self.assertEqual(tmuxctl.Tmux("S1").shell_command(),
+                         ("if-shell", "-F", tmuxctl.SHELL_WINDOW_CONDITION,
+                          "last-window -t run-pi-S1", "select-window -t run-pi-S1:shell"))
+        self.assertEqual(tmuxctl.SHELL_WINDOW_CONDITION, "#{==:#{window_name},shell}")
 
     def test_zoom_key_binds_only_in_split(self):
         def binds(settings, panes):
