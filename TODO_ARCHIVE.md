@@ -1,3 +1,25 @@
+### ✅ [DONE] F64: Move the focus lock flag with the active window or pane
+
+> - **Note:** 2026-12-29, review passed: lock icon (U+26BF) follows the active window or pane in tabs and split; tests, build check pass
+
+Problem: the focus lock stays bound to the window or pane that was active when it was set. After the operator switches by hand the flag stays on the old tab or pane while auto-focus is off everywhere, so the flag does not show where the focus is held. Wish: the lock follows the active window (`tabs`) or pane (`split`), and the flag always marks the one in front. Design context: `docs/adr/0001-architecture.md` (Focus lock) and README Window states describe the current binding to the window or pane and must change with it.
+
+Acceptance criteria:
+- While the lock is on, a manual switch to another window or pane moves the flag to it and removes it from the previous one, in `tabs` and in `split`.
+- The lock stays on after the move; the broker still neither switches nor scrolls, and turning it off clears the flag from the current window or pane.
+- No leftover flag remains on any other window or pane after several switches.
+- The container socket protocol still carries no settings action.
+- README, `--help`, help text and the ADR describe the lock as following the active window or pane; the README parity tests pass.
+- The repository verification commands and the test suite pass.
+
+Icon: replace the flag (`LOCK_GLYPH` in `src/tmuxctl.py`) with a padlock-like single-cell character if one renders correctly in a live tmux and the operator terminal; wide emoji (such as U+1F512) are not used because they take two cells and shift the tab labels. Candidates to check live: U+26BF and similar symbols; the flag stays when none renders as one cell.
+
+Additional acceptance criteria:
+- The lock icon is one cell wide in a live tmux check (recorded in `docs/adr/0001-architecture.md`) and is still defined in one place.
+- README, `--help` and help text name the chosen icon; the icon test in `tests/test_tmuxctl.py` follows the constant instead of a literal.
+
+---
+
 ### ✅ [DONE] F59: Lock the focus on the current window or pane with its own key
 
 > - **Depends on:** `F57`, `F58`
@@ -413,23 +435,7 @@ Findings (recorded during implementation):
 
 ---
 
-### ✅ [DONE] D5: Record the run window log replay decision in the architecture ADR
-
-> - **Note:** 2026-12-28, Log replay decision recorded in docs/adr/0001-architecture.md
-
-Problem: `docs/adr/0001-architecture.md` does not describe the replay of finished steps when a session is bound again, nor the `run` calls it relies on (`run --show SESSION --json`, `run --show <ref> --script|--out`), so the ADR no longer matches the behavior in `src/replay.py`.
-
-Context: earlier features recorded their decisions in the ADR within the same change; F40 shipped the replay with README coverage only.
-
-Impact: readers of the ADR miss the data source of the replay, its step order, the skipping of `proposed` steps, the tolerance to missing scripts or output, and the rejected alternative of re-rendered cards (which would need a new `run-block` feature).
-
-Acceptance criteria:
-- `docs/adr/0001-architecture.md` describes the replay of finished steps on binding with `-s`: the data source (`run --show SESSION --json`, `run --show <ref> --script|--out`), the step order, the skipping of `proposed` steps, and the tolerance to missing scripts or output.
-- The ADR records the rejected alternative of re-rendered cards and why it would need a new `run-block` feature.
-- The ADR matches the behavior in `src/replay.py` and `README.md`; `todo --check` passes.
-
----
-
+- ✅ [DONE] D5: Record the run window log replay decision in the architecture ADR — *2026-12-28, Log replay decision recorded in docs/adr/0001-architecture.md*
 - ✅ [DONE] F51: Enable auto_reopen by default — *2026-12-28, review passed: default on, off via flag/config, auto indicator unaffected, help/README/ADR/tests agree*
 - ✅ [DONE] F40: Replay the run window log when a session is bound again — *2026-12-28, review passed: replay of finished steps verified, tests green; released v0.21.0*
 - ✅ [DONE] F25: Show effective settings and their sources — *2026-12-28, review passed: config command, ctl config and menu Settings entry list every config key with source; tests cover flag, config, default and session sources* · depends: `F26`, `B13`, `F48`

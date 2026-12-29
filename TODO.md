@@ -1,25 +1,3 @@
-### 🔎 [REVIEW] F64: Move the focus lock flag with the active window or pane
-
-> - **Note:** Lock icon follows the active window or pane; icon is U+26BF
-
-Problem: the focus lock stays bound to the window or pane that was active when it was set. After the operator switches by hand the flag stays on the old tab or pane while auto-focus is off everywhere, so the flag does not show where the focus is held. Wish: the lock follows the active window (`tabs`) or pane (`split`), and the flag always marks the one in front. Design context: `docs/adr/0001-architecture.md` (Focus lock) and README Window states describe the current binding to the window or pane and must change with it.
-
-Acceptance criteria:
-- While the lock is on, a manual switch to another window or pane moves the flag to it and removes it from the previous one, in `tabs` and in `split`.
-- The lock stays on after the move; the broker still neither switches nor scrolls, and turning it off clears the flag from the current window or pane.
-- No leftover flag remains on any other window or pane after several switches.
-- The container socket protocol still carries no settings action.
-- README, `--help`, help text and the ADR describe the lock as following the active window or pane; the README parity tests pass.
-- The repository verification commands and the test suite pass.
-
-Icon: replace the flag (`LOCK_GLYPH` in `src/tmuxctl.py`) with a padlock-like single-cell character if one renders correctly in a live tmux and the operator terminal; wide emoji (such as U+1F512) are not used because they take two cells and shift the tab labels. Candidates to check live: U+26BF and similar symbols; the flag stays when none renders as one cell.
-
-Additional acceptance criteria:
-- The lock icon is one cell wide in a live tmux check (recorded in `docs/adr/0001-architecture.md`) and is still defined in one place.
-- README, `--help` and help text name the chosen icon; the icon test in `tests/test_tmuxctl.py` follows the constant instead of a literal.
-
----
-
 ### 🎯 [NEXT] L1: Review AGENTS.md: remove implementation details
 
 > - **Depends on:** `L2`
