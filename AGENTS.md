@@ -30,6 +30,8 @@ Unix domain socket and two `tmux` windows (`0:agent` <-> `1:run`).
   and the installer act only on files carrying that marker.
 - README tables are checked against `--help` by tests: change help rows and
   README together.
-- Run `python3 build.py`, `python3 build.py --check`, and
-  `sh install.sh --yes >/dev/null` after changing `src/`, `VERSION`, `REPO`,
-  or `install.sh`.
+- Run `python3 -m unittest discover -s tests`, `bash -n install.sh`,
+  `shellcheck -S warning install.sh`, and `python3 build.py --check` (the
+  CI test job checks); after changing `src/`, `VERSION`, `REPO`, or
+  `install.sh`, run `python3 build.py` before them and
+  `sh install.sh --yes >/dev/null` after them.

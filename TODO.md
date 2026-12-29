@@ -1,4 +1,6 @@
-### 🔵 [WIP] L3: Add CI test and shell-lint commands to AGENTS.md verification
+### 🔎 [REVIEW] L3: Add CI test and shell-lint commands to AGENTS.md verification
+
+> - **Note:** AGENTS.md verification lists the CI test job checks (unit tests, bash -n, shellcheck, build check) plus build and install after source changes; todo --check passes. Unit suite has the known intermittent BrokerWaitClockTest failure tracked in B20.
 
 Problem: The verification bullet in AGENTS.md lists only the build, build check and install commands, while CI also runs the unit tests and the installer shell checks. An agent that follows AGENTS.md can skip checks that CI enforces.
 
@@ -8,26 +10,6 @@ Acceptance criteria:
 - AGENTS.md verification lists `python3 -m unittest discover -s tests`, `bash -n install.sh` and `shellcheck -S warning install.sh` in addition to the existing commands.
 - Every check command in `.github/workflows/ci.yml` is in the AGENTS.md verification list, and every listed command passes.
 - `todo --check` passes.
-
----
-
-### 🔎 [REVIEW] F71: Make the built-in help compact
-
-> - **Note:** Help reduced to bindings, state labels, highlights and a pointer to README and --help; dropped facts kept in README
-
-Problem: the key help (`ctl_help_text` in `src/ctl.py`) is a long wall of text. Besides the key list it describes the status line, split tabs, auto-focus, the shell tab, approval settings and config key names, all of which README and `--help` already cover.
-
-Required: the help keeps only what the operator needs at hand and points to README and `run-pi --help` for the rest.
-- Keep: a heading with the prefix, one short line per active binding (key, word, effect; chords in their own short list), the state labels `[running]`, `[confirm]`, `[reply]` in one line, the meaning of the highlighted hint words in one line, and one closing line naming README and `run-pi --help` for settings and layouts.
-- Drop: config key inventories, layout and tab descriptions, auto-focus and shell paragraphs, approval setting explanations and the status line color notes.
-- Structure as short sections with a heading each (plain text now; the viewer task renders it in a Markdown style).
-
-Affected: `ctl_help_text` in `src/ctl.py`, the help section of README, tests in `tests/test_ctl.py`.
-
-Acceptance criteria:
-- With default settings the help is at most 30 lines and contains every active binding with its key; disabled bindings are shown as disabled or omitted consistently.
-- No fact is lost from the project: whatever is dropped stays in README or `--help`; README parity tests pass.
-- The repository verification commands and the test suite pass.
 
 ---
 
