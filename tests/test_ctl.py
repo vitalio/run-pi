@@ -33,6 +33,14 @@ class CtlCase(TmpDirCase):
         out = io.StringIO()
         return ctl.ctl_main(list(args), self.env, out), out.getvalue()
 
+    def press_hold(self):
+        """`ctl hold` against a stub tmux that logs its calls to `tmux.log`."""
+        return self.ctl("-s", "S1", "hold", "--tmux", helpers.make_stub_tmux(self.tmp))
+
+    def tmux_calls(self):
+        with open(os.path.join(self.tmp, "tmux.log")) as handle:
+            return [json.loads(line) for line in handle]
+
 
 class CtlStateTest(CtlCase):
     LAUNCH = ("--auto-start", "off", "--auto-end-bytes", "0", "--auto-reopen", "off",
@@ -109,13 +117,47 @@ class CtlStateTest(CtlCase):
 
     def test_status_shows_remaining_with_hold(self):
         runcli.write_auto(self.hold_dir, 1, 4)
-        self.ctl("-s", "S1", "hold")
+        self.press_hold()
         self.assertEqual(self.ctl("-s", "S1", "status")[1], "HOLD | auto 3 left\n")
 
     def test_hold_creates_one_shot_file_only_in_hold_dir(self):
-        self.assertEqual(self.ctl("-s", "S1", "hold")[0], 0)
-        self.assertEqual(os.listdir(self.hold_dir), ["hold"])
+        self.assertEqual(self.press_hold(), (0, "HOLD\n"))
+        self.assertEqual(sorted(os.listdir(self.hold_dir)), ["hold", "pause-request"])
         self.assertEqual(self.ctl("-s", "S1", "status")[1], "HOLD\n")
+        self.assertEqual(self.tmux_calls(), [["-L", "run-pi-S1", "set-option", "-t",
+                                              "run-pi-S1", "@runpi_pause", "1"]])
+
+    def test_hold_pressed_again_cancels_the_pending_pause(self):
+        self.press_hold()
+        self.assertEqual(self.press_hold(), (0, "HOLD canceled\n"))
+        self.assertEqual(os.listdir(self.hold_dir), [])
+        self.assertEqual(self.ctl("-s", "S1", "status")[1], "\n")
+        self.assertEqual(self.tmux_calls()[-1], ["-L", "run-pi-S1", "set-option", "-u",
+                                                 "-t", "run-pi-S1", "@runpi_pause"])
+        self.assertEqual(self.press_hold(), (0, "HOLD\n"))
+
+    def test_cancel_keeps_a_hold_it_did_not_create(self):
+        for owner in ("served", "sticky"):
+            with self.subTest(owner=owner):
+                open(self.hold, "w").close()
+                if owner == "sticky":
+                    open(self.sticky, "w").close()
+                self.press_hold()
+                self.assertEqual(self.press_hold(), (0, "HOLD canceled\n"))
+                self.assertTrue(os.path.exists(self.hold))
+                self.assertFalse(os.path.exists(runcli.pause_path(self.hold_dir)))
+        os.unlink(self.sticky)
+        os.unlink(self.hold)
+        self.press_hold()
+        open(self.sticky, "w").close()
+        self.assertEqual(self.press_hold(), (0, "HOLD canceled\n"))
+        self.assertTrue(os.path.exists(self.hold))
+
+    def test_hold_rejects_other_flags(self):
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(self.ctl("-s", "S1", "hold", "--focus", "auto")[0], 2)
+        self.assertIn("accepted flags: --panes, --tmux", err.getvalue())
+        self.assertEqual(os.listdir(self.hold_dir), [])
 
     def test_sticky_on_off_toggle(self):
         self.assertEqual(self.ctl("-s", "S1", "sticky", "on"), (0, "sticky on\n"))
@@ -225,8 +267,7 @@ class TmuxUiTest(unittest.TestCase):
         self.assertIn("ctl -s S1 hold", shlex.join(hold[5:]))
         self.assertNotIn(";", hold)
         sep = hold.index("\\;")
-        self.assertEqual(hold[sep + 1:sep + 4], ["select-window", "-t", "run-pi-S1:run"])
-        self.assertEqual(hold[-2:], ["display-message", "HOLD"])
+        self.assertEqual(hold[sep + 1:], ["select-window", "-t", "run-pi-S1:run"])
         (help_,) = self.find(cmds, "bind-key", "h")
         self.assertEqual(help_[5:7], ["display-popup", "-E"])
         (menu,) = self.find(cmds, "bind-key", "m")
@@ -247,7 +288,8 @@ class TmuxUiTest(unittest.TestCase):
             k % "p", k % "g", k % "i", k % "l", k % "h", k % "m", k % "q")
         live = shlex.join(self.CTL + ["status", "--auto-start", "off", "--auto-end-bytes",
                                       "0", "--auto-reopen", "on", "--auto-max-steps", "0"])
-        self.assertEqual(status[-1], tmuxctl.STATE_LINE + tmuxctl.PREFIX_NAME_MARK % "Ctrl+b"
+        idle = helpers.resolve_conditions(status[-1], tmuxctl.hint_conditions().values(), False)
+        self.assertEqual(idle, tmuxctl.STATE_LINE + tmuxctl.PREFIX_NAME_MARK % "Ctrl+b"
                          + " " + hint + " #(%s)" % live)
         options = [c[c.index("set-option") + 1:] for c in self.find(cmds, "set-option")]
         self.assertEqual([o for o in options if any(a.startswith("@") for a in o)], [])
@@ -307,8 +349,9 @@ class TmuxUiTest(unittest.TestCase):
     def test_status_text_for_custom_prefix(self):
         cmds = self.cmds(prefix="C-a", hold_key="x", help_key=None, menu_chord="F6")
         (status,) = self.find(cmds, "set-option", "status-right")
+        idle = helpers.resolve_conditions(status[-1], tmuxctl.hint_conditions().values(), False)
         self.assertIn(tmuxctl.PREFIX_NAME_MARK % "Ctrl+a" + " "
-                      + tmuxctl.PREFIX_KEY_MARK % "x" + ":pause ", status[-1])
+                      + tmuxctl.PREFIX_KEY_MARK % "x" + ":pause ", idle)
         self.assertIn(" | F6:menu #(", status[-1])
         self.assertNotIn("Ctrl+b", status[-1])
         (prefix,) = self.find(cmds, "set-option", "prefix")
@@ -348,7 +391,8 @@ class TmuxUiTest(unittest.TestCase):
                 self.assertIn("display-message -- \"$out\"", inner)
                 self.assertTrue(inner.endswith("exit 0"))
                 self.assertNotIn("send-keys", command)
-        self.assertIn(" hold 2>&1", entries[0][2])
+        self.assertIn(" hold --tmux tmux 2>&1", entries[0][2])
+        self.assertNotIn("HOLD", entries[0][2])
         self.assertIn(" goto --tmux tmux 2>&1", entries[1][2])
         self.assertIn("sticky toggle", entries[3][2])
         self.assertIn(" set lock toggle --tmux tmux && ", entries[8][2])
@@ -420,8 +464,10 @@ class TmuxUiTest(unittest.TestCase):
             (hold,) = self.find(cmds, "bind-key", key)
             shell = hold[hold.index("run-shell") + 2]
             with self.subTest(key=key):
-                self.assertTrue(shell.startswith("out=$(env RUN_PI_STATE_DIR=/st run-pi ctl -s S1 hold 2>&1)"))
+                self.assertTrue(shell.startswith(
+                    "out=$(env RUN_PI_STATE_DIR=/st run-pi ctl -s S1 hold --tmux tmux 2>&1)"))
                 self.assertIn("display-message -- ", shell)
+                self.assertNotIn("HOLD", hold)
 
     def test_chords_bind_without_prefix(self):
         cmds = self.cmds(hold_key=None, hold_chord="M-p")

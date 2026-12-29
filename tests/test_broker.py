@@ -34,11 +34,13 @@ class BrokerCase(helpers.TmpDirCase):
         self.windows = []
         self.states = []
         self.bells = []
+        self.pauses = []
         self.broker = broker.Broker("S", TOKEN, self.sock, cli, s,
                                     os.path.join(self.tmp, "work"),
                                     self.windows.append, allowed_uid,
                                     set_state=lambda w, s: self.states.append((w, s)),
-                                    ring=self.bells.append, startup_attention=startup)
+                                    ring=self.bells.append, startup_attention=startup,
+                                    mark_pause=self.pauses.append)
         self.shown = []
         patcher = mock.patch.object(broker, "print_script", new=self.record_script)
         patcher.start()
@@ -372,6 +374,30 @@ class HoldLifecycleTest(BrokerCase):
         os.unlink(runcli.sticky_path(self.hold_dir))
         self.call()
         self.assertFalse(os.path.exists(self.hold_file()))
+
+    def request_pause(self):
+        open(self.hold_file(), "w").close()
+        with open(runcli.pause_path(self.hold_dir), "w") as handle:
+            handle.write(runcli.PAUSE_OWN)
+
+    def test_pause_request_is_served_when_a_card_waits(self):
+        self.start()
+        self.request_pause()
+        broker.CardPhase(self.broker)._wait()
+        self.assertFalse(os.path.exists(runcli.pause_path(self.hold_dir)))
+        self.assertTrue(os.path.exists(self.hold_file()))
+        self.assertEqual(self.pauses, [False])
+        broker.CardPhase(self.broker)._wait()
+        self.assertEqual(self.pauses, [False])
+
+    def test_pause_request_ends_with_its_step(self):
+        self.start("missing")
+        self.call()
+        self.assertEqual(self.pauses, [])
+        self.request_pause()
+        self.call()
+        self.assertFalse(os.path.exists(runcli.pause_path(self.hold_dir)))
+        self.assertEqual(self.pauses, [False])
 
     def test_hold_removed_when_run_dies(self):
         self.start("missing")

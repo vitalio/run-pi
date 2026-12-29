@@ -251,8 +251,10 @@ Starting a session with a card and a machine-readable result needs
   is checked at each decision, so pressing the key while a step runs still
   affects `END STEP`.
 - `hold_key` (default `p`, pressed after `prefix`, default `C-b`): a tmux
-  binding that creates the file, selects `1:run`, and shows `HOLD`. One-shot:
-  the broker removes the file when that `run` call exits. `help_key` (default
+  binding that runs `ctl hold` (it creates the file and prints `HOLD`) and
+  selects `1:run`; pressed again before the pause happens it cancels the
+  request (`HOLD canceled`). One-shot: the broker removes the file when that
+  `run` call exits. `help_key` (default
   `h`) opens the help popup; `menu_key` (default `m`): `tmux display-menu` with
   `Hold next step`, `Hold all steps` (sticky on/off), and `Help`. The optional
   `*_chord` keys bind the same actions without the prefix; no function keys
@@ -316,6 +318,20 @@ Starting a session with a card and a machine-readable result needs
   U+26B7), but two for the padlock emoji (U+1F512), which would shift the tab
   labels. Rendering in the operator terminal font is not covered by that
   check; the icon is defined once, as `LOCK_GLYPH`.
+- Key hint highlight: the status line draws the words `lock`, `zoom`,
+  `shell` and `pause` in bold dark text on cyan (padded by one space) while
+  their state holds, read by tmux conditions on every redraw (at most
+  `status-interval` 1 later): the session options `@runpi_lock` and
+  `@runpi_pause`, `window_zoomed_flag`, and the open shell (the shell window
+  is current in `tabs`; in `split` a pane named `shell` is in the agent
+  window, not held). `ctl hold` writes the request marker `pause-request` in
+  the host state directory and sets `@runpi_pause`; pressed again while the
+  marker exists it cancels the request, removing the hold file only when the
+  request created it, so sticky or a served hold stays. The broker removes
+  the marker and the option when a card waits (the pause happened), when the
+  `run` call ends, and at bind. The socket protocol carries none of it. A
+  `#()` status command cannot style the key hint, so the state needs a tmux
+  option; the plain launch hint (`hint_line`) carries no highlight.
 
 ### Window layout
 

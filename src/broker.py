@@ -12,6 +12,7 @@ import time
 from protocol import MAX_REQUEST_BYTES, ProtocolError  # build: local
 from protocol import cap_text, parse_request  # build: local
 from runcli import ReopenDeclined, RunError, done_path, sticky_path  # build: local
+from runcli import pause_path  # build: local
 from runcli import effective_settings, read_lock  # build: local
 from runcli import clear_step_pid, write_step_pid  # build: local
 from runcli import clear_wait, write_wait  # build: local
@@ -103,6 +104,7 @@ class CardPhase:
                 self._wait()
 
     def _wait(self):
+        self._broker._pause_served()
         if self._broker._focus(WINDOW_RUN):
             self._switched = True
         self._broker._mark(WINDOW_RUN, "confirm")
@@ -111,7 +113,7 @@ class CardPhase:
 class Broker:
     def __init__(self, session, token, sock_path, runcli, settings, work_dir,
                  select_window=None, allowed_uid=None, set_state=None, ring=None,
-                 startup_attention=False):
+                 startup_attention=False, mark_pause=None):
         self.session = session
         self.token = token
         self.sock_path = sock_path
@@ -121,6 +123,7 @@ class Broker:
         self.select_window = select_window or (lambda name: None)
         self.set_state = set_state or (lambda window, state: None)
         self.ring = ring or (lambda window: None)
+        self.mark_pause = mark_pause or (lambda on: None)
         self.startup_attention = startup_attention
         self._states = {}
         self.allowed_uid = os.getuid() if allowed_uid is None else allowed_uid
@@ -147,6 +150,7 @@ class Broker:
         self._sock.listen(4)
         self._reset_auto()
         self._wait_end()
+        self._pause_served()
         self._sock.settimeout(0.2)
         if self.startup_attention:
             self._mark(WINDOW_PI, "confirm")
@@ -343,6 +347,19 @@ class Broker:
         sticky = sticky_path(os.path.dirname(self.cli.hold_file))
         if not os.path.exists(sticky) and os.path.exists(self.cli.hold_file):
             os.unlink(self.cli.hold_file)
+        self._pause_served()
+
+    def _pause_served(self):
+        """A requested pause happened (a card waits) or its step ended: drop the request.
+
+        Only the request marker and the hint highlight go; the hold file
+        stays until `_hold_release`, so the rest of the step is held as before.
+        """
+        try:
+            os.unlink(pause_path(self._hold_dir()))
+        except FileNotFoundError:
+            return
+        self.mark_pause(False)
 
     def run_step(self, request):
         tmp = tempfile.mkdtemp(prefix="step-", dir=self.work_dir)

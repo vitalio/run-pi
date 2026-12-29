@@ -25,6 +25,9 @@ LOCK_OPTION = "@runpi_lock"
 # Lock icon: a squared key (U+26BF), one cell wide in a live tmux; wide emoji
 # such as the padlock (U+1F512) take two cells.
 LOCK_GLYPH = "\u26bf"
+# Pause request: session option set by `ctl hold` while a requested pause has
+# not happened yet; the broker clears it once a card waits or the step ends.
+PAUSE_OPTION = "@runpi_pause"
 
 
 def icons_format(front):
@@ -99,6 +102,7 @@ DRACULA_FOREGROUND = "#f8f8f2"
 DRACULA_PURPLE = "#bd93f9"
 DRACULA_PINK = "#ff79c6"
 DRACULA_ORANGE = "#ffb86c"
+DRACULA_CYAN = "#8be9fd"
 BAR_BG = DRACULA_BACKGROUND
 STATUS_STYLE = "fg=%s,bg=%s" % (DRACULA_FOREGROUND, BAR_BG)
 TAB_STYLE = "fg=%s,bg=%s" % (DRACULA_FOREGROUND, DRACULA_CURRENT_LINE)
@@ -112,6 +116,11 @@ HINT_KEY_STYLE = "underscore#{?client_prefix, bold,}"
 # Status line indicator label while auto-start or auto-end confirms steps by itself.
 AUTO_STYLE = "fg=%s,bg=%s,bold" % (DRACULA_BACKGROUND, DRACULA_ORANGE)
 AUTO_MARK = "#[%s] auto #[default]" % AUTO_STYLE
+# Hint word of a switch that is on (lock, zoom, shell, pause): bold dark text on
+# cyan, padded by one space inside its background so neighboring highlights,
+# the auto indicator and the prefix label stay apart. Attributes take spaces:
+# the style sits inside `#{?...}`.
+HINT_ACTIVE_STYLE = "fg=%s bg=%s bold" % (DRACULA_BACKGROUND, DRACULA_CYAN)
 # Thin line between two neighboring tabs on the bar background, in a muted
 # color that differs from the bar color.
 TAB_SEPARATOR = "#[fg=%s]\u2502#[default]" % DRACULA_CURRENT_LINE
@@ -248,12 +257,24 @@ def readable_key(name):
     return "+".join(mods + [name])
 
 
-def _hint(key, action, mark):
-    """`pause` with `mark` around the first letter when it is the key, else `Alt+x:pause`."""
+def _hint(key, action, mark, active=None):
+    """`pause` with `mark` around the first letter when it is the key, else `Alt+x:pause`.
+
+    With `active` (a tmux condition) the whole word is drawn in the active hint
+    style, padded by one space, while the condition holds; the style is set
+    again after the key mark, which ends with `#[default]`. The key text stays
+    outside the conditionals (a key name may contain a comma).
+    """
     label = ACTION_LABELS[action]
     if len(key) == 1 and label.startswith(key):
-        return mark % key + label[1:]
-    return "%s:%s" % (mark % readable_key(key), label)
+        key_text, rest = key, label[1:]
+    else:
+        key_text, rest = readable_key(key), ":" + label
+    if not active:
+        return mark % key_text + rest
+    style = "#{?%s,#[%s],}" % (active, HINT_ACTIVE_STYLE)
+    return "#{?%s,#[%s] ,}%s%s%s#{?%s, #[default],}" % (
+        active, HINT_ACTIVE_STYLE, mark % key_text, style, rest, active)
 
 
 def active_bindings(settings, split=False):
@@ -262,18 +283,21 @@ def active_bindings(settings, split=False):
             if (b[0] != "shell" or settings["shell"] == "on") and (b[0] != "zoom" or split)]
 
 
-def key_hint(settings, key_mark="%s", prefix_mark="%s:", split=False):
+def key_hint(settings, key_mark="%s", prefix_mark="%s:", split=False, active=None):
     """Effective keys, e.g. `Ctrl+b: pause goto interrupt help menu quit`.
 
     `prefix_mark` wraps the prefix name (with its colon) and `key_mark` each
     key pressed after the prefix (the first letter of its word); chords need
     no prefix, stay unmarked and follow after `|`. `split` adds the zoom key
     of the split layout; `shell = on` adds the shell key for any mouse value
-    (the shell tab is hidden until the key opens it).
+    (the shell tab is hidden until the key opens it). `active` maps actions
+    to the tmux condition that highlights their word (`hint_conditions`).
     """
+    active = active or {}
     bindings = active_bindings(settings, split)
-    prefixed = [_hint(settings[k], a, key_mark) for a, k, _ in bindings if settings[k]]
-    chords = [_hint(settings[c], a, "%s") for a, _, c in bindings if settings[c]]
+    prefixed = [_hint(settings[k], a, key_mark, active.get(a))
+                for a, k, _ in bindings if settings[k]]
+    chords = [_hint(settings[c], a, "%s", active.get(a)) for a, _, c in bindings if settings[c]]
     parts = []
     if prefixed:
         head = (prefix_mark % readable_key(settings["prefix"]) + " "
@@ -318,17 +342,31 @@ def hint_line(settings, split=False):
     return "%s | %s" % (keys, state_text(settings)) if keys else state_text(settings)
 
 
+def hint_conditions(split=False):
+    """tmux condition per action whose hint word is highlighted while it holds.
+
+    The status line is drawn for the current window: the lock and pause
+    session options, the zoom flag, and the open shell (the shell window is
+    current in tabs; in split its pane sits in the agent window, not held).
+    """
+    shell_pane = "#{?#{==:#{%s},%s},1,}" % (PANE_NAME_OPTION, WINDOW_SHELL)
+    shell = "#{P:%s,%s}" % (shell_pane, shell_pane) if split else SHELL_WINDOW_CONDITION
+    return {"hold": "#{%s}" % PAUSE_OPTION, "lock": "#{%s}" % LOCK_OPTION,
+            "zoom": "#{window_zoomed_flag}", "shell": shell}
+
+
 def status_format(settings, status_cmd, split=False):
     """status-right text: key hints, then the live state printed by `status_cmd`.
 
-    The prefix name is highlighted while the prefix is held. The
+    The prefix name is highlighted while the prefix is held, and the words
+    lock, zoom, shell and pause while their state holds. The
     auto marker, hold state and the time since the last model answer come
     from `status_cmd` on every refresh (status-interval 1), so session
     changes from the menu show up without a restart and the clock ticks; a
     space (not `|`) separates them so an empty state leaves no dangling
     separator.
     """
-    keys = key_hint(settings, PREFIX_KEY_MARK, PREFIX_NAME_MARK, split)
+    keys = key_hint(settings, PREFIX_KEY_MARK, PREFIX_NAME_MARK, split, hint_conditions(split))
     return "%s #(%s)" % (keys, status_cmd) if keys else "#(%s)" % status_cmd
 
 
@@ -566,8 +604,8 @@ class Tmux:
 
         def switch(*cmd):
             return "run-shell -b " + shlex.quote(self._quiet([sh(*cmd), reopen]))
-        hold = [("run-shell", "-b", self._quiet([sh("hold")])),
-                self.expand_command(WINDOW_RUN), ("display-message", "HOLD")]
+        hold = [("run-shell", "-b", self._quiet([sh("hold", *self.tmux_flags())])),
+                self.expand_command(WINDOW_RUN)]
         popup = sh("help", *key_flags(settings)) + CLOSE_PROMPT
         goto = sh("goto", *self.tmux_flags())
         commands = {
@@ -603,8 +641,8 @@ class Tmux:
         """Status line and global key bindings; `ctl` is the argv prefix of `run-pi ctl`."""
         def sh(*extra):
             return shlex.join(list(ctl) + list(extra))
-        hold = [("run-shell", "-b", self._quiet([sh("hold")])), self.expand_command(WINDOW_RUN),
-                ("display-message", "HOLD")]
+        hold = [("run-shell", "-b", self._quiet([sh("hold", *self.tmux_flags())])),
+                self.expand_command(WINDOW_RUN)]
         cmds = [
             self.argv("set-option", "status-interval", "1"),
             self.argv("set-option", "status-right-length", "200"),
@@ -785,6 +823,17 @@ class Tmux:
         """Set (or clear) the session lock option the lock icon follows the front tab by."""
         args = ["-t", self.name, LOCK_OPTION, "1"] if on else ["-u", "-t", self.name, LOCK_OPTION]
         self.execute(self.argv("set-option", *args), None)
+
+    def mark_pause(self, on):
+        """Set (or clear) the session pause option the hint highlights `pause` by.
+
+        Display only: a failure is ignored, as for `set_state`.
+        """
+        args = ["-t", self.name, PAUSE_OPTION, "1"] if on else ["-u", "-t", self.name, PAUSE_OPTION]
+        try:
+            subprocess.run(self.argv("set-option", *args), capture_output=True)
+        except OSError:
+            pass
 
     def ring(self, window):
         """Ring the tmux bell on a window by writing BEL to its pane tty."""

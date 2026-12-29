@@ -79,7 +79,7 @@ run-pi --update --check
 | Command | Description |
 | --- | --- |
 | `config [options]` | Print the config file path, then every config key with its value and source (flag, config or default); takes the setting flags of a launch (-m, -t, -e, --auto-*, --focus, --layout, --shell, --menu-items). |
-| `ctl -s S hold` | Hold the next step (host only; also the hold key). |
+| `ctl -s S hold` | Hold the next step; a second call before the pause cancels it (host only; also the hold key). |
 | `ctl -s S goto` | Select the window that needs attention: confirm first, then reply; nothing happens when none waits (goto key). |
 | `ctl -s S interrupt` | Send SIGINT to the run process of the running step (interrupt key, after a confirmation); prints 'no running step' and sends nothing when none runs. Needs run 0.79.0 or newer to stop the step. |
 | `ctl -s S sticky [on\|off]` | Hold every step on/off; no argument toggles. |
@@ -191,8 +191,14 @@ key. The status line shows the keys as one short line,
 `shell` with `shell = on` for any `mouse` value (the shell tab stays hidden
 until the key opens it). The first letter of each word
 (underlined, bold while the prefix is held) is the key; a key that is not that letter shows as
-`x:pause`, and chords follow after `|` (`F6:menu`). After the keys an
-`auto` indicator (bold dark text on orange `#ffb86c`) lights up while
+`x:pause`, and chords follow after `|` (`F6:menu`). A word whose switch is on
+is highlighted in bold dark text on cyan (`#8be9fd`), padded by one space inside
+its background so neighboring highlights stay apart: `lock` while the focus
+lock is on, `zoom` while the active pane is zoomed, `shell` while the shell is
+open, and `pause` while a pause is requested; the `pause` highlight ends when
+the pause happens (a card waits for Enter) or when the hold key, pressed again
+before that, cancels the request. The launch hint stays plain text. After the
+keys an `auto` indicator (bold dark text on orange `#ffb86c`) lights up while
 auto-start or auto-end is on
 (`auto_start` is not `off` or `auto_end_bytes` is above 0; auto-reopen does
 not count); with both off no indicator is shown.

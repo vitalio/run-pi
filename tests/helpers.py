@@ -1,6 +1,7 @@
 import contextlib
 import io
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -181,6 +182,14 @@ def split_batch(argv):
         else:
             cur.append(arg)
     return out + [head + cur]
+
+
+def resolve_conditions(text, conditions, truth):
+    """Resolve each `#{?COND,on,off}` of `conditions` as tmux does for one truth value."""
+    for cond in conditions:
+        branch = re.compile(r"#\{\?%s,([^,{}]*),([^,{}]*)\}" % re.escape(cond))
+        text = branch.sub(lambda m: m.group(1 if truth else 2), text)
+    return text
 
 
 def make_stub_tmux(tmp, windows="", tty=""):

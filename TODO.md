@@ -1,7 +1,7 @@
-### 🎯 [NEXT] F67: Highlight active lock, zoom, shell and pause words in the key hint
+### 🔎 [REVIEW] F67: Highlight active lock, zoom, shell and pause words in the key hint
 
 > - **Depends on:** `F65`
-> - **Note:** Bump: MINOR
+> - **Note:** Key hint highlights lock, zoom, shell and pause in cyan with padding; pause request toggles and clears when a card waits or the step ends
 
 Wish: the key hint in the status line shows which switches are on by highlighting their own word, so the state is visible where the key is written.
 

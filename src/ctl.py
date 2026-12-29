@@ -12,6 +12,7 @@ from tmuxctl import AUTO_MARK, Tmux, TmuxError, parse_panes, readable_key  # bui
 from tmuxctl import elapsed_text  # build: local
 from launcher import Layout, LauncherError  # build: local
 from runcli import hold_path, limit_path, sticky_path  # build: local
+from runcli import PAUSE_OWN, pause_path  # build: local
 from runcli import LOCK_NAME, clear_lock, read_lock  # build: local
 from runcli import read_auto, read_wait, touch, write_auto  # build: local
 from runcli import effective_settings, write_option  # build: local
@@ -40,9 +41,39 @@ def _hold_dir(env, session):
     return layout.hold
 
 
-def set_hold(hold_dir):
-    """Hold the next step: create the one-shot hold file."""
+def set_hold(hold_dir, tmux):
+    """Request a pause, or cancel a request still pending; return the new state.
+
+    A request creates the one-shot hold file and the request marker the hint
+    highlight follows; the broker drops the marker once a card waits or the
+    step ends. The marker records whether the request created the hold file,
+    so a cancel keeps a hold that sticky or an earlier, served request owns.
+    """
+    marker = pause_path(hold_dir)
+    try:
+        with open(marker, encoding="ascii") as handle:
+            own = handle.read() == PAUSE_OWN
+    except FileNotFoundError:
+        own = None
+    if own is not None:
+        _unlink(marker)
+        if own and not os.path.exists(sticky_path(hold_dir)):
+            _unlink(hold_path(hold_dir))
+        tmux.mark_pause(False)
+        return False
+    own = not os.path.exists(hold_path(hold_dir))
     open(hold_path(hold_dir), "a").close()
+    with open(marker, "w", encoding="ascii") as handle:
+        handle.write(PAUSE_OWN if own else "")
+    tmux.mark_pause(True)
+    return True
+
+
+def _unlink(path):
+    try:
+        os.unlink(path)
+    except FileNotFoundError:
+        pass
 
 
 def interrupt_step(hold_dir):
@@ -172,7 +203,8 @@ def ctl_help_text(settings):
     prefix = readable_key(settings["prefix"]) if settings["prefix"] else "none"
     lines = ["run-pi key bindings (tmux, host only)",
              "Press the prefix (%s), release, then the key:" % prefix]
-    descr = {"hold": "pause: hold the next step and switch to the run window",
+    descr = {"hold": "pause: hold the next step and switch to the run window; "
+                     "pressed again before the pause, it cancels the hold",
              "goto": "goto: select the window that needs attention (confirm, then reply)",
              "interrupt": "interrupt: ask to confirm, then stop the running step "
                           "(END STEP shows its output)",
@@ -243,7 +275,10 @@ def ctl_help_text(settings):
               "\u26bf marks its tab and pane title, follows the active window or pane after "
               "a switch by hand, and auto-focus stops switching until the lock is turned off.",
               "While the prefix is held the prefix name is highlighted and the keys "
-              "turn bold."]
+              "turn bold.",
+              "The words lock, zoom, shell and pause are highlighted in bold dark text "
+              "on cyan while the focus lock is on, the active pane is zoomed, the shell "
+              "is open, or a pause is requested and has not happened yet."]
     return "\n".join(lines) + "\n"
 
 
@@ -332,12 +367,16 @@ def ctl_main(argv, env, out=None):
             flags = _flags(rest, (), ("tmux", "panes"))
             Tmux(session, flags.get("tmux", "tmux"), _panes(flags)).goto()
             return 0
+        if cmd == "hold":
+            flags = _flags(rest, (), ("tmux", "panes"))
+            hold_dir = _hold_dir(env, session)
+            tmux = Tmux(session, flags.get("tmux", "tmux"), _panes(flags))
+            out.write("HOLD\n" if set_hold(hold_dir, tmux) else "HOLD canceled\n")
+            return 0
         if cmd == "sticky" and len(rest) > 1 or cmd != "sticky" and rest:
             raise CtlError("unexpected argument: %s" % (rest[-1] if rest else ""))
         hold_dir = _hold_dir(env, session)
-        if cmd == "hold":
-            set_hold(hold_dir)
-        elif cmd == "interrupt":
+        if cmd == "interrupt":
             if not interrupt_step(hold_dir):
                 out.write("no running step\n")
         elif cmd == "sticky":

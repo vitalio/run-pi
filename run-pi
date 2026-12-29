@@ -302,6 +302,10 @@ WAIT_NAME = "wait-since"
 OPTION_PREFIX = "opt-"
 # Focus lock: an `opt-` file (cleared at launch) set while the focus lock is on.
 LOCK_NAME = "lock"
+# Pause request of the hold key, pending until a card waits or the step ends;
+# PAUSE_OWN as content means the request created the one-shot hold file.
+PAUSE_NAME = "pause-request"
+PAUSE_OWN = "own"
 # Settings the session menu may change for the running session only.
 SESSION_OPTIONS = ("auto_start", "auto_end_bytes", "auto_reopen", "focus")
 # `run --show` scopes: session scopes, then the parts of one step block.
@@ -334,6 +338,10 @@ class RunCancelled(RunError):
 
 def hold_path(hold_dir):
     return os.path.join(hold_dir, HOLD_NAME)
+
+
+def pause_path(hold_dir):
+    return os.path.join(hold_dir, PAUSE_NAME)
 
 
 def sticky_path(hold_dir):
@@ -1133,6 +1141,7 @@ class CardPhase:
                 self._wait()
 
     def _wait(self):
+        self._broker._pause_served()
         if self._broker._focus(WINDOW_RUN):
             self._switched = True
         self._broker._mark(WINDOW_RUN, "confirm")
@@ -1141,7 +1150,7 @@ class CardPhase:
 class Broker:
     def __init__(self, session, token, sock_path, runcli, settings, work_dir,
                  select_window=None, allowed_uid=None, set_state=None, ring=None,
-                 startup_attention=False):
+                 startup_attention=False, mark_pause=None):
         self.session = session
         self.token = token
         self.sock_path = sock_path
@@ -1151,6 +1160,7 @@ class Broker:
         self.select_window = select_window or (lambda name: None)
         self.set_state = set_state or (lambda window, state: None)
         self.ring = ring or (lambda window: None)
+        self.mark_pause = mark_pause or (lambda on: None)
         self.startup_attention = startup_attention
         self._states = {}
         self.allowed_uid = os.getuid() if allowed_uid is None else allowed_uid
@@ -1177,6 +1187,7 @@ class Broker:
         self._sock.listen(4)
         self._reset_auto()
         self._wait_end()
+        self._pause_served()
         self._sock.settimeout(0.2)
         if self.startup_attention:
             self._mark(WINDOW_PI, "confirm")
@@ -1373,6 +1384,19 @@ class Broker:
         sticky = sticky_path(os.path.dirname(self.cli.hold_file))
         if not os.path.exists(sticky) and os.path.exists(self.cli.hold_file):
             os.unlink(self.cli.hold_file)
+        self._pause_served()
+
+    def _pause_served(self):
+        """A requested pause happened (a card waits) or its step ended: drop the request.
+
+        Only the request marker and the hint highlight go; the hold file
+        stays until `_hold_release`, so the rest of the step is held as before.
+        """
+        try:
+            os.unlink(pause_path(self._hold_dir()))
+        except FileNotFoundError:
+            return
+        self.mark_pause(False)
 
     def run_step(self, request):
         tmp = tempfile.mkdtemp(prefix="step-", dir=self.work_dir)
@@ -1551,6 +1575,9 @@ LOCK_OPTION = "@runpi_lock"
 # Lock icon: a squared key (U+26BF), one cell wide in a live tmux; wide emoji
 # such as the padlock (U+1F512) take two cells.
 LOCK_GLYPH = "\u26bf"
+# Pause request: session option set by `ctl hold` while a requested pause has
+# not happened yet; the broker clears it once a card waits or the step ends.
+PAUSE_OPTION = "@runpi_pause"
 
 
 def icons_format(front):
@@ -1625,6 +1652,7 @@ DRACULA_FOREGROUND = "#f8f8f2"
 DRACULA_PURPLE = "#bd93f9"
 DRACULA_PINK = "#ff79c6"
 DRACULA_ORANGE = "#ffb86c"
+DRACULA_CYAN = "#8be9fd"
 BAR_BG = DRACULA_BACKGROUND
 STATUS_STYLE = "fg=%s,bg=%s" % (DRACULA_FOREGROUND, BAR_BG)
 TAB_STYLE = "fg=%s,bg=%s" % (DRACULA_FOREGROUND, DRACULA_CURRENT_LINE)
@@ -1638,6 +1666,11 @@ HINT_KEY_STYLE = "underscore#{?client_prefix, bold,}"
 # Status line indicator label while auto-start or auto-end confirms steps by itself.
 AUTO_STYLE = "fg=%s,bg=%s,bold" % (DRACULA_BACKGROUND, DRACULA_ORANGE)
 AUTO_MARK = "#[%s] auto #[default]" % AUTO_STYLE
+# Hint word of a switch that is on (lock, zoom, shell, pause): bold dark text on
+# cyan, padded by one space inside its background so neighboring highlights,
+# the auto indicator and the prefix label stay apart. Attributes take spaces:
+# the style sits inside `#{?...}`.
+HINT_ACTIVE_STYLE = "fg=%s bg=%s bold" % (DRACULA_BACKGROUND, DRACULA_CYAN)
 # Thin line between two neighboring tabs on the bar background, in a muted
 # color that differs from the bar color.
 TAB_SEPARATOR = "#[fg=%s]\u2502#[default]" % DRACULA_CURRENT_LINE
@@ -1774,12 +1807,24 @@ def readable_key(name):
     return "+".join(mods + [name])
 
 
-def _hint(key, action, mark):
-    """`pause` with `mark` around the first letter when it is the key, else `Alt+x:pause`."""
+def _hint(key, action, mark, active=None):
+    """`pause` with `mark` around the first letter when it is the key, else `Alt+x:pause`.
+
+    With `active` (a tmux condition) the whole word is drawn in the active hint
+    style, padded by one space, while the condition holds; the style is set
+    again after the key mark, which ends with `#[default]`. The key text stays
+    outside the conditionals (a key name may contain a comma).
+    """
     label = ACTION_LABELS[action]
     if len(key) == 1 and label.startswith(key):
-        return mark % key + label[1:]
-    return "%s:%s" % (mark % readable_key(key), label)
+        key_text, rest = key, label[1:]
+    else:
+        key_text, rest = readable_key(key), ":" + label
+    if not active:
+        return mark % key_text + rest
+    style = "#{?%s,#[%s],}" % (active, HINT_ACTIVE_STYLE)
+    return "#{?%s,#[%s] ,}%s%s%s#{?%s, #[default],}" % (
+        active, HINT_ACTIVE_STYLE, mark % key_text, style, rest, active)
 
 
 def active_bindings(settings, split=False):
@@ -1788,18 +1833,21 @@ def active_bindings(settings, split=False):
             if (b[0] != "shell" or settings["shell"] == "on") and (b[0] != "zoom" or split)]
 
 
-def key_hint(settings, key_mark="%s", prefix_mark="%s:", split=False):
+def key_hint(settings, key_mark="%s", prefix_mark="%s:", split=False, active=None):
     """Effective keys, e.g. `Ctrl+b: pause goto interrupt help menu quit`.
 
     `prefix_mark` wraps the prefix name (with its colon) and `key_mark` each
     key pressed after the prefix (the first letter of its word); chords need
     no prefix, stay unmarked and follow after `|`. `split` adds the zoom key
     of the split layout; `shell = on` adds the shell key for any mouse value
-    (the shell tab is hidden until the key opens it).
+    (the shell tab is hidden until the key opens it). `active` maps actions
+    to the tmux condition that highlights their word (`hint_conditions`).
     """
+    active = active or {}
     bindings = active_bindings(settings, split)
-    prefixed = [_hint(settings[k], a, key_mark) for a, k, _ in bindings if settings[k]]
-    chords = [_hint(settings[c], a, "%s") for a, _, c in bindings if settings[c]]
+    prefixed = [_hint(settings[k], a, key_mark, active.get(a))
+                for a, k, _ in bindings if settings[k]]
+    chords = [_hint(settings[c], a, "%s", active.get(a)) for a, _, c in bindings if settings[c]]
     parts = []
     if prefixed:
         head = (prefix_mark % readable_key(settings["prefix"]) + " "
@@ -1844,17 +1892,31 @@ def hint_line(settings, split=False):
     return "%s | %s" % (keys, state_text(settings)) if keys else state_text(settings)
 
 
+def hint_conditions(split=False):
+    """tmux condition per action whose hint word is highlighted while it holds.
+
+    The status line is drawn for the current window: the lock and pause
+    session options, the zoom flag, and the open shell (the shell window is
+    current in tabs; in split its pane sits in the agent window, not held).
+    """
+    shell_pane = "#{?#{==:#{%s},%s},1,}" % (PANE_NAME_OPTION, WINDOW_SHELL)
+    shell = "#{P:%s,%s}" % (shell_pane, shell_pane) if split else SHELL_WINDOW_CONDITION
+    return {"hold": "#{%s}" % PAUSE_OPTION, "lock": "#{%s}" % LOCK_OPTION,
+            "zoom": "#{window_zoomed_flag}", "shell": shell}
+
+
 def status_format(settings, status_cmd, split=False):
     """status-right text: key hints, then the live state printed by `status_cmd`.
 
-    The prefix name is highlighted while the prefix is held. The
+    The prefix name is highlighted while the prefix is held, and the words
+    lock, zoom, shell and pause while their state holds. The
     auto marker, hold state and the time since the last model answer come
     from `status_cmd` on every refresh (status-interval 1), so session
     changes from the menu show up without a restart and the clock ticks; a
     space (not `|`) separates them so an empty state leaves no dangling
     separator.
     """
-    keys = key_hint(settings, PREFIX_KEY_MARK, PREFIX_NAME_MARK, split)
+    keys = key_hint(settings, PREFIX_KEY_MARK, PREFIX_NAME_MARK, split, hint_conditions(split))
     return "%s #(%s)" % (keys, status_cmd) if keys else "#(%s)" % status_cmd
 
 
@@ -2092,8 +2154,8 @@ class Tmux:
 
         def switch(*cmd):
             return "run-shell -b " + shlex.quote(self._quiet([sh(*cmd), reopen]))
-        hold = [("run-shell", "-b", self._quiet([sh("hold")])),
-                self.expand_command(WINDOW_RUN), ("display-message", "HOLD")]
+        hold = [("run-shell", "-b", self._quiet([sh("hold", *self.tmux_flags())])),
+                self.expand_command(WINDOW_RUN)]
         popup = sh("help", *key_flags(settings)) + CLOSE_PROMPT
         goto = sh("goto", *self.tmux_flags())
         commands = {
@@ -2129,8 +2191,8 @@ class Tmux:
         """Status line and global key bindings; `ctl` is the argv prefix of `run-pi ctl`."""
         def sh(*extra):
             return shlex.join(list(ctl) + list(extra))
-        hold = [("run-shell", "-b", self._quiet([sh("hold")])), self.expand_command(WINDOW_RUN),
-                ("display-message", "HOLD")]
+        hold = [("run-shell", "-b", self._quiet([sh("hold", *self.tmux_flags())])),
+                self.expand_command(WINDOW_RUN)]
         cmds = [
             self.argv("set-option", "status-interval", "1"),
             self.argv("set-option", "status-right-length", "200"),
@@ -2311,6 +2373,17 @@ class Tmux:
         """Set (or clear) the session lock option the lock icon follows the front tab by."""
         args = ["-t", self.name, LOCK_OPTION, "1"] if on else ["-u", "-t", self.name, LOCK_OPTION]
         self.execute(self.argv("set-option", *args), None)
+
+    def mark_pause(self, on):
+        """Set (or clear) the session pause option the hint highlights `pause` by.
+
+        Display only: a failure is ignored, as for `set_state`.
+        """
+        args = ["-t", self.name, PAUSE_OPTION, "1"] if on else ["-u", "-t", self.name, PAUSE_OPTION]
+        try:
+            subprocess.run(self.argv("set-option", *args), capture_output=True)
+        except OSError:
+            pass
 
     def ring(self, window):
         """Ring the tmux bell on a window by writing BEL to its pane tty."""
@@ -2803,7 +2876,7 @@ def serve_pane(handoff_path, base_env):
                     run_bin=run_bin, card_frame=panes is not None)
     broker = Broker(session, token, layout.socket, runcli, settings, layout.work,
                     select_window=tmux.select, set_state=tmux.set_state, ring=tmux.ring,
-                    startup_attention=bool(doc.get("wrapped")))
+                    startup_attention=bool(doc.get("wrapped")), mark_pause=tmux.mark_pause)
     print(hint_line(settings, split=panes is not None), flush=True)
     try:
         broker.bind()
@@ -2855,9 +2928,39 @@ def _hold_dir(env, session):
     return layout.hold
 
 
-def set_hold(hold_dir):
-    """Hold the next step: create the one-shot hold file."""
+def set_hold(hold_dir, tmux):
+    """Request a pause, or cancel a request still pending; return the new state.
+
+    A request creates the one-shot hold file and the request marker the hint
+    highlight follows; the broker drops the marker once a card waits or the
+    step ends. The marker records whether the request created the hold file,
+    so a cancel keeps a hold that sticky or an earlier, served request owns.
+    """
+    marker = pause_path(hold_dir)
+    try:
+        with open(marker, encoding="ascii") as handle:
+            own = handle.read() == PAUSE_OWN
+    except FileNotFoundError:
+        own = None
+    if own is not None:
+        _unlink(marker)
+        if own and not os.path.exists(sticky_path(hold_dir)):
+            _unlink(hold_path(hold_dir))
+        tmux.mark_pause(False)
+        return False
+    own = not os.path.exists(hold_path(hold_dir))
     open(hold_path(hold_dir), "a").close()
+    with open(marker, "w", encoding="ascii") as handle:
+        handle.write(PAUSE_OWN if own else "")
+    tmux.mark_pause(True)
+    return True
+
+
+def _unlink(path):
+    try:
+        os.unlink(path)
+    except FileNotFoundError:
+        pass
 
 
 def interrupt_step(hold_dir):
@@ -2987,7 +3090,8 @@ def ctl_help_text(settings):
     prefix = readable_key(settings["prefix"]) if settings["prefix"] else "none"
     lines = ["run-pi key bindings (tmux, host only)",
              "Press the prefix (%s), release, then the key:" % prefix]
-    descr = {"hold": "pause: hold the next step and switch to the run window",
+    descr = {"hold": "pause: hold the next step and switch to the run window; "
+                     "pressed again before the pause, it cancels the hold",
              "goto": "goto: select the window that needs attention (confirm, then reply)",
              "interrupt": "interrupt: ask to confirm, then stop the running step "
                           "(END STEP shows its output)",
@@ -3058,7 +3162,10 @@ def ctl_help_text(settings):
               "\u26bf marks its tab and pane title, follows the active window or pane after "
               "a switch by hand, and auto-focus stops switching until the lock is turned off.",
               "While the prefix is held the prefix name is highlighted and the keys "
-              "turn bold."]
+              "turn bold.",
+              "The words lock, zoom, shell and pause are highlighted in bold dark text "
+              "on cyan while the focus lock is on, the active pane is zoomed, the shell "
+              "is open, or a pause is requested and has not happened yet."]
     return "\n".join(lines) + "\n"
 
 
@@ -3147,12 +3254,16 @@ def ctl_main(argv, env, out=None):
             flags = _flags(rest, (), ("tmux", "panes"))
             Tmux(session, flags.get("tmux", "tmux"), _panes(flags)).goto()
             return 0
+        if cmd == "hold":
+            flags = _flags(rest, (), ("tmux", "panes"))
+            hold_dir = _hold_dir(env, session)
+            tmux = Tmux(session, flags.get("tmux", "tmux"), _panes(flags))
+            out.write("HOLD\n" if set_hold(hold_dir, tmux) else "HOLD canceled\n")
+            return 0
         if cmd == "sticky" and len(rest) > 1 or cmd != "sticky" and rest:
             raise CtlError("unexpected argument: %s" % (rest[-1] if rest else ""))
         hold_dir = _hold_dir(env, session)
-        if cmd == "hold":
-            set_hold(hold_dir)
-        elif cmd == "interrupt":
+        if cmd == "interrupt":
             if not interrupt_step(hold_dir):
                 out.write("no running step\n")
         elif cmd == "sticky":
@@ -3335,7 +3446,8 @@ _COMMANDS = [
     ("config [options]", "Print the config file path, then every config key with its "
      "value and source (flag, config or default); takes the setting flags of a launch "
      "(-m, -t, -e, --auto-*, --focus, --layout, --shell, --menu-items)."),
-    ("ctl -s S hold", "Hold the next step (host only; also the hold key)."),
+    ("ctl -s S hold", "Hold the next step; a second call before the pause cancels it "
+     "(host only; also the hold key)."),
     ("ctl -s S goto", "Select the window that needs attention: confirm first, then reply; "
      "nothing happens when none waits (goto key)."),
     ("ctl -s S interrupt", "Send SIGINT to the run process of the running step "
@@ -3430,7 +3542,8 @@ _NOTES = [
     "lock_key, hold_chord, goto_chord, help_chord, menu_chord, quit_chord, shell_chord, "
     "interrupt_chord, zoom_chord, lock_chord.",
     "Keys inside the tmux session are pressed after the prefix (default C-b): "
-    "hold_key (default p) holds the next step and shows the run window; goto_key (default "
+    "hold_key (default p) holds the next step and shows the run window (pressed again "
+    "before the pause, it cancels the request); goto_key (default "
     "g) selects the window that needs attention (confirm first, then reply); "
     "interrupt_key (default i) asks to confirm, then sends SIGINT to the running step so "
     "run stops it and shows END STEP (Ctrl+C in the run pane does the same and no longer "
@@ -3452,6 +3565,9 @@ _NOTES = [
     "auto-start (off|clean) and auto-end "
     "(off or a limit such as <50KB, KB = 1000 bytes) settings; "
     "while the prefix is held the prefix name is highlighted and the keys turn bold; "
+    "the words lock, zoom, shell and pause are highlighted (bold dark text on cyan) "
+    "while the focus lock is on, the pane is zoomed, the shell is open or a pause "
+    "is requested; "
     "HOLD appears while a hold is set, and with auto_max_steps "
     "the remaining auto-confirmed steps (or HOLD all when the limit caused it); "
     "while the agent waits it shows the time since the model last answered "

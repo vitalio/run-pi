@@ -201,15 +201,26 @@ def render(text, prefix):
 
 
 def plain(text):
-    """Status text as shown without the prefix, without its styles."""
-    return re.sub(r"#\[[^]]*\]", "", render(text, False))
+    """Status text as shown without the prefix and active words, without its styles."""
+    idle = helpers.resolve_conditions(text, tmuxctl.hint_conditions(True).values(), False)
+    idle = helpers.resolve_conditions(idle, tmuxctl.hint_conditions(False).values(), False)
+    return re.sub(r"#\[[^]]*\]", "", render(idle, False))
+
+
+def active(text, actions, split=False):
+    """Status text with the hint words of `actions` active and all others idle."""
+    conditions = tmuxctl.hint_conditions(split)
+    on = [conditions[a] for a in actions]
+    text = helpers.resolve_conditions(text, on, True)
+    return helpers.resolve_conditions(text, set(conditions.values()) - set(on), False)
 
 
 class StatusFormatTest(unittest.TestCase):
     STATE = " #(x)"
 
     def test_normal_format_underlines_keys_without_bold(self):
-        text = render(tmuxctl.status_format(dict(defaults(), shell="off"), "x"), False)
+        text = render(active(tmuxctl.status_format(dict(defaults(), shell="off"), "x"), ()),
+                      False)
         key = "#[%s]%%s#[default]" % render(tmuxctl.HINT_KEY_STYLE, False)
         self.assertEqual(text, "Ctrl+b: %sause %soto %snterrupt %sock %selp %senu %suit" % (
             key % "p", key % "g", key % "i", key % "l", key % "h", key % "m", key % "q")
@@ -218,14 +229,70 @@ class StatusFormatTest(unittest.TestCase):
                          "Ctrl+b: pause goto interrupt lock help menu quit" + self.STATE)
 
     def test_prefix_held_format_highlights_prefix_and_bolds_keys(self):
-        text = render(tmuxctl.status_format(dict(defaults(), quit_chord="F12", shell="off"), "x"),
-                      True)
+        text = render(active(tmuxctl.status_format(dict(defaults(), quit_chord="F12",
+                                                         shell="off"), "x"), ()), True)
         key = "#[%s]%%s#[default]" % render(tmuxctl.HINT_KEY_STYLE, True)
         self.assertEqual(text, "#[%s] Ctrl+b #[default] " % tmuxctl.PREFIX_NAME_STYLE
                          + "%sause %soto %snterrupt %sock %selp %senu %suit | F12:quit" % (
                              key % "p", key % "g", key % "i", key % "l", key % "h", key % "m",
                              key % "q")
                          + self.STATE)
+
+    def test_active_words_are_highlighted_with_padding(self):
+        s = dict(defaults(), shell="on", hold_chord="M-,")
+        text = render(tmuxctl.status_format(s, "x", split=True), False)
+        on = "#[%s]" % tmuxctl.HINT_ACTIVE_STYLE
+        key = "#[%s]%%s#[default]" % render(tmuxctl.HINT_KEY_STYLE, False)
+        for action, word, chord in (("hold", "pause", True), ("lock", "lock", False),
+                                    ("shell", "shell", False), ("zoom", "zoom", False)):
+            with self.subTest(word=word):
+                shown = active(text, [action], split=True)
+                want = "%s %s%s%s #[default]" % (on, key % word[0], on, word[1:])
+                self.assertEqual(shown.count(want), 1)
+                self.assertEqual(shown.count(on), 4 if chord else 2)
+                if chord:
+                    self.assertEqual(shown.count("%s Alt+,%s:pause #[default]" % (on, on)), 1)
+                self.assertEqual(re.sub(r"#\[[^]]*\]", "", shown).count(" %s " % word), 1)
+        idle = active(text, [], split=True)
+        self.assertEqual(idle.count(tmuxctl.HINT_ACTIVE_STYLE), 0)
+        self.assertEqual(plain(text), "Ctrl+b: pause goto interrupt lock help menu quit "
+                                      "shell zoom | Alt+,:pause #(x)")
+
+    def test_adjacent_highlights_stay_apart(self):
+        s = dict(defaults(), shell="on")
+        on = "#[%s]" % tmuxctl.HINT_ACTIVE_STYLE
+        shown = render(active(tmuxctl.status_format(s, "x", split=True), ["shell", "zoom"],
+                              split=True), True)
+        self.assertEqual(shown.count("hell #[default] %s " % on), 1)
+        self.assertTrue(shown.endswith("oom #[default] #(x)"))
+        shown = render(active(tmuxctl.status_format(dict(s, quit_key=None, shell="off"), "x"),
+                              ["hold"]), True)
+        self.assertTrue(shown.startswith("#[%s] Ctrl+b #[default] %s " % (
+            tmuxctl.PREFIX_NAME_STYLE, on)))
+
+    def test_hint_conditions_follow_their_state_sources(self):
+        tabs, split = tmuxctl.hint_conditions(False), tmuxctl.hint_conditions(True)
+        self.assertEqual(sorted(tabs), ["hold", "lock", "shell", "zoom"])
+        for conditions in (tabs, split):
+            self.assertEqual(conditions["hold"], "#{@runpi_pause}")
+            self.assertEqual(conditions["lock"], "#{%s}" % tmuxctl.LOCK_OPTION)
+            self.assertEqual(conditions["zoom"], "#{window_zoomed_flag}")
+        self.assertEqual(tabs["shell"], tmuxctl.SHELL_WINDOW_CONDITION)
+        pane = "#{?#{==:#{@runpi_name},shell},1,}"
+        self.assertEqual(split["shell"], "#{P:%s,%s}" % (pane, pane))
+
+    def test_launch_hint_stays_plain_text(self):
+        s = dict(defaults(), shell="on", hold_chord="M-p")
+        for split in (False, True):
+            with self.subTest(split=split):
+                line = tmuxctl.hint_line(s, split)
+                self.assertEqual(line.count("#"), 0)
+                self.assertTrue(line.startswith("Ctrl+b: pause goto interrupt lock "))
+
+    def test_pause_option_is_display_only(self):
+        tmux = tmuxctl.Tmux("S1", os.path.join(os.sep, "nonexistent", "tmux"))
+        tmux.mark_pause(True)
+        tmux.mark_pause(False)
 
     def test_format_without_keys_is_only_the_live_state(self):
         keys = {k: None for k in tmuxctl.KEY_NAMES}
@@ -267,6 +334,8 @@ class StatusFormatTest(unittest.TestCase):
         self.assertFalse(hasattr(tmuxctl, "COLLAPSED_TAB_STYLE"))
         self.assertFalse(hasattr(tmuxctl, "DRACULA_PREFIX_BACKGROUND"))
         self.assertEqual(tmuxctl.AUTO_STYLE, "fg=#282a36,bg=#ffb86c,bold")
+        self.assertEqual(tmuxctl.DRACULA_CYAN, "#8be9fd")
+        self.assertEqual(tmuxctl.HINT_ACTIVE_STYLE, "fg=#282a36 bg=#8be9fd bold")
         self.assertEqual(tmuxctl.AUTO_MARK, "#[fg=#282a36,bg=#ffb86c,bold] auto #[default]")
 
     def test_color_literals_only_in_palette_constants(self):
@@ -275,7 +344,7 @@ class StatusFormatTest(unittest.TestCase):
         color = re.compile(r"#[0-9a-fA-F]{6}\b|colour\d+")
         palette = re.compile(r'DRACULA_[A-Z_]+ = "#[0-9a-f]{6}"')
         found = [l for l in lines if color.search(l)]
-        self.assertEqual(len(found), 7)
+        self.assertEqual(len(found), 8)
         for line in found:
             with self.subTest(line=line):
                 self.assertTrue(palette.fullmatch(line))
@@ -435,7 +504,8 @@ class SplitLayoutTest(helpers.TmpDirCase):
         self.assertNotIn("select-window", hold)
         menu = tmux.menu_command(defaults(), ["ctl"])
         expanding = [a for a in menu if "select-pane -Z -t %4" in a]
-        self.assertEqual([" hold 2>&1" in a or " interrupt 2>&1" in a for a in expanding],
+        self.assertEqual([" hold --tmux tmux --panes %3,%4 2>&1" in a or " interrupt 2>&1" in a
+                          for a in expanding],
                          [True, True])
         self.assertEqual(len([a for a in menu if "goto --tmux tmux --panes %3,%4" in a]), 1)
         self.assertEqual(tmux.menu_flags(defaults(), ["ctl"]).count("--panes"), 1)

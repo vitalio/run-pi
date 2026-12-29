@@ -28,7 +28,8 @@ _COMMANDS = [
     ("config [options]", "Print the config file path, then every config key with its "
      "value and source (flag, config or default); takes the setting flags of a launch "
      "(-m, -t, -e, --auto-*, --focus, --layout, --shell, --menu-items)."),
-    ("ctl -s S hold", "Hold the next step (host only; also the hold key)."),
+    ("ctl -s S hold", "Hold the next step; a second call before the pause cancels it "
+     "(host only; also the hold key)."),
     ("ctl -s S goto", "Select the window that needs attention: confirm first, then reply; "
      "nothing happens when none waits (goto key)."),
     ("ctl -s S interrupt", "Send SIGINT to the run process of the running step "
@@ -123,7 +124,8 @@ _NOTES = [
     "lock_key, hold_chord, goto_chord, help_chord, menu_chord, quit_chord, shell_chord, "
     "interrupt_chord, zoom_chord, lock_chord.",
     "Keys inside the tmux session are pressed after the prefix (default C-b): "
-    "hold_key (default p) holds the next step and shows the run window; goto_key (default "
+    "hold_key (default p) holds the next step and shows the run window (pressed again "
+    "before the pause, it cancels the request); goto_key (default "
     "g) selects the window that needs attention (confirm first, then reply); "
     "interrupt_key (default i) asks to confirm, then sends SIGINT to the running step so "
     "run stops it and shows END STEP (Ctrl+C in the run pane does the same and no longer "
@@ -145,6 +147,9 @@ _NOTES = [
     "auto-start (off|clean) and auto-end "
     "(off or a limit such as <50KB, KB = 1000 bytes) settings; "
     "while the prefix is held the prefix name is highlighted and the keys turn bold; "
+    "the words lock, zoom, shell and pause are highlighted (bold dark text on cyan) "
+    "while the focus lock is on, the pane is zoomed, the shell is open or a pause "
+    "is requested; "
     "HOLD appears while a hold is set, and with auto_max_steps "
     "the remaining auto-confirmed steps (or HOLD all when the limit caused it); "
     "while the agent waits it shows the time since the model last answered "
