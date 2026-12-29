@@ -1,3 +1,23 @@
+### 🎯 [NEXT] F71: Make the built-in help compact
+
+> - **Note:** Bump: PATCH
+
+Problem: the key help (`ctl_help_text` in `src/ctl.py`) is a long wall of text. Besides the key list it describes the status line, split tabs, auto-focus, the shell tab, approval settings and config key names, all of which README and `--help` already cover.
+
+Required: the help keeps only what the operator needs at hand and points to README and `run-pi --help` for the rest.
+- Keep: a heading with the prefix, one short line per active binding (key, word, effect; chords in their own short list), the state labels `[running]`, `[confirm]`, `[reply]` in one line, the meaning of the highlighted hint words in one line, and one closing line naming README and `run-pi --help` for settings and layouts.
+- Drop: config key inventories, layout and tab descriptions, auto-focus and shell paragraphs, approval setting explanations and the status line color notes.
+- Structure as short sections with a heading each (plain text now; the viewer task renders it in a Markdown style).
+
+Affected: `ctl_help_text` in `src/ctl.py`, the help section of README, tests in `tests/test_ctl.py`.
+
+Acceptance criteria:
+- With default settings the help is at most 30 lines and contains every active binding with its key; disabled bindings are shown as disabled or omitted consistently.
+- No fact is lost from the project: whatever is dropped stays in README or `--help`; README parity tests pass.
+- The repository verification commands and the test suite pass.
+
+---
+
 ### 🎯 [NEXT] F70: Add a label setting to replace the run-pi name shown in the session
 
 > - **Note:** Bump: MINOR
@@ -147,3 +167,25 @@ Wish: the `help` and `menu` words of the key hint are highlighted (same style an
 Open (check live in tmux before scoping): whether the status line refreshes while a popup or a menu is open; how to know the window is open, since a menu has no close event (a host-side option set before opening and cleared after closing may not be possible for the menu). If the menu cannot be detected, record that and cut the task to `help` or cancel it.
 
 Affected: the help and menu bindings and the key hint in `src/tmuxctl.py`, README, tests.
+
+---
+
+### ⚪ [NEW] F72: Append a caller help file to the help popup
+
+> - **Depends on:** `F71`, `F69`
+> - **Note:** Bump: MINOR
+
+Wish: a wrapper that launches run-pi can show its own help text in the help popup, so operators see the wrapper commands next to the run-pi keys.
+
+Agreed:
+- Setting `help_file` (flag `--help-file PATH`, config key `help_file`, default none), read on the host like the other settings; the container socket protocol carries no settings action.
+- The text is appended after the built-in help; it never replaces it, so the key list always matches the real bindings. The file is plain text or Markdown and goes through the same viewer and styling as the built-in help.
+- The file is read when the help opens, so a wrapper may update it during the session. The popup command and `run-pi ctl -s SESSION help` receive the path the way they receive the key settings.
+- A missing or unreadable file, invalid UTF-8, or a file above a stated size limit fails at launch with an explicit error naming the path; a file that disappears later shows a one-line notice instead of the appended text.
+
+Affected: `src/config.py` (`SCHEMA`), `src/cli.py` (flag, help row), `src/ctl.py` (help output), `src/tmuxctl.py` (help popup command, menu help entry), README tables and the help section, `docs/adr/0001-architecture.md`, tests; README parity tests pass.
+
+Acceptance criteria:
+- With `--help-file` the help popup and `ctl help` show the built-in help followed by the file text; without it nothing changes.
+- Invalid or missing files fail at launch with a clear message; the size limit and the behavior for a vanished file are covered by tests.
+- `ctl config` shows `help_file` with its source; the repository verification commands and the test suite pass.
