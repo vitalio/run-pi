@@ -1,18 +1,3 @@
-### 🔎 [REVIEW] L3: Add CI test and shell-lint commands to AGENTS.md verification
-
-> - **Note:** AGENTS.md verification lists the CI test job checks (unit tests, bash -n, shellcheck, build check) plus build and install after source changes; todo --check passes. Unit suite has the known intermittent BrokerWaitClockTest failure tracked in B20.
-
-Problem: The verification bullet in AGENTS.md lists only the build, build check and install commands, while CI also runs the unit tests and the installer shell checks. An agent that follows AGENTS.md can skip checks that CI enforces.
-
-Outcome: The AGENTS.md verification commands match the checks CI runs, so local verification covers everything CI checks.
-
-Acceptance criteria:
-- AGENTS.md verification lists `python3 -m unittest discover -s tests`, `bash -n install.sh` and `shellcheck -S warning install.sh` in addition to the existing commands.
-- Every check command in `.github/workflows/ci.yml` is in the AGENTS.md verification list, and every listed command passes.
-- `todo --check` passes.
-
----
-
 ### 🎯 [NEXT] D10: Design: attention notifications that work for every terminal and OS
 
 Wish: when the agent needs the operator (the run window waits for a decision, or the model waits for a reply) the operator is told outside the tmux window: by the title or bell state of the terminal tab, and by an OS notification. The solution must not depend on one terminal, one OS or a local session, so it works for all users, including a session reached over ssh.

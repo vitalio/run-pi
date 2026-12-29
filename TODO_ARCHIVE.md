@@ -1,3 +1,18 @@
+### ✅ [DONE] L3: Add CI test and shell-lint commands to AGENTS.md verification
+
+> - **Note:** 2026-12-29, Review passed: AGENTS.md verification matches CI checks; unit tests, bash -n, shellcheck, build check and todo --check pass. No release: only AGENTS.md and backlog changed, no shipped deliverables.
+
+Problem: The verification bullet in AGENTS.md lists only the build, build check and install commands, while CI also runs the unit tests and the installer shell checks. An agent that follows AGENTS.md can skip checks that CI enforces.
+
+Outcome: The AGENTS.md verification commands match the checks CI runs, so local verification covers everything CI checks.
+
+Acceptance criteria:
+- AGENTS.md verification lists `python3 -m unittest discover -s tests`, `bash -n install.sh` and `shellcheck -S warning install.sh` in addition to the existing commands.
+- Every check command in `.github/workflows/ci.yml` is in the AGENTS.md verification list, and every listed command passes.
+- `todo --check` passes.
+
+---
+
 ### ✅ [DONE] F68: Highlight the help and menu words while their windows are open
 
 > - **Depends on:** `F67`
@@ -422,18 +437,7 @@ Acceptance criteria:
 
 ---
 
-### ✅ [DONE] F62: Show the hint letter underlined and bold without a background in both prefix states
-
-> - **Note:** 2026-12-29, review passed: hint letter bold+underlined, no colors, same in both prefix states; tests and build check pass; PATCH release
-
-Wish: the hint letter keeps the word text color, is bold and underlined, and has no background, whether the prefix is held or not; only the bar and the prefix name label change while it is held.
-Acceptance criteria:
-- One hint key style with `underscore bold` and no `fg`/`bg`, used in both states; `PREFIX_KEY_STYLE` is removed.
-- README, `--help` and comments describe the new look.
-- Verification commands and the test suite pass.
-
----
-
+- ✅ [DONE] F62: Show the hint letter underlined and bold without a background in both prefix states — *2026-12-29, review passed: hint letter bold+underlined, no colors, same in both prefix states; tests and build check pass; PATCH release*
 - ✅ [DONE] F61: Keep the hint letter text color when the prefix is held, change only its background — *2026-12-29, review passed: hint letter keeps text color, bg #282a36 differs from held-prefix bar; tests and build check pass*
 - ✅ [DONE] B18: Launcher spawns one tmux process per command — *2026-12-29, review passed: one batched tmux call for post-pane commands, constant invocation count tested, failure aborts launch, suite green*
 - ✅ [DONE] F57: Status bar look: tab separators, key letter backgrounds, no expanded glyph — *2026-12-29, review passed: separators, no expanded glyph, key backgrounds; tests pass; released v0.29.1*
