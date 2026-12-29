@@ -1,3 +1,26 @@
+### ✅ [DONE] F63: Follow the run card phase for the run tab label and focus
+
+> - **Depends on:** `F41`
+> - **Note:** 2026-12-29, review passed: phase channel, broker mapping, fallback, docs and tests verified; released v0.31.0
+
+Problem: the run tab shows `[confirm]` for the whole time a step executes, auto-confirmed steps flash `[confirm]`, ring `bell_confirm` and take focus, because the broker cannot tell when a card waits. Design: `docs/adr/0003-card-phase.md`.
+
+Prerequisite: a `run` that supports `RUN_BLOCK_PHASE_FD` (run-block F195); no version number is recorded or checked.
+
+Required:
+- `RunCli` passes a pipe through `pass_fds` and `RUN_BLOCK_PHASE_FD` to step runs (including `--fix` and the re-issue of a pending step) and to `--reopen`, reads NDJSON phase events while waiting, and reports valid events to an `on_phase` callback; foreign `ref`, unknown phase or schema, and invalid lines are ignored as the ADR states.
+- The broker maps phases to the run tab label, `bell_confirm`, goto and focus per the ADR table: `running` before the first event, `confirm` with bell and focus on `waiting`, focus kept on `running`, focus back to the agent on return only if it was switched.
+- Fallback: without any event within the grace period (one constant in the broker, no setting) the current behavior applies.
+
+Acceptance criteria:
+- Tests with a stub `run` cover: interactive START -> running -> END -> done (two `confirm` entries, two bells when on); auto-confirmed START and END (no `confirm`, no bell, no focus switch); no events at all (fallback after the grace period); `--reopen` with the session name as `ref`; foreign `ref` and an invalid line ignored.
+- `README.md` describes the states with the phase channel and drops the known limit about `[confirm]` flashing; `docs/adr/0001-architecture.md` replaces that limit with a reference to `docs/adr/0003-card-phase.md`.
+- `python3 build.py`, `python3 build.py --check`, the test suite and `sh install.sh --yes >/dev/null` pass.
+
+- Bump: MINOR
+
+---
+
 ### ✅ [DONE] D3: Design: report the run card phase (confirm vs running) to run-pi
 
 > - **Note:** 2026-12-29, ADR 0003 records the phase channel mapping; follow-up F63
@@ -400,21 +423,7 @@ Acceptance criteria:
 
 ---
 
-### ✅ [DONE] F40: Replay the run window log when a session is bound again
-
-> - **Note:** 2026-12-28, review passed: replay of finished steps verified, tests green; released v0.21.0
-
-Problem: when a session is bound again with `-s`, the run window starts empty, so the earlier steps are not visible.
-
-Required: at start of a bound session the run window prints the log of the finished steps in step order, each as the script and its captured output taken from the existing `run --show` calls (`RunCli.show` in `src/runcli.py`), as plain text without re-rendered cards; the replay is printed before the broker waits for the next step. No change in `run-block` is required. Full re-rendered cards would need a new `run-block` feature and are out of scope here; they belong to the `run-block` backlog if wanted.
-
-Acceptance criteria:
-- A resumed session shows every finished step (script and output) in order before the first new card; a new session shows nothing extra.
-- A step without output or with a missing artifact does not abort the replay.
-- Tests with a stub `run` cover the replay order and the empty-session case; `README.md` is updated.
-
----
-
+- ✅ [DONE] F40: Replay the run window log when a session is bound again — *2026-12-28, review passed: replay of finished steps verified, tests green; released v0.21.0*
 - ✅ [DONE] F25: Show effective settings and their sources — *2026-12-28, review passed: config command, ctl config and menu Settings entry list every config key with source; tests cover flag, config, default and session sources* · depends: `F26`, `B13`, `F48`
 - ✅ [DONE] F48: Draw a full card frame in the run pane of the split layout — *2026-12-28, Review passed: frame exported only for split run pane broker calls; env override, start card and tabs verified; tests and build check pass*
 - ✅ [DONE] B13: Session menu overrides survive a relaunch — *2026-12-28, Review passed: overrides cleared at launch, tests cover relaunch and first launch*
