@@ -1,3 +1,19 @@
+### 🎯 [NEXT] F73: Mute the key highlight color in the help popup
+
+Problem: in the popup viewer (`ctl help --popup`, `ctl config --popup`) key names are drawn in bright cyan (`KEY_SGR` = `sgr(DRACULA_CYAN)` in `src/viewer.py`), which is too loud.
+
+Change: draw the key names in a more muted shade of the palette cyan (a darker, less saturated tone, a new named constant next to the other palette colors in `src/tmuxctl.py`, used by `KEY_SGR`). Headings, the status line highlights (`HINT_ACTIVE_STYLE`), and the `less` prompt colors stay unchanged. No new setting.
+
+Acceptance criteria:
+- `KEY_SGR` uses the muted color; the key rows stay readable on a dark terminal theme (live check, and a note of the result on a light theme next to `B15`).
+- `NO_COLOR` and non-TTY output are unchanged.
+- `tests/test_viewer.py` covers the new key color; the README description of the popup viewer colors (if it names the key color) is updated together.
+- `python3 -m unittest discover -s tests`, `bash -n install.sh`, `shellcheck -S warning install.sh`, `python3 build.py --check` pass.
+
+- Bump: PATCH
+
+---
+
 ### 🎯 [NEXT] D10: Design: attention notifications that work for every terminal and OS
 
 Wish: when the agent needs the operator (the run window waits for a decision, or the model waits for a reply) the operator is told outside the tmux window: by the title or bell state of the terminal tab, and by an OS notification. The solution must not depend on one terminal, one OS or a local session, so it works for all users, including a session reached over ssh.
