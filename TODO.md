@@ -1,3 +1,22 @@
+### 🎯 [NEXT] B19: A click on a pane title in split does not select the pane
+
+> - **Note:** Bump: PATCH
+
+Problem: in `split` a click on the title of a pane (its top border line) does not move the focus to that pane. `src/tmuxctl.py` binds the tab click (`MouseDown1Status`) and `MouseDragEnd1Pane` only; no binding exists for a click on the pane border (`MouseDown1Border`). Whether tmux has a default action for that click is not verified.
+
+Required: a click on the title or border of a pane selects that pane, like a click inside it.
+
+Check live in tmux first: which area of the title line tmux reports as the border; the click must not break dragging a border to resize; the result with the focus lock (F59) on and with an open shell (see `F65`; both touch the click handling in `split`).
+
+Affected: the mouse bindings in `src/tmuxctl.py`, the README paragraph on panes and tabs, tests in `tests/test_tmuxctl.py`.
+
+Acceptance criteria:
+- In `split` a click on a pane title selects that pane; a click on the already active pane changes nothing.
+- Dragging a border still resizes; copy-mode selection with the mouse still works.
+- README describes the click; the repository verification commands and the test suite pass.
+
+---
+
 ### 🎯 [NEXT] F65: Show the shell tab only while the shell is open
 
 > - **Note:** Bump: MINOR
