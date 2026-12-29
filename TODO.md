@@ -1,3 +1,19 @@
+### 🎯 [NEXT] F64: Move the focus lock flag with the active window or pane
+
+> - **Note:** Bump: MINOR
+
+Problem: the focus lock stays bound to the window or pane that was active when it was set. After the operator switches by hand the flag stays on the old tab or pane while auto-focus is off everywhere, so the flag does not show where the focus is held. Wish: the lock follows the active window (`tabs`) or pane (`split`), and the flag always marks the one in front. Design context: `docs/adr/0001-architecture.md` (Focus lock) and README Window states describe the current binding to the window or pane and must change with it.
+
+Acceptance criteria:
+- While the lock is on, a manual switch to another window or pane moves the flag to it and removes it from the previous one, in `tabs` and in `split`.
+- The lock stays on after the move; the broker still neither switches nor scrolls, and turning it off clears the flag from the current window or pane.
+- No leftover flag remains on any other window or pane after several switches.
+- The container socket protocol still carries no settings action.
+- README, `--help`, help text and the ADR describe the lock as following the active window or pane; the README parity tests pass.
+- The repository verification commands and the test suite pass.
+
+---
+
 ### 🎯 [NEXT] L1: Review AGENTS.md: remove implementation details
 
 > - **Depends on:** `L2`
