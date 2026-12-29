@@ -13,25 +13,6 @@ Acceptance criteria:
 
 ---
 
-### 🔎 [REVIEW] B20: Clear the wait clock before the step result is sent to the agent
-
-> - **Note:** Wait clock is cleared before the step result is sent; regression tests check the clock at reply time
-
-Problem: `BrokerWaitClockTest.test_step_request_restarts_the_clock_until_its_result` in `tests/test_broker.py` fails intermittently in the full suite (`AssertionError: <timestamp> is not None` at the final `assertIsNone(self.wait())`; reproduced once in three full runs, the other two passed).
-
-Cause (read from `src/broker.py`): the connection handler sends the result with `self._reply(conn, result)` and only afterwards calls `self._wait_end()`, which removes the status clock file. The caller receives the result first and can read the clock before it is cleared, so a client (or the test) that checks right after the reply sees a stale clock. The same gap shows the elapsed time for a moment after the model already got its answer.
-
-Required: stop the clock before the result is sent, so that once a caller has the reply the clock is already gone. Keep the rules of the wait clock: `state` requests do not stop it, a failed or rejected step stops it, a repeated `reply` keeps the running one.
-
-Affected: the order of `_reply` and `_wait_end` in the connection handler in `src/broker.py`; `tests/test_broker.py` (`BrokerWaitClockTest`), README or `docs/adr/0001-architecture.md` only if they state the order.
-
-Acceptance criteria:
-- After a step request returns, the wait clock is already cleared in every run; `BrokerWaitClockTest` passes 200 times in a row (a loop over the class, not the full suite).
-- The clock still restarts at a step request, survives `state` requests and is cleared after a failed step.
-- The repository verification commands and the full test suite pass.
-
----
-
 ### 🎯 [NEXT] F72: Append a caller help file to the help popup
 
 > - **Depends on:** `F71`, `F69`

@@ -1,3 +1,22 @@
+### ✅ [DONE] B20: Clear the wait clock before the step result is sent to the agent
+
+> - **Note:** 2026-12-29, Review passed: clock cleared before reply; 200x class loop, full suite and checks pass; released as PATCH
+
+Problem: `BrokerWaitClockTest.test_step_request_restarts_the_clock_until_its_result` in `tests/test_broker.py` fails intermittently in the full suite (`AssertionError: <timestamp> is not None` at the final `assertIsNone(self.wait())`; reproduced once in three full runs, the other two passed).
+
+Cause (read from `src/broker.py`): the connection handler sends the result with `self._reply(conn, result)` and only afterwards calls `self._wait_end()`, which removes the status clock file. The caller receives the result first and can read the clock before it is cleared, so a client (or the test) that checks right after the reply sees a stale clock. The same gap shows the elapsed time for a moment after the model already got its answer.
+
+Required: stop the clock before the result is sent, so that once a caller has the reply the clock is already gone. Keep the rules of the wait clock: `state` requests do not stop it, a failed or rejected step stops it, a repeated `reply` keeps the running one.
+
+Affected: the order of `_reply` and `_wait_end` in the connection handler in `src/broker.py`; `tests/test_broker.py` (`BrokerWaitClockTest`), README or `docs/adr/0001-architecture.md` only if they state the order.
+
+Acceptance criteria:
+- After a step request returns, the wait clock is already cleared in every run; `BrokerWaitClockTest` passes 200 times in a row (a loop over the class, not the full suite).
+- The clock still restarts at a step request, survives `state` requests and is cleared after a failed step.
+- The repository verification commands and the full test suite pass.
+
+---
+
 ### ✅ [DONE] F71: Make the built-in help compact
 
 > - **Note:** 2026-12-29, Review pass: help is compact (<=30 lines, all bindings), dropped facts present in README; tests, shell checks and build check pass. Released as PATCH
@@ -409,24 +428,7 @@ Acceptance criteria:
 
 ---
 
-### ✅ [DONE] B17: Unreachable socket test waits for the full connect retry limit
-
-> - **Note:** 2026-12-29, review passed: short connect limit (0.3 s), fake server stops with the harness, test now ~0.3 s, suite passes (375 tests). No release: only tests changed
-
-Problem: `test_ext.SocketResolutionTest.test_unreachable_relative_socket_is_error`
-takes about 10 s. The extension retries the connection up to its default limit
-(10 s) because the test passes no connect limit, and the fake server thread
-blocks in `accept()` until its own 10 s timeout before `run_step` returns.
-
-Acceptance criteria:
-- The test passes a short connect limit to the harness.
-- `run_step` stops the fake server thread as soon as the harness exits, so no
-  socket test waits for the server timeout.
-- The test still checks that the call fails and reaches no server.
-- The test suite passes.
-
----
-
+- ✅ [DONE] B17: Unreachable socket test waits for the full connect retry limit — *2026-12-29, review passed: short connect limit (0.3 s), fake server stops with the harness, test now ~0.3 s, suite passes (375 tests). No release: only tests changed*
 - ✅ [DONE] F54: Three tab states shared by both layouts and a more visible prefix bar — *2026-12-28, Review passed: tests green, build check clean, docs and help agree; released as a minor bump* · depends: `F27`
 - ✅ [DONE] F27: Pane zoom in the split layout with the host shell tab — *2026-12-28, review passed: zoom_key/zoom_chord bind resize-pane -Z in split only; hints, help popup, --help, README and tests consistent; 370 tests pass* · depends: `F50`, `F56`
 - ✅ [DONE] F56: Interrupt a running step from a host tmux key — *2026-12-28, review passed: tests, build check, docs and help consistent; released as a MINOR bump*
