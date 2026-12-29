@@ -19,9 +19,12 @@ HISTORY_LIMIT = "50000"
 # is split into invocations of at most this many argv bytes.
 BATCH_BYTES = 12000
 STATE_OPTION = "@runpi_state"
-# Attention order for the goto key: the waiting states, highlighted in labels.
-# `working` and `running` never ask for the operator and are drawn calm.
+# Attention order for the goto key: the states that wait for the operator.
+# `working` and `running` never ask for the operator.
 ATTENTION_ORDER = ("confirm", "reply")
+# States shown as a status line card: only a step card waiting for a decision;
+# a model waiting for a reply shows only its tab label.
+CARD_STATES = ("confirm",)
 # Focus lock: session option, set while the lock is on. The icon is drawn only
 # on the window or pane in front, so the lock follows the active one.
 LOCK_OPTION = "@runpi_lock"
@@ -55,26 +58,23 @@ COLLAPSED_GLYPH = "\u2581"
 COLLAPSED_MARK = COLLAPSED_GLYPH + " "
 
 
-def _state_label(restore):
-    """` [state]` in the state style (`STATE_STYLE`), then `restore`; empty without a state.
-
-    `restore` is the style of the tab or title around the label.
-    """
-    return "#{?#{%s}, #[%s][#{%s}]#[%s],}" % (STATE_OPTION, STATE_STYLE, STATE_OPTION, restore)
+def _state_label():
+    """` [state]` in the style of the tab or title around it; empty without a state."""
+    return "#{?#{%s}, [#{%s}],}" % (STATE_OPTION, STATE_OPTION)
 
 
-def _tab_label(mark, icons, name, restore):
-    """Tab label text drawn in the tab style `restore`."""
-    return " %s%s%s%s " % (mark, icons, name, _state_label(restore))
+def _tab_label(mark, icons, name):
+    """Tab label text; the state label keeps the tab style."""
+    return " %s%s%s%s " % (mark, icons, name, _state_label())
 
 
 def _waiting_card(name):
-    """Status line card ` name: state ` padded in the waiting style, then a space.
+    """Status line card ` name: state ` padded in the card style, then a space.
 
-    Empty unless the state waits for the operator (`ATTENTION_ORDER`).
+    Empty unless the state is a card state (`CARD_STATES`).
     """
     return "#{?%s,#[%s] %s: #{%s} #[default] ,}" % (
-        _any_state(ATTENTION_ORDER), WAITING_STATE_STYLE, name, STATE_OPTION)
+        _any_state(CARD_STATES), CARD_STYLE, name, STATE_OPTION)
 
 
 # Split layout: pane option naming the pane (agent, run, shell); the pane border
@@ -122,7 +122,6 @@ def _shortcut(key, fallback):
 # tab and the hint key letters turn bold; the bar and tab colors never change.
 DRACULA_BACKGROUND = "#282a36"
 DRACULA_CURRENT_LINE = "#44475a"
-DRACULA_COMMENT = "#6272a4"
 DRACULA_FOREGROUND = "#f8f8f2"
 DRACULA_PURPLE = "#bd93f9"
 DRACULA_PINK = "#ff79c6"
@@ -147,12 +146,11 @@ AUTO_MARK = "#[%s] auto #[default]" % AUTO_STYLE
 # the auto indicator and the prefix label stay apart. Attributes take spaces:
 # the style sits inside `#{?...}`.
 HINT_ACTIVE_STYLE = "fg=%s bg=%s bold" % (DRACULA_BACKGROUND, DRACULA_CYAN)
-# State labels: a waiting state (`ATTENTION_ORDER`) in bold dark text on yellow
-# so it stands out on every tab, pane title and status line card; a working state
-# in light text on the comment color, readable on the active and the inactive tab
-# yet calm next to yellow. Attributes take spaces: the styles sit inside `#{?...}`.
-WAITING_STATE_STYLE = "fg=%s bg=%s bold" % (DRACULA_BACKGROUND, DRACULA_YELLOW)
-WORKING_STATE_STYLE = "fg=%s bg=%s" % (DRACULA_FOREGROUND, DRACULA_COMMENT)
+# Status line card (`CARD_STATES`): bold dark text on yellow, padded by one space
+# inside its background like the held prefix name; the only yellow on the bar.
+# Tab and pane title state labels carry no style of their own. Attributes take
+# spaces: the card sits inside `#{?...}`.
+CARD_STYLE = "fg=%s bg=%s bold" % (DRACULA_BACKGROUND, DRACULA_YELLOW)
 
 
 def _any_state(states):
@@ -164,10 +162,8 @@ def _any_state(states):
     return condition
 
 
-STATE_STYLE = "#{?%s,%s,%s}" % (_any_state(ATTENTION_ORDER), WAITING_STATE_STYLE,
-                                WORKING_STATE_STYLE)
 # Status line cards in front of the key hint: one per window (split: per named
-# pane) that waits for the operator; working states never show on the bar.
+# pane) in a card state; other states never show on the bar.
 WAITING_CARDS = "#{W:%s,%s}" % ((_waiting_card("#W"),) * 2)
 PANE_WAITING_CARDS = _each_pane(_waiting_card("#{%s}" % PANE_NAME_OPTION))
 # Thin line between two neighboring tabs on the bar background, in a muted
@@ -184,7 +180,7 @@ def _window_tab(style, mark, icons):
     """Window tab in `style` (inside a conditional, so attributes take spaces)."""
     style = style.replace(",", " ")
     return "#{?window_start_flag,,%s}#[%s]%s#[default]" % (
-        TAB_SEPARATOR, style, _tab_label(mark, icons, "#W", style))
+        TAB_SEPARATOR, style, _tab_label(mark, icons, "#W"))
 
 
 TAB_FORMAT = "#{?%s,,%s}" % (SHELL_WINDOW_CONDITION,
@@ -225,7 +221,7 @@ PANE_CURRENT = "#{?%s,0,#{pane_active}}" % HELD_CONDITION
 PANE_TAB_STYLE = _active_style(PANE_CURRENT)
 PANE_ICONS = icons_format(PANE_CURRENT)
 PANE_BORDER_FORMAT = "#[%s] %s#{%s}%s #[default]" % (
-    PANE_TITLE_STYLE, PANE_ICONS, PANE_NAME_OPTION, _state_label(PANE_TITLE_STYLE))
+    PANE_TITLE_STYLE, PANE_ICONS, PANE_NAME_OPTION, _state_label())
 PANE_TAB_MARK = "#{?%s,,%s}" % (PANE_EXPANDED, COLLAPSED_MARK)
 
 
@@ -237,7 +233,7 @@ def _pane_tab(name):
     separator = "" if name == SPLIT_TABS[0] else TAB_SEPARATOR
     tab = "#[default]%s#[range=user|%s]#[%s]%s#[norange default]" % (
         separator, name, PANE_TAB_STYLE,
-        _tab_label(PANE_TAB_MARK, PANE_ICONS, name, PANE_TAB_STYLE))
+        _tab_label(PANE_TAB_MARK, PANE_ICONS, name))
     if name == WINDOW_SHELL:
         tab = "#{?%s,,%s}" % (HELD_CONDITION, tab)
     return "#{?#{==:#{%s},%s},%s,}" % (PANE_NAME_OPTION, name, tab)

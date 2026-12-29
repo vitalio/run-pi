@@ -1,18 +1,18 @@
-### 🔎 [REVIEW] F76: Show waiting states as a status card and make working labels readable
+### 🔎 [REVIEW] F76: Show a confirm card in the status line and draw state labels in the tab style
 
 > - **Depends on:** `B22`
-> - **Note:** Status line shows yellow cards only for waiting states; working labels light on blue-gray
+> - **Note:** Only confirm shows a yellow status line card; state labels keep the tab or title style
 
-Wish: after F75 the status line prints every state (`agent: working | run: running`) and the label colors are poor: working and running labels are barely visible, while the waiting labels stand out as a patch inside tabs. Only a state that needs the operator should draw attention, and a state that resolves itself should not flash.
+Wish: after F75 the status line prints every state (`agent: working | run: running`) and the label colors are poor: working and running labels are barely visible, while the waiting labels stand out as a patch inside tabs. Only a state that needs a decision from the operator should draw attention, and a state that resolves itself should not flash.
 
 Behavior:
-- The status line no longer prints the state of the windows or panes (`STATE_LINE`, `PANE_STATE_LINE` in `src/tmuxctl.py` leave the status text); working and running states stay visible only in tabs, pane titles and window titles.
-- While a window or pane waits for the operator (`confirm`, `reply`), the status line shows a card to the left of the prefix key hint, such as `run: confirm` or `agent: reply`: the whole card in yellow with a padding on both sides, drawn like the prefix mark (`PREFIX_NAME_MARK`). No card when nothing waits. If several states wait at once, one card per state in a row.
-- Tab and pane title labels of working states (`working`, `running`) get a readable but calm style (`WORKING_STATE_STYLE`), not the barely visible comment color; waiting labels keep standing out. Pick the colors in this task and keep them consistent with the pane title styling.
+- The status line no longer prints the state of the windows or panes (`STATE_LINE`, `PANE_STATE_LINE` in `src/tmuxctl.py` leave the status text); the states stay visible only in tabs, pane titles and window titles.
+- While the run window or pane waits for a decision (`confirm`), the status line shows the card `run: confirm` to the left of the prefix key hint: the whole card in yellow with a padding on both sides, drawn like the prefix mark (`PREFIX_NAME_MARK`). `reply`, `working` and `running` show no card; no card when nothing waits for a decision.
+- Tab and pane title labels of every state (`working`, `running`, `confirm`, `reply`) carry no colors of their own: they are drawn in the text style of their tab or title. Yellow appears only in the confirm card.
 - A `confirm` that resolves by itself is not a card: this relies on the longer phase grace of `B22`, nothing else changes there.
 
 Acceptance criteria:
-- Tests in `tests/test_tmuxctl.py` cover: no state text in the status line, the card for `confirm` and for `reply`, no card for `working` and `running`, several waiting states in a row, and the new label styles in tabs and pane titles.
+- Tests in `tests/test_tmuxctl.py` cover: no state text in the status line, the card for `confirm`, no card for `reply`, `working` and `running`, and state labels in tabs and pane titles drawn in the tab or title style without own colors.
 - README state list, colors and `--help` rows change together; `tests/test_readme.py` passes.
 - `python3 -m unittest discover -s tests` passes.
 

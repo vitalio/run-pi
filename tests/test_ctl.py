@@ -370,8 +370,8 @@ class TmuxUiTest(unittest.TestCase):
         for name, style in (("window-status-format", tmuxctl.TAB_STYLE),
                             ("window-status-current-format", tmuxctl.CURRENT_TAB_STYLE)):
             with self.subTest(option=name):
-                # The tab style, then again after the state label to restore it.
-                self.assertEqual(opts[name].count("#[%s]" % style.replace(",", " ")), 2)
+                # The tab style once: the state label inside it keeps that style.
+                self.assertEqual(opts[name].count("#[%s]" % style.replace(",", " ")), 1)
 
     def test_look_xclip_binds_drag_copy(self):
         binds = [c[3:] for c in self.look(True) if c[3] == "bind-key"]
