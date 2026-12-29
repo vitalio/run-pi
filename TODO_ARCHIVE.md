@@ -1,3 +1,36 @@
+### ✅ [DONE] F70: Add a label setting to replace the run-pi name shown in the session
+
+> - **Note:** 2026-12-29, review passed: label shown in status line, menu title, quit prompt and exit message; escaped per tmux expansion; invalid values fail at launch; tests and checks pass; released v0.39.0
+
+Wish: a wrapper that launches run-pi can show its own name instead of `run-pi` in the places the operator sees inside the session; the session suffix stays.
+
+Agreed: setting `label` (flag `--label TEXT`, config key `label`, default `run-pi`), read on the host like the other settings; the container socket protocol carries no settings action. The tmux session name (`run-pi-<session>` in `src/tmuxctl.py`, also the server socket name and every `-t` target) does not change; only displayed text does.
+
+Places that show the name today and take the label:
+- Status line left part: `status-left` is ` #S | ` (the tmux session name); it becomes the label followed by `-<session>` (for example `my-agent-s2267`), and `status-left-length` follows the text length.
+- Menu title: `display-menu -T run-pi`.
+- Quit confirmation text: `Quit run-pi and stop the agent? (y/n)`.
+- First line of the key help (`ctl_help_text` in `src/ctl.py`): `run-pi key bindings (tmux, host only)`.
+- The tmux window exit message `run-pi: exited with ...` (`src/tmuxctl.py`).
+
+Stay `run-pi` (program identity, not branding): command line errors and warnings on stderr, `--help`, the tool messages `run-pi: ...` the extension returns to the agent (`src/ext/run_tool.js`), temporary directory prefixes.
+
+Value rules: text is shown literally, so `#` is escaped for tmux formats; control characters and newlines are rejected with a clear error; an empty value is an error; the maximum length is checked against a stated limit and fails at launch with a message instead of being cut silently. The value reaches `ctl` and the menu commands the same way the key settings do, so the menu and the quit confirmation use it too.
+
+Affected: `src/config.py` (`SCHEMA`), `src/cli.py` (flag, help row, config-source parity), `src/tmuxctl.py` (status-left, menu title, quit text, exit message), `src/ctl.py` (help heading, `config` output), README tables and the status line paragraph, `docs/adr/0001-architecture.md`, tests; README parity tests pass.
+
+Acceptance criteria:
+- With `--label X` the status line, the menu title, the quit confirmation, the help heading and the exit message show `X`; without it everything shows `run-pi` as before.
+- The status line still ends the name with the session suffix; a label with `#`, spaces or non-ASCII text (`café`) is shown literally; invalid values fail at launch with an explicit error.
+- Session names, sockets and `ctl -s` binding are unchanged; `ctl config` shows `label` with its source.
+- The repository verification commands and the test suite pass.
+
+- Decision (agreed with the user): the key help heading is out of scope; since F71 the compact help has no heading with the name, so there is nothing to replace, and the `run-pi --help` pointer stays as program identity.
+
+- Bump: MINOR
+
+---
+
 ### ✅ [DONE] B20: Clear the wait clock before the step result is sent to the agent
 
 > - **Note:** 2026-12-29, Review passed: clock cleared before reply; 200x class loop, full suite and checks pass; released as PATCH
@@ -411,23 +444,7 @@ Acceptance criteria:
 
 ---
 
-### ✅ [DONE] F57: Status bar look: tab separators, key letter backgrounds, no expanded glyph
-
-> - **Note:** 2026-12-29, review passed: separators, no expanded glyph, key backgrounds; tests pass; released v0.29.1
-
-Wish: tabs in the tmux status bar merge into one block (in `split` all inactive tabs share one background), the key letters of the hint are hard to read, and the expanded-tab glyph adds visual noise.
-
-Affected: `src/tmuxctl.py` (`EXPANDED_GLYPH`, `_TAB_LABEL`, `TAB_FORMAT`, `CURRENT_TAB_FORMAT`, `SPLIT_TAB_FORMAT`, the `window-status-separator` option, `PREFIX_KEY_MARK`, `PREFIX_KEY_STYLE`, `HINT_KEY_STYLE`), the README sections on tabs and key hints, tests in `tests/test_tmuxctl.py`.
-
-Acceptance criteria:
-- A thin line (`│`) in a muted palette color on the bar background sits between every two neighboring tabs, in both layouts (window tabs in `tabs`, pane tabs in `split`).
-- An expanded tab has no glyph; a collapsed tab keeps the low bar (`▁`); the active and inactive tab styles stay as they are.
-- Each key letter of the hint has a background: a calm one (palette current-line color) while the tmux prefix is not held, a bright one with dark text while it is held; the prefix name label stays as it is.
-- All colors come from the existing palette constants; README describes the new look.
-- The repository verification commands and the test suite pass.
-
----
-
+- ✅ [DONE] F57: Status bar look: tab separators, key letter backgrounds, no expanded glyph — *2026-12-29, review passed: separators, no expanded glyph, key backgrounds; tests pass; released v0.29.1*
 - ✅ [DONE] B17: Unreachable socket test waits for the full connect retry limit — *2026-12-29, review passed: short connect limit (0.3 s), fake server stops with the harness, test now ~0.3 s, suite passes (375 tests). No release: only tests changed*
 - ✅ [DONE] F54: Three tab states shared by both layouts and a more visible prefix bar — *2026-12-28, Review passed: tests green, build check clean, docs and help agree; released as a minor bump* · depends: `F27`
 - ✅ [DONE] F27: Pane zoom in the split layout with the host shell tab — *2026-12-28, review passed: zoom_key/zoom_chord bind resize-pane -Z in split only; hints, help popup, --help, README and tests consistent; 370 tests pass* · depends: `F50`, `F56`
