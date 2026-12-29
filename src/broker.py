@@ -233,10 +233,11 @@ class Broker:
             result = {"ok": False, "error": str(exc)}
         except Exception:
             result = {"ok": False, "error": "internal error"}
-        self._reply(conn, result)
         if action not in (None, "state"):
-            # The result is with the agent: the model works again.
+            # The result goes to the agent: the model works again. The clock
+            # stops before the reply so a caller holding it never sees it.
             self._wait_end()
+        self._reply(conn, result)
 
     # -- display state ----------------------------------------------------
     def _mark(self, window, state):

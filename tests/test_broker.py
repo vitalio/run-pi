@@ -603,6 +603,26 @@ class BrokerWaitClockTest(BrokerCase):
         self.assertGreater(seen[0], 1.0)
         self.assertIsNone(self.wait())
 
+    def check_cleared_at_reply(self, **patch):
+        self.start()
+        at_reply = []
+        send = self.broker._reply
+
+        def spy(conn, doc):
+            at_reply.append(self.wait())
+            send(conn, doc)
+
+        with mock.patch.object(self.broker, "run_step", **patch), \
+                mock.patch.object(self.broker, "_reply", side_effect=spy):
+            self.call()
+        self.assertEqual(at_reply, [None])
+
+    def test_clock_is_cleared_before_the_result_is_sent(self):
+        self.check_cleared_at_reply(return_value={"ok": True})
+
+    def test_clock_is_cleared_before_a_failed_result_is_sent(self):
+        self.check_cleared_at_reply(side_effect=runcli.RunError("boom"))
+
     def test_failed_step_request_clears_the_clock(self):
         self.start()
         with mock.patch.object(self.broker, "run_step",

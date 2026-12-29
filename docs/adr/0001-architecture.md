@@ -295,7 +295,8 @@ Starting a session with a card and a machine-readable result needs
 - Wait clock: the broker writes the epoch time of the last model answer to
   `wait-since` in the host state directory when a step request arrives
   (restarting it) or the agent reports `reply` (kept if already running), and
-  removes it once the step result is sent back, at `idle`, and at bind.
+  removes it just before the step result is sent back (so a caller holding
+  the result never sees a stale clock), at `idle`, and at bind.
   `ctl status` prints the elapsed time (`m:ss`, `h:mm:ss` from one hour) on
   every status refresh, so the socket protocol and the config gain nothing; a tmux
   option would need the broker to rewrite it every second, and tmux formats
