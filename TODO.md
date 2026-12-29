@@ -1,6 +1,6 @@
-### 🎯 [NEXT] B19: A click on a pane title in split does not select the pane
+### 🔎 [REVIEW] B19: A click on a pane title in split does not select the pane
 
-> - **Note:** Bump: PATCH
+> - **Note:** Pane titles stay on top; README documents that tmux 3.4 sends no mouse event for a top title click
 
 Problem: in `split` a click on the title of a pane (its top border line) does not move the focus to that pane. `src/tmuxctl.py` binds the tab click (`MouseDown1Status`) and `MouseDragEnd1Pane` only; no binding exists for a click on the pane border (`MouseDown1Border`). Whether tmux has a default action for that click is not verified.
 
@@ -14,6 +14,15 @@ Acceptance criteria:
 - In `split` a click on a pane title selects that pane; a click on the already active pane changes nothing.
 - Dragging a border still resizes; copy-mode selection with the mouse still works.
 - README describes the click; the repository verification commands and the test suite pass.
+
+Live findings (tmux 3.4, side-by-side split, `pane-border-status top`, mouse on):
+- No default `MouseDown1Border` binding exists; only `MouseDrag1Border resize-pane -M`.
+- A click on the top title line (row 0) fires no key event at all: neither `MouseDown1Border` nor `MouseDown1Pane` nor `MouseDown1Status` bindings run, so no binding can select the pane there.
+- Only the vertical divider column fires `MouseDown1Border`, with `mouse_pane` (`=`) set to the left pane.
+- With `pane-border-status bottom` a click on a title line fires `MouseDown1Border` with `mouse_pane` set to the pane owning that title, so `select-pane -t =` would work there.
+- Open question: move titles to the bottom, or keep them on top and record the tmux limitation.
+
+Decision (operator): keep the pane titles on top and document the tmux limitation in the README paragraph on panes and tabs; no new mouse binding, because a top title click reaches no binding in tmux 3.4.
 
 ---
 

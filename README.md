@@ -271,9 +271,11 @@ pane borders carry the titles `agent` and `run` with the same state labels as
 the tabs (`[running]`, `[confirm]`, `[reply]`). The title of the active pane
 is styled like the active tab (bold dark text on purple `#bd93f9`), the other
 title like an inactive tab (on `#44475a`); both border lines stay `#44475a`
-whatever the focus. Focus switching, the hold key and goto select panes by
-their tmux pane ids instead of windows. The width for
-`layout = auto` is checked once at launch; a later resize keeps the layout.
+whatever the focus. A click on a pane title selects nothing: tmux (checked
+with 3.4) sends no mouse event for the title line above side-by-side panes, so
+a pane is selected by its tab or a click inside it. Focus switching, the hold
+key and goto select panes by their tmux pane ids instead of windows. The width
+for `layout = auto` is checked once at launch; a later resize keeps the layout.
 
 With `shell = on` (the default) a third tab `shell` runs the operator
 login shell (`SHELL`, else the account shell, started with `-l`) on the
