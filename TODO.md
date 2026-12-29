@@ -1,4 +1,4 @@
-### 🎯 [NEXT] F69: Show help and settings in a scrollable, closable, styled popup
+### 🔵 [WIP] F69: Show help and settings in a scrollable, closable, styled popup
 
 > - **Depends on:** `F67`
 
@@ -20,6 +20,29 @@ Acceptance criteria:
 - Text has margins on all sides and Markdown-style headings and key names; with `NO_COLOR` set or without a TTY the plain text stays readable and unchanged in content.
 - Without `less` the popups still open and close with Enter.
 - `ctl help` and `config` keep printing the same content to a pipe; README describes the viewer and the close key; the repository verification commands and the test suite pass.
+
+---
+
+### 🎯 [NEXT] D10: Design: attention notifications that work for every terminal and OS
+
+Wish: when the agent needs the operator (the run window waits for a decision, or the model waits for a reply) the operator is told outside the tmux window: by the title or bell state of the terminal tab, and by an OS notification. The solution must not depend on one terminal, one OS or a local session, so it works for all users, including a session reached over ssh.
+
+Today: `bell_confirm` and `bell_reply` write a BEL to the pane tty (`src/tmuxctl.py`, `src/broker.py`); whether the bell reaches the outer terminal and marks its tab depends on the terminal and the tmux `bell-action`, not verified. The private tmux server sets no outer terminal title (no `set-titles`), and nothing sends an OS notification.
+
+Candidate channels (each independent, each off or on by a host-side setting, none required):
+- Terminal title through tmux `set-titles` with a format carrying the state and the label; works wherever the terminal accepts a title and travels over ssh.
+- The existing bell, with a check of what actually reaches the outer terminal.
+- Terminal notification sequences through tmux passthrough; depends on the terminal and the tmux version.
+- A host-side notify command run by run-pi on each transition into `confirm` or `reply`, with the state, the label and the session in its environment; the caller chooses the program, so run-pi stays independent of any OS or desktop (`AGENTS.md`). It runs where run-pi runs, so over ssh it does not reach the operator desk; the design must say how the other channels cover that case.
+
+Constraints:
+- Settings only from the host (flags, config); the container socket protocol never carries a settings action.
+- Default behavior unchanged; no presets or role names in run-pi.
+- One notification per transition, not per status tick; the notify command is run without a shell string built from untrusted text and with a time limit.
+
+Open questions to settle: one `notify` setting with a channel list against separate keys, and how it relates to `bell_confirm` and `bell_reply`; per-state choice (`confirm` and `reply`); title format and what clears it; the notify command contract (argv or shell, environment names, exit status, timeout, failure reporting); behavior over ssh; what live checks prove each channel in common terminals (a table of observed results goes into the ADR).
+
+Outcome: an ADR in `docs/adr/` with the agreed channels, settings and contract, and follow-up implementation tasks (code, tests, README and `--help` rows together).
 
 ---
 
