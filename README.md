@@ -85,8 +85,8 @@ run-pi --update --check
 | `ctl -s S sticky [on\|off]` | Hold every step on/off; no argument toggles. |
 | `ctl -s S set NAME [on\|off]` | Switch auto_start, auto_end, auto_reopen, focus or lock for this session only; no argument toggles (auto_end uses auto_end_bytes, or 20000 (<20KB) when it is 0; lock icon follows the active window or pane). |
 | `ctl -s S menu` | Open the session menu with live state (menu key); takes the key flags, --menu-items, the --auto-* flags and --focus. |
-| `ctl -s S help` | Print the key help (menu Help entry; takes --hold-key/--menu-key). |
-| `ctl -s S config` | Print the settings like 'config'; a value changed from the menu shows the source session (menu Settings entry; takes --KEY VALUE flags). |
+| `ctl -s S help` | Print the key help (menu Help entry; takes --hold-key/--menu-key; a leading --popup shows it in the popup viewer). |
+| `ctl -s S config` | Print the settings like 'config'; a value changed from the menu shows the source session (menu Settings entry; takes --KEY VALUE flags; a leading --popup shows it in the popup viewer). |
 | `--update [--check\|--force]` | Replace this executable with the latest release. --check only reports (exit 10 when an update exists); --force reinstalls. |
 | `--uninstall [--purge]` | Remove this executable; --purge also deletes the state directory and the config file. |
 
@@ -244,6 +244,17 @@ popup opens), `default`, or `session` (changed from the menu for this
 session). `run-pi config [options]` prints the same table on the host without
 a session. Only config keys are printed; tokens and environment values never
 appear.
+
+The help popup (help key or menu entry) and the Settings popup share one
+viewer (`ctl help --popup`, `ctl config --popup`): the text gets a margin on
+every side, headings in bold purple (`#bd93f9`), key names in cyan
+(`#8be9fd`) with aligned descriptions, and is paged by `less -R`. Arrows,
+PgUp/PgDn and the mouse wheel scroll, typed characters are not echoed, and
+`q` closes the popup; the bottom line always reads
+`q close | arrows, PgUp/PgDn, wheel scroll` in dark text on cyan, also for a
+short text. `NO_COLOR` keeps the layout without colors. Without `less` in
+`PATH` the text is followed by `Press Enter to close` and Enter closes the
+popup. To a pipe both commands print the plain text unchanged.
 
 The status line uses the Dracula palette: a dark bar (`#282a36`) with light
 text (`#f8f8f2`) and tabs in three states, the same in both layouts: the

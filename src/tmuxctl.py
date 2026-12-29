@@ -240,8 +240,6 @@ class TmuxError(Exception):
     """A tmux call failed; the message is short and safe to print."""
 
 
-# Shell tail of a popup command: keep the output until Enter.
-CLOSE_PROMPT = "; printf 'Press Enter to close'; read -r _"
 ACTION_LABELS = {"hold": "pause", "goto": "goto", "interrupt": "interrupt", "help": "help",
                  "menu": "menu", "quit": "quit", "shell": "shell", "zoom": "zoom",
                  "lock": "lock"}
@@ -443,6 +441,18 @@ def confirm_command(prompt, commands):
     return ["confirm-before", "-p", prompt, _chain(commands, quoted=True)]
 
 
+def help_popup(ctl, settings):
+    """`display-popup` argv of the key help in the viewer (`ctl help --popup`)."""
+    return ["display-popup", "-E",
+            shlex.join(list(ctl) + ["help", "--popup"] + list(key_flags(settings)))]
+
+
+def settings_popup(ctl, settings):
+    """`display-popup` argv of the settings in the viewer (`ctl config --popup`)."""
+    return ["display-popup", "-E", "-w", "90%", "-h", "90%",
+            shlex.join(list(ctl) + ["config", "--popup"] + list(settings_flags(settings)))]
+
+
 def quit_command(tmux):
     return confirm_command("Quit run-pi and stop the agent? (y/n)",
                            [["kill-session", "-t", tmux.name]])
@@ -606,7 +616,6 @@ class Tmux:
             return "run-shell -b " + shlex.quote(self._quiet([sh(*cmd), reopen]))
         hold = [("run-shell", "-b", self._quiet([sh("hold", *self.tmux_flags())])),
                 self.expand_command(WINDOW_RUN)]
-        popup = sh("help", *key_flags(settings)) + CLOSE_PROMPT
         goto = sh("goto", *self.tmux_flags())
         commands = {
             "hold": _chain(hold, quoted=True),
@@ -618,9 +627,8 @@ class Tmux:
             "auto_reopen": switch("set", "auto_reopen", "toggle", *launch),
             "focus": switch("set", "focus", "toggle", *launch),
             "lock": switch("set", "lock", "toggle", *self.tmux_flags()),
-            "settings": shlex.join(("display-popup", "-E", "-w", "90%", "-h", "90%",
-                                    sh("config", *settings_flags(settings)) + CLOSE_PROMPT)),
-            "help": shlex.join(("display-popup", "-E", popup)),
+            "settings": shlex.join(settings_popup(ctl, settings)),
+            "help": shlex.join(help_popup(ctl, settings)),
             "quit": shlex.join(quit_command(self)),
         }
         shortcuts = dict(MENU_SHORTCUTS, hold=_shortcut(settings["hold_key"], "p"),
@@ -653,13 +661,12 @@ class Tmux:
         ]
         if settings["prefix"]:
             cmds.append(self.argv("set-option", "prefix", settings["prefix"]))
-        popup = sh("help", *key_flags(settings)) + CLOSE_PROMPT
         actions = {"hold": _chain(hold, bound=True),
                    "goto": ["run-shell", "-b", self._quiet([sh("goto", *self.tmux_flags())])],
                    "interrupt": self.interrupt_command(sh("interrupt")),
                    "lock": ["run-shell", "-b",
                             self._quiet([sh("set", "lock", "toggle", *self.tmux_flags())])],
-                   "help": ["display-popup", "-E", popup],
+                   "help": help_popup(ctl, settings),
                    "menu": ["run-shell", "-b", self._quiet([sh("menu", *self.menu_flags(settings, ctl))])],
                    "quit": quit_command(self)}
         if settings["shell"] == "on":

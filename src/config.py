@@ -3,6 +3,8 @@ import configparser
 import os
 import re
 
+from textdoc import doc_heading, doc_row, doc_text, plain_text  # build: local
+
 SECTION = "default"
 # Entries of the interactive tmux menu, in menu order.
 MENU_ITEMS = ("hold", "goto", "interrupt", "hold_all", "auto_start", "auto_end",
@@ -255,6 +257,11 @@ def raw_value(value):
 
 
 def settings_report(settings, live=None):
+    """Plain text of `settings_doc`."""
+    return plain_text(settings_doc(settings, live))
+
+
+def settings_doc(settings, live=None):
     """The config file path, then every config key with its source and value.
 
     `live` (the settings with per-session overrides applied) shows values the
@@ -267,11 +274,12 @@ def settings_report(settings, live=None):
     if not os.path.exists(path):
         where += ", not found"
     width = max(map(len, SCHEMA)) + 2
-    lines = ["config file: %s (%s)" % (path, where), "",
-             "KEY".ljust(width) + "SOURCE".ljust(9) + "VALUE"]
+    doc = [doc_heading("config file: %s (%s)" % (path, where)), doc_text(),
+           doc_heading("KEY".ljust(width) + "SOURCE".ljust(9) + "VALUE")]
     for key in SCHEMA:
         value, source = settings[key], sources[key]
         if live is not None and live[key] != value:
             value, source = live[key], "session"
-        lines.append(key.ljust(width) + source.ljust(9) + (raw_value(value) or "none"))
-    return "\n".join(lines) + "\n"
+        doc.append(doc_row(key.ljust(width) + source.ljust(9) + (raw_value(value) or "none"),
+                           key))
+    return doc

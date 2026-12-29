@@ -41,9 +41,11 @@ _COMMANDS = [
      "20000 (<20KB) when it is 0; lock icon follows the active window or pane)."),
     ("ctl -s S menu", "Open the session menu with live state (menu key); takes the key flags, "
      "--menu-items, the --auto-* flags and --focus."),
-    ("ctl -s S help", "Print the key help (menu Help entry; takes --hold-key/--menu-key)."),
+    ("ctl -s S help", "Print the key help (menu Help entry; takes --hold-key/--menu-key; "
+     "a leading --popup shows it in the popup viewer)."),
     ("ctl -s S config", "Print the settings like 'config'; a value changed from the "
-     "menu shows the source session (menu Settings entry; takes --KEY VALUE flags)."),
+     "menu shows the source session (menu Settings entry; takes --KEY VALUE flags; "
+     "a leading --popup shows it in the popup viewer)."),
     ("--update [--check|--force]", "Replace this executable with the latest release. "
      "--check only reports (exit 10 when an update exists); --force reinstalls."),
     ("--uninstall [--purge]", "Remove this executable; --purge also deletes the state "

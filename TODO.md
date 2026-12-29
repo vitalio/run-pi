@@ -1,6 +1,7 @@
-### 🔵 [WIP] F69: Show help and settings in a scrollable, closable, styled popup
+### 🔎 [REVIEW] F69: Show help and settings in a scrollable, closable, styled popup
 
 > - **Depends on:** `F67`
+> - **Note:** Help and settings popups page a margined, palette-styled document through less -R (q closes, arrows/PgUp/PgDn/wheel scroll, close hint on the prompt line); Enter fallback without less; plain pipe output unchanged. Wheel verified live in a tmux 3.4 pane with less 590; inside display-popup not verified headless.
 
 Problem: the help and settings popups (`display-popup -E` with `CLOSE_PROMPT` in `src/tmuxctl.py`) print their text once and wait in `read -r _`: typed characters show up, the text does not scroll, only Enter closes the popup, nothing says how to leave, and the text from `ctl_help_text` (`src/ctl.py`) has no margins or formatting.
 
@@ -213,3 +214,11 @@ Acceptance criteria:
 - With `--help-file` the help popup and `ctl help` show the built-in help followed by the file text; without it nothing changes.
 - Invalid or missing files fail at launch with a clear message; the size limit and the behavior for a vanished file are covered by tests.
 - `ctl config` shows `help_file` with its source; the repository verification commands and the test suite pass.
+
+---
+
+### ⚪ [NEW] B20: Find the intermittent unit test failure in the full suite
+
+Problem: one full run of python3 -m unittest discover -s tests reported FAILED (failures=1) while the next five runs on the same tree passed; the failing test was not captured.
+Context: seen once while preparing a commit; the suite has timing-sensitive pty and broker tests.
+Impact: guarded commit and CI steps can abort at random.

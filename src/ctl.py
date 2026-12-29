@@ -7,7 +7,8 @@ import time
 
 from config import ConfigError, load_settings, state_dir  # build: local
 from config import BINDINGS, DEFAULT_AUTO_END_BYTES, KEY_NAMES  # build: local
-from config import SCHEMA, settings_report  # build: local
+from config import SCHEMA, settings_doc  # build: local
+from textdoc import doc_heading, doc_row, doc_text, plain_text  # build: local
 from tmuxctl import AUTO_MARK, Tmux, TmuxError, parse_panes, readable_key  # build: local
 from tmuxctl import elapsed_text  # build: local
 from launcher import Layout, LauncherError  # build: local
@@ -17,6 +18,7 @@ from runcli import LOCK_NAME, clear_lock, read_lock  # build: local
 from runcli import read_auto, read_wait, touch, write_auto  # build: local
 from runcli import effective_settings, write_option  # build: local
 from runcli import process_start_time, read_step_pid  # build: local
+from viewer import show_popup  # build: local
 
 COMMANDS = ("hold", "goto", "interrupt", "sticky", "set", "menu", "help", "status", "config")
 SWITCHES = ("auto_start", "auto_end", "auto_reopen", "focus", "lock")
@@ -26,8 +28,8 @@ STATUS_KEYS = AUTO_KEYS + ("auto_max_steps",)
 SWITCH_KEYS = AUTO_KEYS + ("focus",)
 MENU_KEYS = KEY_NAMES + ("menu_items",) + SWITCH_KEYS
 USAGE = ("usage: run-pi ctl -s SESSION hold | goto | interrupt | sticky [on|off|toggle] | "
-         "set NAME [on|off|toggle] | menu | help [--prefix K ...] | status | "
-         "config [--KEY VALUE ...]\n")
+         "set NAME [on|off|toggle] | menu | help [--popup] [--prefix K ...] | "
+         "status | config [--popup] [--KEY VALUE ...]\n")
 
 
 class CtlError(Exception):
@@ -199,10 +201,18 @@ def live_status_text(hold_dir, settings):
     return " ".join(t for t in (auto, status_text(hold_dir)) if t)
 
 
+def _setting_row(key, descr):
+    return doc_row("  %s   %s" % (key, descr), key)
+
+
 def ctl_help_text(settings):
+    return plain_text(ctl_help_doc(settings))
+
+
+def ctl_help_doc(settings):
     prefix = readable_key(settings["prefix"]) if settings["prefix"] else "none"
-    lines = ["run-pi key bindings (tmux, host only)",
-             "Press the prefix (%s), release, then the key:" % prefix]
+    doc = [doc_heading("run-pi key bindings (tmux, host only)"),
+           doc_text("Press the prefix (%s), release, then the key:" % prefix)]
     descr = {"hold": "pause: hold the next step and switch to the run window; "
                      "pressed again before the pause, it cancels the hold",
              "goto": "goto: select the window that needs attention (confirm, then reply)",
@@ -219,11 +229,13 @@ def ctl_help_text(settings):
                      "and follows it; auto-focus stops switching) until pressed again"}
     for action, key_name, chord_name in BINDINGS:
         key = settings[key_name]
-        lines.append("  %s %s" % (readable_key(key) if key else "disabled", descr[action]))
-    chords = ["  %s %s" % (readable_key(settings[c]), descr[a]) for a, _, c in BINDINGS if settings[c]]
+        name = readable_key(key) if key else "disabled"
+        doc.append(doc_row("  %s %s" % (name, descr[action]), name))
+    chords = [(readable_key(settings[c]), descr[a]) for a, _, c in BINDINGS if settings[c]]
+    chords = [doc_row("  %s %s" % (name, text), name) for name, text in chords]
     if chords:
-        lines += ["", "Chords (no prefix):"] + chords
-    lines += ["",
+        doc += [doc_text(), doc_heading("Chords (no prefix):")] + chords
+    footer = ["",
               "Pause makes run-block wait for Enter even when auto-confirm applies.",
               "Interrupt sends SIGINT to the run process of the running step (run 0.79.0 "
               "or newer stops the step); Ctrl+C in the run pane does the same and no "
@@ -237,15 +249,18 @@ def ctl_help_text(settings):
               "The status line lights an orange auto indicator while auto-start or "
               "auto-end is on; the menu shows the live settings.",
               "",
-              "Approval settings (config keys, printed at launch):",
-              "  auto-start: off | clean   off asks at every START STEP; clean skips "
-              "Enter when there are no findings.",
-              "  auto-end: off | <50KB   END STEP is confirmed automatically "
-              "when the output is within the limit (KB = 1000 bytes, MB = 1000 KB; "
-              "other sizes in bytes, e.g. <1500B).",
-              "  auto-reopen: off | on   on reopens a completed session without asking.",
-              "  auto-max: N steps   after N auto-confirmed steps in a row every step "
-              "is held.",
+              doc_heading("Approval settings (config keys, printed at launch):"),
+              _setting_row("auto-start: off | clean",
+                           "off asks at every START STEP; clean skips "
+                           "Enter when there are no findings."),
+              _setting_row("auto-end: off | <50KB",
+                           "END STEP is confirmed automatically "
+                           "when the output is within the limit (KB = 1000 bytes, MB = 1000 KB; "
+                           "other sizes in bytes, e.g. <1500B)."),
+              _setting_row("auto-reopen: off | on",
+                           "on reopens a completed session without asking."),
+              _setting_row("auto-max: N steps",
+                           "after N auto-confirmed steps in a row every step is held."),
               "Tab labels and the status line show [running], [confirm] (the run window "
               "waits for you) or [reply] (the model waits for you in the chat); "
               "config keys bell_confirm and bell_reply ring the tab.",
@@ -279,7 +294,7 @@ def ctl_help_text(settings):
               "The words lock, zoom, shell and pause are highlighted in bold dark text "
               "on cyan while the focus lock is on, the active pane is zoomed, the shell "
               "is open, or a pause is requested and has not happened yet."]
-    return "\n".join(lines) + "\n"
+    return doc + [n if isinstance(n, tuple) else doc_text(n) for n in footer]
 
 
 def _flags(rest, keys, extra=()):
@@ -318,12 +333,25 @@ def _status_command(session, rest, env, out):
     out.write(live_status_text(_hold_dir(env, session), settings) + "\n")
 
 
+def _popup_flag(rest):
+    """(popup, rest): a leading `--popup` asks for the popup viewer."""
+    return (True, rest[1:]) if rest[:1] == ["--popup"] else (False, rest)
+
+
+def _show(doc, popup, env, out):
+    if popup:
+        show_popup(doc, env, out)
+    else:
+        out.write(plain_text(doc))
+
+
 def _config_command(session, rest, env, out):
     """Settings with sources; menu changes of a running session show as `session`."""
+    popup, rest = _popup_flag(rest)
     settings = load_settings(env, _flags(rest, SCHEMA))
     hold_dir = Layout({"state_dir": state_dir(env)}, session).hold
     live = effective_settings(settings, hold_dir) if os.path.isdir(hold_dir) else None
-    out.write(settings_report(settings, live))
+    _show(settings_doc(settings, live), popup, env, out)
 
 
 def _menu_command(session, rest, env):
@@ -349,7 +377,8 @@ def ctl_main(argv, env, out=None):
             raise CtlError(USAGE.strip())
         session, cmd, rest = args[1], args[2], args[3:]
         if cmd == "help":
-            out.write(ctl_help_text(load_settings(env, _flags(rest, KEY_NAMES))))
+            popup, rest = _popup_flag(rest)
+            _show(ctl_help_doc(load_settings(env, _flags(rest, KEY_NAMES))), popup, env, out)
             return 0
         if cmd == "set":
             _set_command(session, rest, env, out)

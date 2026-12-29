@@ -13,7 +13,7 @@ import sys
 ROOT = os.path.dirname(os.path.abspath(__file__))
 OUTPUT = os.path.join(ROOT, "run-pi")
 # dependency order
-MODULES = ("config", "runcli", "protocol", "scriptview", "replay", "broker", "tmuxctl", "launcher", "ctl", "selfmgmt", "cli")
+MODULES = ("textdoc", "config", "runcli", "protocol", "scriptview", "replay", "broker", "tmuxctl", "viewer", "launcher", "ctl", "selfmgmt", "cli")
 LOCAL_MARK = "# build: local"
 EXT_RE = re.compile(r"^EXT_SOURCE = None  # build: ext-source$", re.M)
 VERSION_RE = re.compile(r'^VERSION = "[^"]*"  # build: version$', re.M)

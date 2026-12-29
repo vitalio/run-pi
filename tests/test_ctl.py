@@ -270,6 +270,7 @@ class TmuxUiTest(unittest.TestCase):
         self.assertEqual(hold[sep + 1:], ["select-window", "-t", "run-pi-S1:run"])
         (help_,) = self.find(cmds, "bind-key", "h")
         self.assertEqual(help_[5:7], ["display-popup", "-E"])
+        self.assertEqual(help_[7].count("ctl -s S1 help --popup --prefix C-b"), 1)
         (menu,) = self.find(cmds, "bind-key", "m")
         self.assertEqual(menu[5:7], ["run-shell", "-b"])
         self.assertIn("ctl -s S1 menu ", menu[7])
@@ -397,9 +398,9 @@ class TmuxUiTest(unittest.TestCase):
         self.assertIn("sticky toggle", entries[3][2])
         self.assertIn(" set lock toggle --tmux tmux && ", entries[8][2])
         self.assertTrue(entries[9][2].startswith("display-popup -E -w 90% -h 90% "))
-        self.assertIn("ctl -s S1 config;", entries[9][2])
+        self.assertIn("ctl -s S1 config --popup", entries[9][2])
         self.assertTrue(entries[10][2].startswith("display-popup -E "))
-        self.assertIn("ctl -s S1 help", entries[10][2])
+        self.assertIn("ctl -s S1 help --popup", entries[10][2])
         self.assertTrue(entries[11][2].startswith("confirm-before"))
 
     def assert_interrupt(self, argv):
@@ -680,6 +681,16 @@ class HelpTabsTest(unittest.TestCase):
         text = ctl.ctl_help_text(defaults())
         self.assertEqual(text.count("third tab shell runs"), 1)
 
+    def test_help_doc_marks_headings_and_key_rows(self):
+        doc = ctl.ctl_help_doc(defaults())
+        headings = [line for kind, line, _ in doc if kind == "heading"]
+        self.assertEqual(headings, ["run-pi key bindings (tmux, host only)",
+                                    "Approval settings (config keys, printed at launch):"])
+        keys = [key for kind, _, key in doc if kind == "row"]
+        self.assertEqual(keys[:3], ["p", "g", "i"])
+        self.assertEqual(keys[-4:], ["auto-start: off | clean", "auto-end: off | <50KB",
+                                     "auto-reopen: off | on", "auto-max: N steps"])
+
 
 class SettingsViewTest(CtlCase):
     def rows(self, text):
@@ -705,6 +716,12 @@ class SettingsViewTest(CtlCase):
         self.assertEqual(code, 0)
         self.assertEqual({s for s, _ in self.rows(text).values()}, {"default"})
 
+    def test_popup_flag_to_a_pipe_prints_plain_text(self):
+        for cmd in ("help", "config"):
+            with self.subTest(cmd=cmd):
+                self.assertEqual(self.ctl("-s", "S1", cmd, "--popup"), self.ctl("-s", "S1", cmd))
+                self.assertEqual(self.ctl("-s", "S1", cmd, "--popup", "--popup")[0], 2)
+
     def test_config_rejects_unknown_flags(self):
         self.assertEqual(self.ctl("-s", "S1", "config", "--bogus", "1")[0], 2)
 
@@ -712,8 +729,9 @@ class SettingsViewTest(CtlCase):
         settings = config.load_settings(self.env, {"model": "m", "extensions": "/a.js\n/b.js"})
         (entry,) = [e for e in tmuxctl.Tmux("S1").menu_command(settings, ["ctl"])
                     if "ctl config" in e]
-        inner = shlex.split(shlex.split(entry)[-1].split(";")[0])
-        self.assertEqual(inner, ["ctl", "config", "--model", "m", "--extensions", "/a.js,/b.js"])
+        inner = shlex.split(shlex.split(entry)[-1])
+        self.assertEqual(inner, ["ctl", "config", "--popup", "--model", "m",
+                                 "--extensions", "/a.js,/b.js"])
         code, text = self.ctl("-s", "S1", *inner[1:])
         self.assertEqual(code, 0)
         rows = self.rows(text)
