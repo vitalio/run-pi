@@ -1,21 +1,3 @@
-### 🔎 [REVIEW] F73: Mute the bottom hint bar color in the help popup
-
-> - **Note:** Hint bar is light text #f8f8f2 on muted gray #44475a (contrast ~8:1, was dark text on muted cyan, hard to read); key names stay bright cyan; live check on dark and light themes still to be done by the reviewer
-
-Problem: in the popup viewer (`ctl help --popup`, `ctl config --popup`) the bottom hint line (`q close | arrows, ...`, the `less` prompt) is drawn as dark text on bright cyan (`-DP` colors in `src/viewer.py`), which is too loud. The key names in the text are fine.
-
-Change: the prompt background uses a muted shade of the palette cyan (`DRACULA_MUTED_CYAN` in `src/tmuxctl.py`); `KEY_SGR`, headings and `HINT_ACTIVE_STYLE` stay unchanged. No new setting.
-
-Acceptance criteria:
-- The hint bar is readable on a dark terminal theme (live check, and a note of the result on a light theme next to `B15`).
-- `NO_COLOR` and non-TTY output are unchanged.
-- `tests/test_viewer.py` covers the prompt color; the README popup viewer description is updated together.
-- `python3 -m unittest discover -s tests`, `bash -n install.sh`, `shellcheck -S warning install.sh`, `python3 build.py --check` pass.
-
-- Bump: PATCH
-
----
-
 ### 🎯 [NEXT] D10: Design: attention notifications that work for every terminal and OS
 
 Wish: when the agent needs the operator (the run window waits for a decision, or the model waits for a reply) the operator is told outside the tmux window: by the title or bell state of the terminal tab, and by an OS notification. The solution must not depend on one terminal, one OS or a local session, so it works for all users, including a session reached over ssh.
@@ -76,7 +58,7 @@ Problem (not verified): README says the script view is highlighted by `pygmentiz
 
 Required first: check the output on a light theme; if confirmed, agree on a fix (for example a configurable style or no highlighting) before scoping.
 
-F73: popup key names use the muted cyan `#5f9fb0`; check their readability on a light theme together with this task.
+F73: the popup hint bar uses fixed light text on a gray bar (theme independent), but the popup key names use bright cyan `#8be9fd` without a background; check their readability on a light theme together with this task.
 
 ---
 
@@ -111,3 +93,9 @@ Open questions to settle:
 - How it relates to the dashboard idea and to the `ALLOWED_KEYS` rules in `src/protocol.py`.
 
 Outcome: an ADR in `docs/adr/` with the agreed contract and follow-up tasks.
+
+---
+
+### ⚪ [NEW] F74: Live-check the popup hint bar colors
+
+Problem: the review of F73 could not view the popup in a live terminal. Check the hint bar (light text on gray) in the help and Settings popups on a dark and a light terminal theme and record the result; fix only if unreadable.

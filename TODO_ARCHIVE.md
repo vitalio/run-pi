@@ -1,3 +1,21 @@
+### ✅ [DONE] F73: Mute the bottom hint bar color in the help popup
+
+> - **Note:** 2026-12-29, review passed: hint bar light text on muted gray, tests/shellcheck/build check pass; live theme check not possible in review, light theme covered by B15
+
+Problem: in the popup viewer (`ctl help --popup`, `ctl config --popup`) the bottom hint line (`q close | arrows, ...`, the `less` prompt) is drawn as dark text on bright cyan (`-DP` colors in `src/viewer.py`), which is too loud. The key names in the text are fine.
+
+Change: the prompt background uses a muted shade of the palette cyan (`DRACULA_MUTED_CYAN` in `src/tmuxctl.py`); `KEY_SGR`, headings and `HINT_ACTIVE_STYLE` stay unchanged. No new setting.
+
+Acceptance criteria:
+- The hint bar is readable on a dark terminal theme (live check, and a note of the result on a light theme next to `B15`).
+- `NO_COLOR` and non-TTY output are unchanged.
+- `tests/test_viewer.py` covers the prompt color; the README popup viewer description is updated together.
+- `python3 -m unittest discover -s tests`, `bash -n install.sh`, `shellcheck -S warning install.sh`, `python3 build.py --check` pass.
+
+- Bump: PATCH
+
+---
+
 ### ✅ [DONE] L3: Add CI test and shell-lint commands to AGENTS.md verification
 
 > - **Note:** 2026-12-29, Review passed: AGENTS.md verification matches CI checks; unit tests, bash -n, shellcheck, build check and todo --check pass. No release: only AGENTS.md and backlog changed, no shipped deliverables.
@@ -421,22 +439,7 @@ Acceptance criteria:
 
 ---
 
-### ✅ [DONE] F58: Auto-focus always switches and scrolls the target to the bottom
-
-> - **Note:** 2026-12-29, Review passed: focus and goto select the target and leave copy mode; manual never switches; tests, build check pass
-
-Wish: with `focus = auto` the broker always shows the window or pane that waits for the operator, and the operator sees the newest output there.
-
-Affected: `focus_command`, `expand_command`, `_place_command` and `select` in `src/tmuxctl.py`, `_focus` in `src/broker.py`, the focus help rows in `src/cli.py` and `src/ctl.py`, the README focus sections, the attention statement in `docs/adr/0001-architecture.md`, tests in `tests/test_tmuxctl.py` and `tests/test_broker.py`.
-
-Acceptance criteria:
-- With `focus = auto` the broker switch also selects the target while the shell is expanded in `split`; the exception where only the left place switches without selecting is removed, and help, README and ADR say so.
-- Whenever the broker or the goto key brings a window or pane to the front, a target that is in copy mode leaves it, so its last line is visible.
-- `focus = manual` still never switches or scrolls.
-- The repository verification commands and the test suite pass.
-
----
-
+- ✅ [DONE] F58: Auto-focus always switches and scrolls the target to the bottom — *2026-12-29, Review passed: focus and goto select the target and leave copy mode; manual never switches; tests, build check pass*
 - ✅ [DONE] F62: Show the hint letter underlined and bold without a background in both prefix states — *2026-12-29, review passed: hint letter bold+underlined, no colors, same in both prefix states; tests and build check pass; PATCH release*
 - ✅ [DONE] F61: Keep the hint letter text color when the prefix is held, change only its background — *2026-12-29, review passed: hint letter keeps text color, bg #282a36 differs from held-prefix bar; tests and build check pass*
 - ✅ [DONE] B18: Launcher spawns one tmux process per command — *2026-12-29, review passed: one batched tmux call for post-pane commands, constant invocation count tested, failure aborts launch, suite green*
