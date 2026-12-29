@@ -61,16 +61,21 @@ A step with manual START and END rings twice, once per card. goto and
 - With `focus = auto`, `waiting` selects the run window or pane.
 - `running` after a confirmation leaves focus where it is, so the operator
   sees the output and END STEP appears in the same place without flicker.
-- When the call returns, focus goes back to the agent only if the broker
-  switched it during that call.
+- When the call returns, focus stays where it is; with `focus = auto` the
+  agent window or pane gets it only when the model waits for a reply
+  (`reply` state).
+- Automatic focus moves only when the operator has to act; nothing else
+  switches windows or panes or leaves copy mode. goto, the focus lock and
+  `focus = manual` are unchanged.
 
 ### Fallback
 
 If no event arrives within a short grace period after `run` starts (a single
 constant in the broker, on the order of 0.3 s; no setting), the broker
-assumes a `run` without the channel and behaves as before: `confirm`, bell,
-and focus to the run window until the call returns. Events that arrive later
-still update the label.
+assumes a `run` without the channel: `confirm` and bell, but no focus change,
+because starting `run` alone can take longer than the grace period, so an
+auto-confirmed step may report `running` only after it. Events that arrive
+later still update the label.
 
 ## Rejected alternatives
 
@@ -84,6 +89,9 @@ still update the label.
   as fragile as parsing output; the absence of events is enough.
 - Switching focus back to the agent during `running`: hides the output and
   flickers when END STEP follows.
+- Returning focus to the agent when the call returns: it takes the focus
+  and leaves copy mode while the operator reads or types, although nothing
+  needs an action.
 - A setting for the grace period: one more option without a real use.
 
 ## Consequences
@@ -91,7 +99,7 @@ still update the label.
 - Auto-confirmed steps show no `[confirm]`, ring no bell and do not take
   focus; the known limit in ADR 0001 and `README.md` goes away with a `run`
   that supports `RUN_BLOCK_PHASE_FD`.
-- With an older `run` the label and focus appear up to one grace period
-  later than today; otherwise behavior is unchanged.
+- With an older `run` the label appears up to one grace period later and a
+  waiting card no longer takes focus; goto still selects it.
 - `RunCli.reopen` moves from `subprocess.run` to the same pipe-reading wait
   as `RunCli.execute`.

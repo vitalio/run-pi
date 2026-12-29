@@ -10,6 +10,7 @@ import helpers
 import config
 import broker
 import runcli
+import tmuxctl
 from protocol import MAX_REQUEST_BYTES
 
 TOKEN = "tok-123"
@@ -19,7 +20,8 @@ CARD_START = json.dumps([{"phase": "waiting", "card": "start"}, {"phase": "runni
 
 
 class BrokerCase(helpers.TmpDirCase):
-    def start(self, mode="accept", allowed_uid=None, env=None, startup=False, **settings):
+    def start(self, mode="accept", allowed_uid=None, env=None, startup=False, select=None,
+              **settings):
         for name in ("rw", "hold", "work"):
             os.mkdir(os.path.join(self.tmp, name), 0o700)
         self.log = os.path.join(self.tmp, "log")
@@ -37,7 +39,7 @@ class BrokerCase(helpers.TmpDirCase):
         self.pauses = []
         self.broker = broker.Broker("S", TOKEN, self.sock, cli, s,
                                     os.path.join(self.tmp, "work"),
-                                    self.windows.append, allowed_uid,
+                                    select or self.windows.append, allowed_uid,
                                     set_state=lambda w, s: self.states.append((w, s)),
                                     ring=self.bells.append, startup_attention=startup,
                                     mark_pause=self.pauses.append)
@@ -80,6 +82,12 @@ class BrokerCase(helpers.TmpDirCase):
                 buf += chunk
         return json.loads(buf)
 
+    def phases(self, *items, grace=60, select=None):
+        self.start(env={"FAKE_RUN_PHASES": json.dumps(list(items)), "FAKE_RUN_SLEEP": "0.5"},
+                   focus="auto", bell_confirm="on", select=select)
+        with mock.patch.object(broker, "PHASE_GRACE", grace):
+            self.assertEqual(self.call()["outcome"], "ok")
+
     def rows(self):
         if not os.path.exists(self.log):
             return []
@@ -98,7 +106,7 @@ class BrokerTest(BrokerCase):
         self.assertEqual(propose["stdin"], "echo hi")
         self.assertEqual(execute["args"], ["--expect-sha256", "abc123", "--json-out",
                                            execute["args"][3], "S/3"])
-        self.assertEqual(self.windows, ["run", "agent"])
+        self.assertEqual(self.windows, ["run"])
         self.assertEqual(execute["env"]["RUN_BLOCK_HANDOFF"], "tool")
 
     def test_script_shown_before_execute(self):
@@ -166,7 +174,7 @@ class BrokerTest(BrokerCase):
         self.assertEqual((res["ok"], res["outcome"]), (True, "not-run"))
         self.assertIn("NOT RUN", res["output"])
         self.assertTrue(any("--reject" in r["args"] for r in self.rows()))
-        self.assertEqual(self.windows, ["run", "agent"])
+        self.assertEqual(self.windows, ["run"])
 
     def test_forbidden_fields_never_reach_run(self):
         self.start()
@@ -290,7 +298,7 @@ class BrokerResumeTest(BrokerCase):
         self.assertEqual(execute, ["--expect-sha256", "def456", "--json-out", execute[3],
                                    "S/2"])
         self.assertEqual([s[:3] for s in self.shown], [("S/2", "echo two\n", False)])
-        self.assertEqual(self.windows, ["run", "agent"])
+        self.assertEqual(self.windows, ["run"])
         self.assertEqual(self.states, [("run", "running"), ("run", "confirm"),
                                        ("run", "running"), ("run", "")])
 
@@ -383,11 +391,11 @@ class HoldLifecycleTest(BrokerCase):
     def test_pause_request_is_served_when_a_card_waits(self):
         self.start()
         self.request_pause()
-        broker.CardPhase(self.broker)._wait()
+        broker.CardPhase(self.broker)._wait(focus=False)
         self.assertFalse(os.path.exists(runcli.pause_path(self.hold_dir)))
         self.assertTrue(os.path.exists(self.hold_file()))
         self.assertEqual(self.pauses, [False])
-        broker.CardPhase(self.broker)._wait()
+        broker.CardPhase(self.broker)._wait(focus=False)
         self.assertEqual(self.pauses, [False])
 
     def test_pause_request_ends_with_its_step(self):
@@ -471,7 +479,7 @@ class BrokerAttentionTest(BrokerCase):
         self.assertEqual(self.windows, [])
         runcli.write_option(self.hold_dir, "focus", "auto")
         self.assertTrue(self.call()["ok"])
-        self.assertEqual(self.windows, ["run", "agent"])
+        self.assertEqual(self.windows, ["run"])
 
     def test_focus_lock_keeps_the_view_until_removed(self):
         self.start(focus="auto")
@@ -481,19 +489,13 @@ class BrokerAttentionTest(BrokerCase):
         self.assertIn(("run", "confirm"), self.states)
         runcli.clear_lock(self.hold_dir)
         self.assertTrue(self.call()["ok"])
-        self.assertEqual(self.windows, ["run", "agent"])
+        self.assertEqual(self.windows, ["run"])
 
     def test_step_states_in_order_and_cleared(self):
         self.start()
         self.call()
         self.assertEqual(self.states, [("run", "running"), ("run", "confirm"),
                                        ("run", "running"), ("run", "")])
-
-    def phases(self, *items, grace=60):
-        self.start(env={"FAKE_RUN_PHASES": json.dumps(list(items)), "FAKE_RUN_SLEEP": "0.5"},
-                   focus="auto", bell_confirm="on")
-        with mock.patch.object(broker, "PHASE_GRACE", grace):
-            self.assertEqual(self.call()["outcome"], "ok")
 
     def test_each_waiting_card_rings_and_takes_focus(self):
         self.phases({"phase": "waiting", "card": "start"}, {"phase": "running"},
@@ -502,7 +504,7 @@ class BrokerAttentionTest(BrokerCase):
                                        ("run", "running"), ("run", "confirm"),
                                        ("run", "running"), ("run", "")])
         self.assertEqual(self.bells, ["run", "run"])
-        self.assertEqual(self.windows, ["run", "run", "agent"])
+        self.assertEqual(self.windows, ["run", "run"])
 
     def test_auto_confirmed_cards_keep_label_bell_and_focus(self):
         self.phases({"phase": "running"}, {"phase": "done"})
@@ -516,16 +518,17 @@ class BrokerAttentionTest(BrokerCase):
         self.assertEqual((self.bells, self.windows), ([], []))
 
     def test_without_events_waiting_is_assumed_after_grace(self):
+        """The fallback labels and rings but keeps focus: the card may be auto-confirmed."""
         self.phases(grace=0.05)
         self.assertEqual(self.states, [("run", "running"), ("run", "confirm"),
                                        ("run", "running"), ("run", "")])
-        self.assertEqual((self.bells, self.windows), (["run"], ["run", "agent"]))
+        self.assertEqual((self.bells, self.windows), (["run"], []))
 
     def test_late_events_still_update_the_label(self):
         self.phases({"phase": "running"}, {"phase": "done"}, grace=0.05)
         self.assertEqual(self.states, [("run", "running"), ("run", "confirm"),
                                        ("run", "running"), ("run", "")])
-        self.assertEqual(self.windows, ["run", "agent"])
+        self.assertEqual(self.windows, [])
 
     def test_reopen_shows_confirm(self):
         self.start(env={"FAKE_RUN_COMPLETED": "completed"})
@@ -555,6 +558,23 @@ class BrokerAttentionTest(BrokerCase):
         self.assertEqual((self.states, self.bells), ([("agent", "reply")], ["agent"]))
         self.call(action="state", state="idle")
         self.assertEqual(self.states[-1], ("agent", ""))
+
+    def test_reply_takes_focus_once_per_reply(self):
+        self.start(focus="auto")
+        for state, want in (("reply", ["agent"]), ("reply", ["agent"]), ("idle", ["agent"]),
+                            ("reply", ["agent", "agent"])):
+            self.call(action="state", state=state)
+            self.assertEqual(self.windows, want)
+
+    def test_reply_keeps_the_view_with_manual_focus_or_lock(self):
+        for option, value in (("focus", "manual"), ("lock", "run")):
+            with self.subTest(option=option):
+                self.setUp()
+                self.start(focus="auto")
+                runcli.write_option(self.hold_dir, option, value)
+                self.call(action="state", state="reply")
+                self.assertEqual(self.windows, [])
+                self.assertEqual(self.states, [("agent", "reply")])
 
     def test_reply_state_cleared_by_next_request(self):
         self.start()
@@ -587,6 +607,48 @@ class BrokerAttentionTest(BrokerCase):
         self.start(startup=True)
         self.call()
         self.assertEqual(self.states[:2], [("agent", "confirm"), ("agent", "")])
+
+
+class BrokerTmuxFocusTest(BrokerCase):
+    """Broker focus through `Tmux.select`: only a waiting card or a reply fronts and scrolls."""
+    LAYOUTS = (("tabs", None), ("split", {"agent": "%3", "run": "%4"}))
+
+    def tmux_calls(self):
+        log = os.path.join(self.tmp, "tmux.log")
+        if not os.path.exists(log):
+            return []
+        with open(log) as handle:
+            return [json.loads(line)[2:] for line in handle]
+
+    def each_layout(self, check):
+        for layout, panes in self.LAYOUTS:
+            with self.subTest(layout=layout):
+                self.setUp()
+                tmux = tmuxctl.Tmux("S", helpers.make_stub_tmux(self.tmp), panes)
+                check(tmux)
+
+    def test_waiting_card_fronts_run_and_step_return_keeps_it(self):
+        def check(tmux):
+            self.phases({"phase": "waiting", "card": "start"}, {"phase": "running"},
+                        {"phase": "done"}, select=tmux.select)
+            self.assertEqual(self.tmux_calls(), [list(tmux.front_command("run"))])
+        self.each_layout(check)
+
+    def test_reply_fronts_the_agent(self):
+        def check(tmux):
+            self.start(focus="auto", select=tmux.select)
+            self.call(action="state", state="reply")
+            self.assertEqual(self.tmux_calls(), [list(tmux.front_command("agent"))])
+        self.each_layout(check)
+
+    def test_auto_confirmed_step_never_fronts_or_scrolls(self):
+        for grace in (60, 0.05):
+            def check(tmux):
+                self.phases({"phase": "running"}, {"phase": "done"}, grace=grace,
+                            select=tmux.select)
+                self.assertEqual(self.tmux_calls(), [])
+            with self.subTest(grace=grace):
+                self.each_layout(check)
 
 
 class BrokerWaitClockTest(BrokerCase):
@@ -657,7 +719,7 @@ class BrokerReopenTest(BrokerCase):
                  "--propose" if "--propose" in r["args"] else "exec"
                  for r in self.rows()]
         self.assertEqual(kinds, ["--propose", "--reopen", "--propose", "exec"])
-        self.assertEqual(self.windows, ["run", "agent", "run", "agent"])
+        self.assertEqual(self.windows, ["run", "run"])
         self.call()
         self.assertEqual(len(self.reopens()), 1)
 

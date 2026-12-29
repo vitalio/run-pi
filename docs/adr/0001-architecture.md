@@ -299,7 +299,8 @@ Starting a session with a card and a machine-readable result needs
 - Attention without focus switching: the broker writes a display state
   (`running`, `confirm`, `reply`) to the window option `@runpi_state`; tab and
   status formats read it, `goto` selects the waiting window (confirm first),
-  and `focus = auto` switches the window or pane automatically
+  and `focus = auto` switches the window or pane automatically when the
+  operator has to act (a waiting card: run; a reply: agent)
   (selecting it and leaving copy mode, so its newest output shows),
   `focus = manual` never does. The default is `auto` in both layouts, so a
   card waiting for input takes the keyboard in `split` as in `tabs`; one

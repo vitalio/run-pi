@@ -124,6 +124,20 @@ class AttentionTest(helpers.TmpDirCase):
         self.assertIsNone(self.goto("agent\t\nrun\trunning\n"))
         self.assertEqual([c[2] for c in self.calls()], ["list-windows"])
 
+    def test_select_fronts_and_leaves_copy_mode_only_in_the_target(self):
+        for panes in (None, {"agent": "%3", "run": "%4"}):
+            for window in ("run", "agent"):
+                with self.subTest(split=bool(panes), window=window):
+                    log = os.path.join(self.tmp, "tmux.log")
+                    if os.path.exists(log):
+                        os.unlink(log)
+                    tmux = tmuxctl.Tmux("S1", helpers.make_stub_tmux(self.tmp), panes)
+                    tmux.select(window)
+                    target = panes[window] if panes else "run-pi-S1:%s" % window
+                    (call,) = self.calls()
+                    self.assertEqual(call[2:], list(tmux.front_command(window)))
+                    self.assertEqual(call[-len(leave_copy(target)):], leave_copy(target))
+
     def test_ctl_goto_command(self):
         stub = helpers.make_stub_tmux(self.tmp, "agent\treply\nrun\t\n")
         out = io.StringIO()

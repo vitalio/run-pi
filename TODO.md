@@ -1,6 +1,6 @@
-### 🎯 [NEXT] B21: Move the focus automatically only when the operator has to act
+### 🔎 [REVIEW] B21: Move the focus automatically only when the operator has to act
 
-> - **Note:** Bump: PATCH
+> - **Note:** Automatic focus only on a waiting card (run) and on reply (agent); no return after a step, no focus from the grace fallback
 
 Problem: with `focus = auto` the operator scrolled the run pane to read history and it jumped back to the bottom although no action was required; the return to the agent after a step can also take the focus while the operator types in pi.
 
@@ -18,6 +18,14 @@ Acceptance criteria:
 - Unit tests in `tests/test_tmuxctl.py` and `tests/test_broker.py` cover, in `tabs` and `split`: focus and scroll on `confirm` and on `reply`; no focus change and no copy-mode cancel after a step returns or for auto-confirmed steps; lock and `focus = manual` keep the view; goto unchanged.
 - README focus/goto section and ADR 0003 (focus part) match the behavior.
 - `python3 -m unittest discover -s tests` passes.
+
+Diagnosis (run 0.82.0): starting `run` alone takes 300-380 ms (`run -V`, five
+samples), longer than `PHASE_GRACE` (0.3 s). An auto-confirmed step emits only
+`running` (no `waiting`, per ADR 0003), and it arrives after the grace period,
+so the fallback fires on every auto-confirmed step: `[confirm]`, bell, focus
+to run with copy-mode cancel, and on return focus back to the agent with
+another cancel. A full nested probe was not possible: `run` refuses to start
+a session from inside a running block.
 
 ---
 
@@ -141,3 +149,9 @@ Outcome: an ADR in `docs/adr/` with the agreed contract and follow-up tasks.
 ### ⚪ [NEW] F74: Live-check the popup hint bar colors
 
 Problem: the review of F73 could not view the popup in a live terminal. Check the hint bar (light text on gray) in the help and Settings popups on a dark and a light terminal theme and record the result; fix only if unreadable.
+
+---
+
+### ⚪ [NEW] B22: Phase grace is shorter than run start-up
+
+PHASE_GRACE (0.3 s, src/broker.py) is shorter than the start-up of run alone (300-380 ms for run -V with run 0.82.0). An auto-confirmed step reports running only after the grace period, so the fallback still shows [confirm] and rings bell_confirm on every auto-confirmed step, contrary to ADR 0003 (docs/adr/0003-card-phase.md). Impact: false confirm labels and bells with auto-confirm settings.

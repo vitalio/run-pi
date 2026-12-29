@@ -78,8 +78,8 @@ _OPTIONS = [
     ("--auto-max-steps N", "After N auto-confirmed steps in a row, hold every step until "
      "'ctl sticky off' (config: auto_max_steps; default 0 = no limit)."),
     ("--focus manual|auto", "manual never switches the visible window or pane; auto shows the run "
-     "window while a card needs input and the agent window afterwards, leaving copy "
-     "mode there (config: focus; "
+     "window when a card waits for input and the agent window when the model waits "
+     "for a reply, leaving copy mode there (config: focus; "
      "default auto in both layouts; the menu switches it per session)."),
     ("--layout tabs|split|auto", "tabs: agent and run windows as tabs; split: one window "
      "with the agent pane left (split_ratio percent, default 50) and the run pane right; "
@@ -174,7 +174,8 @@ _NOTES = [
     "tmux bell on the matching window. The broker cannot tell an interactive card from "
     "an auto-confirmed one, so confirm may flash briefly with auto-confirm settings. "
     "With focus = auto, the default in both layouts, the broker switches windows or "
-    "panes itself (run while a card needs input, agent afterwards), selects the pane "
+    "panes itself only when you have to act (run when a card waits for input, agent "
+    "when the model waits for a reply), selects the pane "
     "and leaves copy mode there so the newest output shows; focus = manual "
     "never switches, and the menu entry focus (ctl set focus) switches it for the "
     "running session. The lock key (menu entry lock, ctl set lock) locks the focus: "
