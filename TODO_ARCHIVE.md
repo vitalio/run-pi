@@ -1,3 +1,34 @@
+### ✅ [DONE] B21: Move the focus automatically only when the operator has to act
+
+> - **Note:** 2026-12-30, review passed: focus moves only on a waiting card and on reply; no return after a step or from the grace fallback; tests cover tabs and split; follow-up B22 records the grace period vs run start-up
+
+Problem: with `focus = auto` the operator scrolled the run pane to read history and it jumped back to the bottom although no action was required; the return to the agent after a step can also take the focus while the operator types in pi.
+
+Agreed rule: automatic focus changes only when the operator has to act: a waiting card (`confirm`, focus to the run window or pane) and the model waiting for a reply (`reply`, focus to the agent window or pane). Both may leave copy mode in the target, as the operator must see the newest output. Nothing else moves the focus or the scroll.
+
+Cause (not verified): `Tmux.front_command` (`src/tmuxctl.py`) always ends with `send-keys -X cancel` in the target pane, and the broker `_focus` (`src/broker.py`, `CardPhase`) uses it for every automatic switch, including the return to the agent after a step (`CardPhase.__exit__`) and the fallback after `PHASE_GRACE` when no phase event arrives. `notify_state` for `reply` only sets the label and rings today. See `docs/adr/0003-card-phase.md`.
+
+Steps:
+- Diagnose first: record which phase events arrive for auto-confirmed steps and whether the `PHASE_GRACE` fallback fires; note the finding in the task.
+- Remove the return to the agent after a step; add the automatic focus to the agent on `reply` (`Broker.notify_state`), still bound by `focus = auto` and the focus lock.
+- goto (`Tmux.goto`, key, menu, `ctl goto`) keeps changing focus and scrolling to the bottom.
+- Focus lock and `focus = manual` behave as before.
+
+Acceptance criteria:
+- Unit tests in `tests/test_tmuxctl.py` and `tests/test_broker.py` cover, in `tabs` and `split`: focus and scroll on `confirm` and on `reply`; no focus change and no copy-mode cancel after a step returns or for auto-confirmed steps; lock and `focus = manual` keep the view; goto unchanged.
+- README focus/goto section and ADR 0003 (focus part) match the behavior.
+- `python3 -m unittest discover -s tests` passes.
+
+Diagnosis (run 0.82.0): starting `run` alone takes 300-380 ms (`run -V`, five
+samples), longer than `PHASE_GRACE` (0.3 s). An auto-confirmed step emits only
+`running` (no `waiting`, per ADR 0003), and it arrives after the grace period,
+so the fallback fires on every auto-confirmed step: `[confirm]`, bell, focus
+to run with copy-mode cancel, and on return focus back to the agent with
+another cancel. A full nested probe was not possible: `run` refuses to start
+a session from inside a running block.
+
+---
+
 ### ✅ [DONE] F73: Mute the bottom hint bar color in the help popup
 
 > - **Note:** 2026-12-29, review passed: hint bar light text on muted gray, tests/shellcheck/build check pass; live theme check not possible in review, light theme covered by B15
@@ -423,22 +454,7 @@ Follow-up wiring (agreed): run-pi follow-up tasks depend on `F41`, since both ch
 
 ---
 
-### ✅ [DONE] F53: Start a rule-only session when run-pi runs on a TTY without a bundle
-
-> - **Note:** 2026-12-29, review passed: rule-only start on a terminal works, piped and empty bundle paths kept, help/README/ADR consistent, tests and build check pass
-
-Wish: run-pi can be started on its own like `run`: without `-s` and without a bundle on stdin it starts a rule-only session, so the agent gets the rules for working with the tool. Today `main` in `src/cli.py` fails with "bind a session with -s SESSION or pipe a bundle on stdin".
-
-Affected: `main` in `src/cli.py`, `RunCli.start` in `src/runcli.py` (`run --start --confirm --json-out` without a bundle on the TTY), the `-s` help row in `src/cli.py` and README together, the launch statement in `docs/adr/0001-architecture.md`, tests in `tests/test_cli.py` and `tests/test_runcli.py`.
-
-Acceptance criteria:
-- Without `-s` and with stdin on a TTY, run-pi starts a rule-only session through `run --start` and launches the agent bound to it; cancelling the START SESSION card still exits with 130.
-- A piped bundle still starts a session from it; an empty piped bundle still fails with the existing error.
-- `--help`, README and the ADR describe the three start modes consistently; the README help parity tests pass.
-- `python3 build.py --check` and the test suite pass.
-
----
-
+- ✅ [DONE] F53: Start a rule-only session when run-pi runs on a TTY without a bundle — *2026-12-29, review passed: rule-only start on a terminal works, piped and empty bundle paths kept, help/README/ADR consistent, tests and build check pass*
 - ✅ [DONE] F58: Auto-focus always switches and scrolls the target to the bottom — *2026-12-29, Review passed: focus and goto select the target and leave copy mode; manual never switches; tests, build check pass*
 - ✅ [DONE] F62: Show the hint letter underlined and bold without a background in both prefix states — *2026-12-29, review passed: hint letter bold+underlined, no colors, same in both prefix states; tests and build check pass; PATCH release*
 - ✅ [DONE] F61: Keep the hint letter text color when the prefix is held, change only its background — *2026-12-29, review passed: hint letter keeps text color, bg #282a36 differs from held-prefix bar; tests and build check pass*

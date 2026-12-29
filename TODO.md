@@ -1,34 +1,3 @@
-### 🔎 [REVIEW] B21: Move the focus automatically only when the operator has to act
-
-> - **Note:** Automatic focus only on a waiting card (run) and on reply (agent); no return after a step, no focus from the grace fallback
-
-Problem: with `focus = auto` the operator scrolled the run pane to read history and it jumped back to the bottom although no action was required; the return to the agent after a step can also take the focus while the operator types in pi.
-
-Agreed rule: automatic focus changes only when the operator has to act: a waiting card (`confirm`, focus to the run window or pane) and the model waiting for a reply (`reply`, focus to the agent window or pane). Both may leave copy mode in the target, as the operator must see the newest output. Nothing else moves the focus or the scroll.
-
-Cause (not verified): `Tmux.front_command` (`src/tmuxctl.py`) always ends with `send-keys -X cancel` in the target pane, and the broker `_focus` (`src/broker.py`, `CardPhase`) uses it for every automatic switch, including the return to the agent after a step (`CardPhase.__exit__`) and the fallback after `PHASE_GRACE` when no phase event arrives. `notify_state` for `reply` only sets the label and rings today. See `docs/adr/0003-card-phase.md`.
-
-Steps:
-- Diagnose first: record which phase events arrive for auto-confirmed steps and whether the `PHASE_GRACE` fallback fires; note the finding in the task.
-- Remove the return to the agent after a step; add the automatic focus to the agent on `reply` (`Broker.notify_state`), still bound by `focus = auto` and the focus lock.
-- goto (`Tmux.goto`, key, menu, `ctl goto`) keeps changing focus and scrolling to the bottom.
-- Focus lock and `focus = manual` behave as before.
-
-Acceptance criteria:
-- Unit tests in `tests/test_tmuxctl.py` and `tests/test_broker.py` cover, in `tabs` and `split`: focus and scroll on `confirm` and on `reply`; no focus change and no copy-mode cancel after a step returns or for auto-confirmed steps; lock and `focus = manual` keep the view; goto unchanged.
-- README focus/goto section and ADR 0003 (focus part) match the behavior.
-- `python3 -m unittest discover -s tests` passes.
-
-Diagnosis (run 0.82.0): starting `run` alone takes 300-380 ms (`run -V`, five
-samples), longer than `PHASE_GRACE` (0.3 s). An auto-confirmed step emits only
-`running` (no `waiting`, per ADR 0003), and it arrives after the grace period,
-so the fallback fires on every auto-confirmed step: `[confirm]`, bell, focus
-to run with copy-mode cancel, and on return focus back to the agent with
-another cancel. A full nested probe was not possible: `run` refuses to start
-a session from inside a running block.
-
----
-
 ### 🎯 [NEXT] D10: Design: attention notifications that work for every terminal and OS
 
 Wish: when the agent needs the operator (the run window waits for a decision, or the model waits for a reply) the operator is told outside the tmux window: by the title or bell state of the terminal tab, and by an OS notification. The solution must not depend on one terminal, one OS or a local session, so it works for all users, including a session reached over ssh.
