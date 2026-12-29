@@ -35,9 +35,10 @@ _STRIP_PREFIX = ("RUN_BLOCK_PARENT_",)
 class RunError(Exception):
     """A `run` call failed; the message is short and safe to return."""
 
-    def __init__(self, message, code=None):
+    def __init__(self, message, code=None, session=None):
         super().__init__(message)
         self.code = code
+        self.session = session
 
 
 class ReopenDeclined(RunError):
@@ -354,19 +355,21 @@ class RunCli:
             raise RunError("run failed: %s" % (_short(proc.stderr) or proc.returncode))
         return proc.stdout
 
-    def start(self, bundle):
+    def start(self, bundle, stdout=None):
         """Start a session: card on the TTY, document via --json-out.
 
         A `bundle` of None leaves stdin inherited (the terminal), so `run`
         starts a rule-only session.
 
         `--confirm` makes the card ask to continue or cancel (cancel: RunCancelled).
+        `stdout` is the stdout of `run` (None: inherited). A failure carries
+        the session name in `session` whenever `run` returned one.
         """
         with tempfile.TemporaryDirectory(prefix="run-pi-start-") as tmp:
             path = os.path.join(tmp, "start.json")
             try:
                 subprocess.run([self.run_bin, "--start", "--confirm", "--json-out", path],
-                               input=bundle, env=self.env, text=True)
+                               input=bundle, stdout=stdout, env=self.env, text=True)
             except OSError:
                 raise RunError("cannot execute run")
             try:
@@ -374,16 +377,18 @@ class RunCli:
                     doc = json.load(handle)
             except (OSError, ValueError):
                 raise RunError("session was not started")
+        named = doc.get("session") if isinstance(doc, dict) else None
+        named = named if isinstance(named, str) and named else None
         if not isinstance(doc, dict) or not doc.get("ok"):
             err = doc.get("error") if isinstance(doc, dict) else None
             if isinstance(err, dict) and err.get("code") == "cancelled":
-                raise RunCancelled("session start cancelled")
+                raise RunCancelled("session start cancelled", session=named)
             msg = err.get("message") if isinstance(err, dict) else None
-            raise RunError("run: %s" % _short(str(msg or "session start failed")))
-        session = doc.get("session")
-        if not isinstance(session, str) or not session:
+            raise RunError("run: %s" % _short(str(msg or "session start failed")),
+                           session=named)
+        if named is None:
             raise RunError("run returned no session name")
-        return session
+        return named
 
     def propose(self, session, script, fix_target=None, reasoning_file=None):
         args = ["--propose", "--json", "--session", session, "--transport", "api_tool"]

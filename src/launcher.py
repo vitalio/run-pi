@@ -290,6 +290,34 @@ def _pack_completed(layout, runcli):
               file=sys.stderr)
 
 
+def start_session(runcli, bundle, stdout=None):
+    """Start a new run-block session; return (session name, open terminal).
+
+    The one start step of `launch` and `start_only`: the terminal is opened
+    before `run --start --confirm` shows its card and stays open for the
+    caller; it is closed here when the start fails. `stdout` goes to `run`.
+    """
+    tty = open_tty()
+    try:
+        return runcli.start(bundle, stdout=stdout), tty
+    except BaseException:
+        tty.close()
+        raise
+
+
+def start_only(settings, env, bundle, run_bin="run"):
+    """Start a new session as `launch` without a name does; open no tmux.
+
+    The stdout of `run` goes to stderr, so the stdout of run-pi carries only
+    the result (docs/adr/0004-start-only.md). Return the session name.
+    """
+    runcli = RunCli(settings, env, run_bin=resolve_bin(run_bin, env))
+    sys.stderr.flush()
+    session, tty = start_session(runcli, bundle, stdout=sys.stderr)
+    tty.close()
+    return session
+
+
 def launch(settings, session, cmd, env, dry_run=False, run_bin="run", pi_bin="pi",
            tmux_bin="tmux", serve_argv=None, out=None, bundle=None):
     """Start both tmux windows and attach; return the exit code of the attach.
@@ -309,12 +337,7 @@ def launch(settings, session, cmd, env, dry_run=False, run_bin="run", pi_bin="pi
         pi_bin = resolve_bin(pi_bin, env)
     runcli = RunCli(settings, env, run_bin=run_bin)
     if session is None:
-        tty = open_tty()
-        try:
-            session = runcli.start(bundle)
-        except BaseException:
-            tty.close()
-            raise
+        session, tty = start_session(runcli, bundle)
     elif not dry_run:
         tty = open_tty()
     else:

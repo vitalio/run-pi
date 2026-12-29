@@ -1,6 +1,6 @@
-### 🎯 [NEXT] F66: Add --start-only to start a session and print its id as JSON
+### 🔎 [REVIEW] F66: Add --start-only to start a session and print its id as JSON
 
-> - **Note:** Bump: MINOR
+> - **Note:** --start-only implemented: shared start step, JSON result, help/README exit codes, tests
 
 Implement the `--start-only` option agreed in `docs/adr/0004-start-only.md`: start a new session with the same start path as a launch without `-s`, print one JSON result on stdout and exit without opening tmux.
 

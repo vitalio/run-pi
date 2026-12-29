@@ -318,9 +318,10 @@ _STRIP_PREFIX = ("RUN_BLOCK_PARENT_",)
 class RunError(Exception):
     """A `run` call failed; the message is short and safe to return."""
 
-    def __init__(self, message, code=None):
+    def __init__(self, message, code=None, session=None):
         super().__init__(message)
         self.code = code
+        self.session = session
 
 
 class ReopenDeclined(RunError):
@@ -637,19 +638,21 @@ class RunCli:
             raise RunError("run failed: %s" % (_short(proc.stderr) or proc.returncode))
         return proc.stdout
 
-    def start(self, bundle):
+    def start(self, bundle, stdout=None):
         """Start a session: card on the TTY, document via --json-out.
 
         A `bundle` of None leaves stdin inherited (the terminal), so `run`
         starts a rule-only session.
 
         `--confirm` makes the card ask to continue or cancel (cancel: RunCancelled).
+        `stdout` is the stdout of `run` (None: inherited). A failure carries
+        the session name in `session` whenever `run` returned one.
         """
         with tempfile.TemporaryDirectory(prefix="run-pi-start-") as tmp:
             path = os.path.join(tmp, "start.json")
             try:
                 subprocess.run([self.run_bin, "--start", "--confirm", "--json-out", path],
-                               input=bundle, env=self.env, text=True)
+                               input=bundle, stdout=stdout, env=self.env, text=True)
             except OSError:
                 raise RunError("cannot execute run")
             try:
@@ -657,16 +660,18 @@ class RunCli:
                     doc = json.load(handle)
             except (OSError, ValueError):
                 raise RunError("session was not started")
+        named = doc.get("session") if isinstance(doc, dict) else None
+        named = named if isinstance(named, str) and named else None
         if not isinstance(doc, dict) or not doc.get("ok"):
             err = doc.get("error") if isinstance(doc, dict) else None
             if isinstance(err, dict) and err.get("code") == "cancelled":
-                raise RunCancelled("session start cancelled")
+                raise RunCancelled("session start cancelled", session=named)
             msg = err.get("message") if isinstance(err, dict) else None
-            raise RunError("run: %s" % _short(str(msg or "session start failed")))
-        session = doc.get("session")
-        if not isinstance(session, str) or not session:
+            raise RunError("run: %s" % _short(str(msg or "session start failed")),
+                           session=named)
+        if named is None:
             raise RunError("run returned no session name")
-        return session
+        return named
 
     def propose(self, session, script, fix_target=None, reasoning_file=None):
         args = ["--propose", "--json", "--session", session, "--transport", "api_tool"]
@@ -2635,6 +2640,34 @@ def _pack_completed(layout, runcli):
               file=sys.stderr)
 
 
+def start_session(runcli, bundle, stdout=None):
+    """Start a new run-block session; return (session name, open terminal).
+
+    The one start step of `launch` and `start_only`: the terminal is opened
+    before `run --start --confirm` shows its card and stays open for the
+    caller; it is closed here when the start fails. `stdout` goes to `run`.
+    """
+    tty = open_tty()
+    try:
+        return runcli.start(bundle, stdout=stdout), tty
+    except BaseException:
+        tty.close()
+        raise
+
+
+def start_only(settings, env, bundle, run_bin="run"):
+    """Start a new session as `launch` without a name does; open no tmux.
+
+    The stdout of `run` goes to stderr, so the stdout of run-pi carries only
+    the result (docs/adr/0004-start-only.md). Return the session name.
+    """
+    runcli = RunCli(settings, env, run_bin=resolve_bin(run_bin, env))
+    sys.stderr.flush()
+    session, tty = start_session(runcli, bundle, stdout=sys.stderr)
+    tty.close()
+    return session
+
+
 def launch(settings, session, cmd, env, dry_run=False, run_bin="run", pi_bin="pi",
            tmux_bin="tmux", serve_argv=None, out=None, bundle=None):
     """Start both tmux windows and attach; return the exit code of the attach.
@@ -2654,12 +2687,7 @@ def launch(settings, session, cmd, env, dry_run=False, run_bin="run", pi_bin="pi
         pi_bin = resolve_bin(pi_bin, env)
     runcli = RunCli(settings, env, run_bin=run_bin)
     if session is None:
-        tty = open_tty()
-        try:
-            session = runcli.start(bundle)
-        except BaseException:
-            tty.close()
-            raise
+        session, tty = start_session(runcli, bundle)
     elif not dry_run:
         tty = open_tty()
     else:
@@ -3283,6 +3311,7 @@ def self_main(ns, env, version, target=None):
 # ---- src/cli.py ----
 """Command-line parsing and entry point."""
 import argparse
+import json
 import os
 import sys
 import textwrap
@@ -3294,7 +3323,7 @@ COL = 36
 WIDTH = 100
 
 _USAGE = [
-    "{prog} [-s SESSION] [options] [-- CMD...]",
+    "{prog} [-s SESSION] [options] [-- CMD...] | {prog} --start-only [options]",
     "<bundle> | {prog} [options] [-- CMD...]",
     "{prog} config [options] | {prog} ctl -s SESSION <command>",
     "{prog} --update [--check|--force] | --uninstall [--purge]",
@@ -3329,6 +3358,10 @@ _OPTIONS = [
     ("-s, --session SESSION", "Bind an existing run-block session (active, completed, or "
      "archived). Without it, a bundle on stdin starts a new session, and a terminal "
      "on stdin starts a rule-only session."),
+    ("--start-only", "Start a new session as a launch without -s would, print one JSON "
+     "line on stdout (see Exit codes) and exit without opening tmux; then launch with "
+     "-s SESSION. Takes the setting flags and the config file; not with -s, -n, "
+     "-- CMD..., --update or --uninstall (exit 2). The stdout of run goes to stderr."),
     ("-m, --model MODEL", "Model name (config: model)."),
     ("-t, --thinking LEVEL", "Thinking level: off, minimal, low, medium, high, xhigh "
      "(config: thinking)."),
@@ -3372,6 +3405,16 @@ _ENV = [
      "when set."),
     ("RUN_PI_UPDATE_URL", "Override the download URL used by --update."),
     ("RUN_PI_STATE_DIR", "State directory (default ~/.local/state/run-pi)."),
+]
+
+# (code, meaning, what --start-only prints on stdout); README mirrors each row.
+_EXIT_CODES = [
+    ("0", "Success", 'one JSON line {"schema": 1, "ok": true, "session": "S"}'),
+    ("1", "Runtime error", "one JSON line with ok false and error.code failed"),
+    ("2", "Usage or configuration error", "no JSON; the message goes to stderr"),
+    ("10", "--update --check: an update is available", "not used"),
+    ("130", "Session start cancelled", "one JSON line with ok false and error.code "
+     "cancelled"),
 ]
 
 _NOTES = [
@@ -3476,7 +3519,10 @@ def help_text():
     lines += ["  " + u.format(prog=PROG) for u in _USAGE]
     lines += ["", "Commands:"] + _rows(_COMMANDS)
     lines += ["", "Options:"] + _rows(_OPTIONS)
-    lines += ["", "Environment:"] + _rows(_ENV) + [""]
+    lines += ["", "Environment:"] + _rows(_ENV)
+    lines += ["", "Exit codes:"] + _rows(
+        (code, "%s; --start-only: %s." % (meaning, json_out))
+        for code, meaning, json_out in _EXIT_CODES) + [""]
     for note in _NOTES:
         lines += textwrap.wrap(note, 80) + [""]
     return "\n".join(lines).rstrip("\n") + "\n"
@@ -3503,6 +3549,7 @@ def _build_parser():
     p.add_argument("--layout")
     p.add_argument("--shell")
     p.add_argument("-n", "--dry-run", action="store_true")
+    p.add_argument("--start-only", action="store_true")
     p.add_argument("--update", action="store_true")
     p.add_argument("--uninstall", action="store_true")
     p.add_argument("--check", action="store_true")
@@ -3526,8 +3573,19 @@ def parse_args(argv):
         raise ConfigError("unexpected argument: %s" % extra[0])
     if ns.session is not None and not ns.session.strip():
         raise ConfigError("--session must not be empty")
+    _check_start_only(ns, cmd)
     _check_self_flags(ns, cmd)
     return ns, cmd
+
+
+def _check_start_only(ns, cmd):
+    if not ns.start_only:
+        return
+    for flag, used in (("-s/--session", ns.session is not None),
+                       ("-n/--dry-run", ns.dry_run), ("-- CMD...", cmd is not None),
+                       ("--update", ns.update), ("--uninstall", ns.uninstall)):
+        if used:
+            raise ConfigError("--start-only cannot be combined with %s" % flag)
 
 
 def _check_self_flags(ns, cmd):
@@ -3565,8 +3623,8 @@ def flag_values(ns):
 
 
 # Parsed options that are not settings; `run-pi config` rejects them.
-_NOT_SETTINGS = ("session", "dry_run", "update", "uninstall", "check", "force", "purge",
-                 "version")
+_NOT_SETTINGS = ("session", "start_only", "dry_run", "update", "uninstall", "check", "force",
+                 "purge", "version")
 
 
 def _print_config(argv, env):
@@ -3583,6 +3641,32 @@ def _print_config(argv, env):
         print("%s: error: %s" % (PROG, exc), file=sys.stderr)
         return 2
     return 0
+
+
+def _read_bundle(stdin):
+    """The bundle piped on stdin, or None when stdin is a terminal (rule-only start)."""
+    if stdin.isatty():
+        return None
+    bundle = stdin.read()
+    if not bundle.strip():
+        raise LauncherError("empty bundle on stdin")
+    return bundle
+
+
+def _print_result(fields):
+    """Print the one --start-only JSON line (docs/adr/0004-start-only.md)."""
+    print(json.dumps(dict({"schema": 1}, **fields)), flush=True)
+
+
+def _start_failed(ns, code, kind, exc):
+    """Exit `code`; with --start-only print the error result first."""
+    if ns.start_only:
+        fields = {"ok": False}
+        if getattr(exc, "session", None):
+            fields["session"] = exc.session
+        fields["error"] = {"code": kind, "message": str(exc)}
+        _print_result(fields)
+    return code
 
 
 def main(argv=None, env=None, stdin=None):
@@ -3612,20 +3696,18 @@ def main(argv=None, env=None, stdin=None):
     except ConfigError as exc:
         print("%s: error: %s" % (PROG, exc), file=sys.stderr)
         return 2
-    bundle = None
-    if ns.session is None and not stdin.isatty():
-        bundle = stdin.read()
-        if not bundle.strip():
-            print("%s: error: empty bundle on stdin" % PROG, file=sys.stderr)
-            return 1
     try:
+        bundle = None if ns.session is not None else _read_bundle(stdin)
+        if ns.start_only:
+            _print_result({"ok": True, "session": start_only(settings, env, bundle)})
+            return 0
         return launch(settings, ns.session, cmd, env, dry_run=ns.dry_run, bundle=bundle)
-    except RunCancelled:
+    except RunCancelled as exc:
         print("%s: session start cancelled" % PROG, file=sys.stderr)
-        return 130
+        return _start_failed(ns, 130, "cancelled", exc)
     except (LauncherError, RunError, TmuxError) as exc:
         print("%s: error: %s" % (PROG, exc), file=sys.stderr)
-        return 1
+        return _start_failed(ns, 1, "failed", exc)
 
 
 if __name__ == "__main__":

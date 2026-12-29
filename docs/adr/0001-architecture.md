@@ -76,6 +76,8 @@ creating any state directory, window or agent process, prints
 prefix). It never deletes the cancelled session. Other start failures keep
 exit code 1. Binding with `-s SESSION` and `--dry-run` never start a
 session and never pass `--confirm`.
+`--start-only` runs this same start step without opening tmux and reports
+the result as one JSON line (`docs/adr/0004-start-only.md`).
 
 ### Read-only and read-write dirs
 

@@ -93,6 +93,8 @@ elif "--done" in a:
     out({"ok": True})
 elif "--start" in a:
     path = a[a.index("--json-out") + 1]
+    if os.environ.get("FAKE_RUN_START_STDOUT"):
+        print(os.environ["FAKE_RUN_START_STDOUT"], flush=True)
     if os.environ.get("FAKE_RUN_START_CANCEL"):
         with open(path, "w") as f:
             json.dump({"ok": False, "error": {"code": "cancelled", "message": "cancelled"},
@@ -100,6 +102,8 @@ elif "--start" in a:
         sys.exit(130)
     if os.environ.get("FAKE_RUN_START_FAIL"):
         doc = {"ok": False, "error": {"message": "start refused"}}
+        if os.environ.get("FAKE_RUN_START_FAIL_SESSION"):
+            doc["session"] = os.environ["FAKE_RUN_START_FAIL_SESSION"]
     else:
         doc = {"ok": True, "session": os.environ.get("FAKE_RUN_START_SESSION", "NEW1")}
     if not os.environ.get("FAKE_RUN_START_ABORT"):

@@ -207,6 +207,31 @@ class RunCliTest(helpers.TmpDirCase):
             cli.start("b")
         self.assertTrue(issubclass(runcli.RunCancelled, runcli.RunError))
 
+    def test_start_failure_carries_returned_session(self):
+        run = helpers.make_fake_run(self.tmp)
+        log = os.path.join(self.tmp, "log")
+        for extra, kind, want in (({"FAKE_RUN_START_CANCEL": "1"}, runcli.RunCancelled, "C1"),
+                                  ({"FAKE_RUN_START_FAIL": "1",
+                                    "FAKE_RUN_START_FAIL_SESSION": "F1"}, runcli.RunError, "F1"),
+                                  ({"FAKE_RUN_START_FAIL": "1"}, runcli.RunError, None),
+                                  ({"FAKE_RUN_START_ABORT": "1"}, runcli.RunError, None)):
+            with self.subTest(extra=extra):
+                cli = runcli.RunCli(self.settings(), dict(extra, FAKE_RUN_LOG=log),
+                                    run_bin=run)
+                with self.assertRaises(kind) as ctx:
+                    cli.start("b")
+                self.assertEqual(ctx.exception.session, want)
+
+    def test_start_passes_stdout_to_run(self):
+        run = helpers.make_fake_run(self.tmp)
+        base = {"FAKE_RUN_LOG": os.path.join(self.tmp, "log"), "FAKE_RUN_START_SESSION": "N1",
+                "FAKE_RUN_START_STDOUT": "card text"}
+        cli = runcli.RunCli(self.settings(), base, run_bin=run)
+        with open(os.path.join(self.tmp, "out"), "w+", encoding="utf-8") as sink:
+            self.assertEqual(cli.start("b", stdout=sink), "N1")
+            sink.seek(0)
+            self.assertEqual(sink.read(), "card text\n")
+
     def test_non_start_calls_never_confirm(self):
         run = helpers.make_fake_run(self.tmp)
         log = os.path.join(self.tmp, "log")

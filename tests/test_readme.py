@@ -30,6 +30,15 @@ class ReadmeParityTest(unittest.TestCase):
             with self.subTest(row=line[:40]):
                 self.assertEqual(cols, width)
 
+    def test_exit_codes_match_help(self):
+        for code, meaning, json_out in cli._EXIT_CODES:
+            with self.subTest(code=code):
+                row = "| %s | %s | %s |" % (code, meaning, json_out)
+                self.assertEqual(self.readme.count(row), 1)
+        section = self.readme[self.readme.index("## Exit codes"):]
+        codes = [m.group(1) for m in re.finditer(r"^\| (\d+) \|", section, re.M)]
+        self.assertEqual(codes, [code for code, _, _ in cli._EXIT_CODES])
+
     def test_config_keys_are_documented(self):
         import config
         for key in config.SCHEMA:

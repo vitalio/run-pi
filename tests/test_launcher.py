@@ -6,6 +6,7 @@ import shlex
 import shutil
 import stat
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
@@ -746,6 +747,69 @@ class SessionFlowTest(LauncherCase):
         self.assertNotIn("stdin", rows[0])
         self.assertEqual(rows[1]["args"][:2], ["--show", "R1"])
         self.assertTrue(os.path.isdir(os.path.join(self.state, "R1", "ro")))
+
+    def start_only(self, bundle="b"):
+        """Run launcher.start_only with stderr on a real file; return (session, stderr)."""
+        with tempfile.TemporaryFile("w+") as err:
+            with contextlib.redirect_stderr(err):
+                session = launcher.start_only(self.settings, self.env, bundle,
+                                              run_bin=self.run_bin)
+            err.seek(0)
+            return session, err.read()
+
+    def test_launch_and_start_only_share_the_start_environment(self):
+        self.settings.update(auto_start="clean", auto_reopen="off", layout="split")
+        self.env["FAKE_RUN_START_SESSION"] = "N1"
+        real = launcher.subprocess.run
+        with mock.patch.object(launcher.subprocess, "run", wraps=real) as spy:
+            with contextlib.redirect_stdout(io.StringIO()):
+                launcher.launch(self.settings, None, None, self.env, run_bin=self.run_bin,
+                                pi_bin=self.pi, tmux_bin=self.tmux, serve_argv=["serve"],
+                                bundle="b")
+            self.assertEqual(self.start_only()[0], "N1")
+        starts = [c for c in spy.call_args_list if c.args[0][1:2] == ["--start"]]
+        self.assertEqual(len(starts), 2)
+        self.assertEqual(starts[0].args[0][:4], starts[1].args[0][:4])
+        self.assertEqual(starts[0].kwargs["env"], starts[1].kwargs["env"])
+        self.assertEqual(starts[1].kwargs["env"]["RUN_BLOCK_AUTO_CONFIRM_REOPEN"], "off")
+
+    def test_start_only_opens_no_tmux_and_routes_run_stdout(self):
+        self.env.update(FAKE_RUN_START_SESSION="N1", FAKE_RUN_START_STDOUT="card text")
+        session, err = self.start_only()
+        self.assertEqual(session, "N1")
+        self.assertEqual(err.count("card text"), 1)
+        self.assertTrue(self.tty.closed)
+        self.assertFalse(os.path.exists(self.tmux_log))
+        self.assertFalse(os.path.exists(self.state))
+        (row,) = self.run_log()
+        self.assertEqual(row["args"][:3], ["--start", "--confirm", "--json-out"])
+        self.assertEqual(row["stdin"], "b")
+
+    def test_start_only_rule_only_without_bundle(self):
+        self.env.update(FAKE_RUN_START_SESSION="R1", FAKE_RUN_TTY="1")
+        self.assertEqual(self.start_only(None)[0], "R1")
+        (row,) = self.run_log()
+        self.assertNotIn("stdin", row)
+
+    def test_start_only_failures_keep_returned_session(self):
+        for extra, kind, want in (({"FAKE_RUN_START_CANCEL": "1"}, RunCancelled, "C1"),
+                                  ({"FAKE_RUN_START_FAIL": "1",
+                                    "FAKE_RUN_START_FAIL_SESSION": "F1"}, RunError, "F1")):
+            with self.subTest(extra=extra):
+                self.env.update(extra)
+                with self.assertRaises(kind) as ctx:
+                    self.start_only()
+                for key in extra:
+                    del self.env[key]
+                self.assertEqual(ctx.exception.session, want)
+                self.assertTrue(self.tty.closed)
+        self.assertFalse(os.path.exists(self.tmux_log))
+
+    def test_start_only_needs_a_terminal(self):
+        self.open_tty.side_effect = LauncherError("no controlling terminal: x")
+        with self.assertRaisesRegex(LauncherError, "no controlling terminal"):
+            self.start_only()
+        self.assertEqual(self.run_log(), [])
 
     def test_missing_session(self):
         self.env["FAKE_RUN_MISSING"] = "S1"

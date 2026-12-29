@@ -1,11 +1,15 @@
+import contextlib
 import io
+import json
 import os
+import tempfile
 import unittest
 import unicodedata
 from unittest import mock
 
-from helpers import TmpDirCase, run_cli
+from helpers import TmpDirCase, make_fake_run, run_cli
 import cli
+import launcher
 import runcli
 from config import ConfigError
 
@@ -60,14 +64,15 @@ class MainTest(TmpDirCase):
         self.assertIn("Usage:", out)
         self.assertIn("Environment:", out)
         self.assertEqual(out.count("RUN_PI_CONFIG"), 1)
+        self.assertEqual(out.count("\nExit codes:\n"), 1)
 
     def test_help_layout(self):
         text = cli.help_text()
         for line in text.splitlines():
             self.assertLessEqual(width(line), 100, line)
         for flag in ("--session", "--model", "--thinking", "--extension", "--auto-start",
-                     "--auto-allow", "--auto-end-bytes", "--auto-reopen", "--auto-max-steps", "--dry-run",
-                     "--version", "--help"):
+                     "--auto-allow", "--auto-end-bytes", "--auto-reopen", "--auto-max-steps",
+                     "--dry-run", "--start-only", "--version", "--help"):
             self.assertIn(flag, text)
 
     def test_argument_error_exit_2(self):
@@ -180,6 +185,110 @@ class MainTest(TmpDirCase):
         code, _, err = run_cli(["--serve-pane", os.path.join(self.tmp, "none")])
         self.assertEqual(code, 1)
         self.assertIn("launch state", err)
+
+
+class StartOnlyTest(TmpDirCase):
+    OK = '{"schema": 1, "ok": true, "session": "N1"}\n'
+
+    def env(self, text=""):
+        return {"RUN_PI_CONFIG": self.write_config(text)}
+
+    def start(self, argv, stdin=None, **kw):
+        """run_cli with cli.start_only and cli.launch mocked; return (code, out, err, start)."""
+        with mock.patch.object(cli, "start_only", **kw) as start, \
+                mock.patch.object(cli, "launch") as launch:
+            code, out, err = run_cli(["--start-only"] + argv, self.env(), stdin or Tty())
+        self.assertFalse(launch.called)
+        return code, out, err, start
+
+    def test_incompatible_options_exit_2(self):
+        for args, flag in ((["-s", "S1"], "-s/--session"), (["-n"], "-n/--dry-run"),
+                           (["--", "wrapper"], "-- CMD..."), (["--update"], "--update"),
+                           (["--uninstall"], "--uninstall")):
+            with self.subTest(args=args):
+                with mock.patch.object(cli, "self_main") as self_main:
+                    code, out, err, start = self.start(args, return_value="N1")
+                self.assertEqual((code, out), (2, ""))
+                self.assertEqual(err, "run-pi: error: --start-only cannot be combined "
+                                      "with %s\n" % flag)
+                self.assertFalse(start.called or self_main.called)
+
+    def test_config_command_rejects_start_only(self):
+        code, out, err = run_cli(["config", "--start-only"], self.env())
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("only setting flags", err)
+
+    def test_setting_flags_and_config_reach_the_start(self):
+        with mock.patch.object(cli, "start_only", return_value="N1") as start:
+            code, out, err = run_cli(["--start-only", "--auto-start", "clean"],
+                                     self.env("[default]\nauto_reopen = off\n"), Tty())
+        self.assertEqual((code, out, err), (0, self.OK, ""))
+        settings = start.call_args.args[0]
+        self.assertEqual(settings["auto_start"], "clean")
+        env = runcli.build_env({}, settings)
+        self.assertEqual(env["RUN_BLOCK_AUTO_CONFIRM_REOPEN"], "off")
+        code, out, err, start = self.start(["--auto-start", "x"], return_value="N1")
+        self.assertEqual((code, out), (2, ""))
+        self.assertFalse(start.called)
+
+    def test_success_prints_one_json_line(self):
+        code, out, err, start = self.start([], return_value="N1")
+        self.assertEqual((code, out, err), (0, self.OK, ""))
+        self.assertIsNone(start.call_args.args[2])
+
+    def test_piped_bundle_reaches_the_start(self):
+        code, out, _, start = self.start([], io.StringIO("the bundle"), return_value="N1")
+        self.assertEqual((code, out), (0, self.OK))
+        self.assertEqual(start.call_args.args[2], "the bundle")
+
+    def test_cancel_and_failure_print_error_lines(self):
+        for exc, want, kind in ((runcli.RunCancelled("session start cancelled", session="C1"),
+                                 130, "cancelled"),
+                                (runcli.RunCancelled("session start cancelled"), 130,
+                                 "cancelled"),
+                                (runcli.RunError("run: start refused", session="F1"), 1,
+                                 "failed"),
+                                (launcher.LauncherError("no controlling terminal"), 1,
+                                 "failed")):
+            with self.subTest(exc=exc, session=getattr(exc, "session", None)):
+                code, out, err, _ = self.start([], side_effect=exc)
+                self.assertEqual(code, want)
+                self.assertEqual(out.count("\n"), 1)
+                doc = json.loads(out)
+                expected = {"schema": 1, "ok": False,
+                            "error": {"code": kind, "message": str(exc)}}
+                if getattr(exc, "session", None):
+                    expected["session"] = exc.session
+                self.assertEqual(doc, expected)
+                self.assertTrue(err.startswith("run-pi: "))
+
+    def test_empty_piped_bundle_fails_as_in_launch(self):
+        code, out, err, start = self.start([], io.StringIO(" \n"), return_value="N1")
+        self.assertEqual(code, 1)
+        self.assertEqual(err, "run-pi: error: empty bundle on stdin\n")
+        self.assertEqual(json.loads(out), {"schema": 1, "ok": False, "error": {
+            "code": "failed", "message": "empty bundle on stdin"}})
+        self.assertFalse(start.called)
+
+    def test_run_stdout_goes_to_stderr(self):
+        bindir = os.path.join(self.tmp, "bin")
+        os.mkdir(bindir)
+        run = make_fake_run(bindir)
+        env = dict(self.env(), PATH=bindir, FAKE_RUN_LOG=os.path.join(self.tmp, "log"),
+                   FAKE_RUN_START_SESSION="N1", FAKE_RUN_START_STDOUT="card text")
+        out = io.StringIO()
+        real = launcher.subprocess.run
+        with tempfile.TemporaryFile("w+") as err, \
+                mock.patch.object(launcher, "open_tty",
+                                  side_effect=lambda: open(os.devnull, "rb")), \
+                mock.patch.object(launcher.subprocess, "run", wraps=real) as spy:
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = cli.main(["--start-only"], env, io.StringIO("b"))
+            err.seek(0)
+            text = err.read()
+        self.assertEqual((code, out.getvalue()), (0, self.OK), msg=text)
+        self.assertEqual(text.count("card text"), 1)
+        self.assertEqual([c.args[0][0] for c in spy.call_args_list], [run])
 
 
 class LayoutFlagTest(unittest.TestCase):

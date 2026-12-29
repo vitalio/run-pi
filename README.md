@@ -95,6 +95,7 @@ run-pi --update --check
 | Option | Description |
 | --- | --- |
 | `-s, --session SESSION` | Bind an existing run-block session (active, completed, or archived; the first tool call reopens a completed one, asking first only when auto_reopen is off). Without it, a bundle on stdin starts a new session, and a terminal on stdin starts a rule-only session. |
+| `--start-only` | Start a new session as a launch without -s would, print one JSON line on stdout (see [Exit codes](#exit-codes)) and exit without opening tmux; then launch `run-pi -s SESSION`. Takes the setting flags and RUN_PI_CONFIG; not with -s, -n, -- CMD..., --update or --uninstall (exit 2). The stdout of run goes to stderr. |
 | `-m, --model MODEL` | Model name (config: model). |
 | `-t, --thinking LEVEL` | Thinking level: off, minimal, low, medium, high, xhigh (config: thinking). |
 | `-e, --extension PATH` | Extra pi extension; repeatable. Replaces config 'extensions'. |
@@ -421,10 +422,16 @@ recovery from a context overflow (reason `overflow`) are left untouched.
 
 ## Exit codes
 
-| Code | Meaning |
-| --- | --- |
-| 0 | Success |
-| 1 | Runtime error |
-| 2 | Usage or configuration error |
-| 10 | `--update --check`: an update is available |
-| 130 | Session start cancelled |
+| Code | Meaning | `--start-only` stdout |
+| --- | --- | --- |
+| 0 | Success | one JSON line {"schema": 1, "ok": true, "session": "S"} |
+| 1 | Runtime error | one JSON line with ok false and error.code failed |
+| 2 | Usage or configuration error | no JSON; the message goes to stderr |
+| 10 | --update --check: an update is available | not used |
+| 130 | Session start cancelled | one JSON line with ok false and error.code cancelled |
+
+The `--start-only` error line has the form
+`{"schema": 1, "ok": false, "session": "S", "error": {"code": "failed", "message": "..."}}`;
+`session` is present whenever `run` returned a name, and run-pi never deletes
+that session. Callers ignore unknown fields, check `schema`, and treat a
+missing or unparsable line as a failure (`docs/adr/0004-start-only.md`).
