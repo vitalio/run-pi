@@ -1,3 +1,20 @@
+### ✅ [DONE] D3: Design: report the run card phase (confirm vs running) to run-pi
+
+> - **Note:** 2026-12-29, ADR 0003 records the phase channel mapping; follow-up F63
+
+Problem: the run tab shows `[confirm]` for the whole time a step executes, and `[running]` flashes only before the card appears. In `src/broker.py` `_interactive` sets `confirm` before `cli.execute(...)` and `running` only after it returns, because the broker cannot tell when the operator confirmed the card. Parsing `run` output in run-pi is rejected as fragile: card rendering belongs to run-block (`AGENTS.md`).
+
+Open questions to settle:
+- How run-block signals the phase (state file, hook command, event on a descriptor) and which phases it reports: waiting for confirmation of START STEP, executing, waiting for confirmation of END STEP.
+- Which of these changes belong to run-block and which to run-pi, and how run-pi behaves with a run-block that lacks the signal (fall back to the current behavior).
+- How the phases map to tab states (`confirm`, `running`) and to the bell and goto keys.
+
+Outcome: an ADR in `docs/adr/` with the agreed protocol, and follow-up tasks for run-pi and for the run-block backlog.
+
+Follow-up wiring (agreed): run-pi follow-up tasks depend on `F41`, since both change the confirm path in `src/broker.py`; the design itself has no prerequisite.
+
+---
+
 ### ✅ [DONE] F53: Start a rule-only session when run-pi runs on a TTY without a bundle
 
 > - **Note:** 2026-12-29, review passed: rule-only start on a terminal works, piped and empty bundle paths kept, help/README/ADR consistent, tests and build check pass
@@ -398,21 +415,7 @@ Acceptance criteria:
 
 ---
 
-### ✅ [DONE] F25: Show effective settings and their sources
-
-> - **Depends on:** `F26`, `B13`, `F48`
-> - **Note:** 2026-12-28, review passed: config command, ctl config and menu Settings entry list every config key with source; tests cover flag, config, default and session sources
-
-Problem: the operator cannot see where run-pi settings come from (flag, config file, built-in default) or which config file is in use.
-
-Required: a menu entry and a host command (for example "run-pi config") print every effective setting with its source and the config file path; secrets never appear.
-
-Acceptance criteria:
-- Output lists all keys of the config table with value and source.
-- Tests cover flag, config and default sources.
-
----
-
+- ✅ [DONE] F25: Show effective settings and their sources — *2026-12-28, review passed: config command, ctl config and menu Settings entry list every config key with source; tests cover flag, config, default and session sources* · depends: `F26`, `B13`, `F48`
 - ✅ [DONE] F48: Draw a full card frame in the run pane of the split layout — *2026-12-28, Review passed: frame exported only for split run pane broker calls; env override, start card and tabs verified; tests and build check pass*
 - ✅ [DONE] B13: Session menu overrides survive a relaunch — *2026-12-28, Review passed: overrides cleared at launch, tests cover relaunch and first launch*
 - ✅ [DONE] F46: Default focus auto in both layouts — *2026-12-28, review passed: single focus default auto verified by tests, help, README and ADR; Bump: MINOR*
