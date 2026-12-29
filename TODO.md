@@ -1,29 +1,3 @@
-### 🔎 [REVIEW] F69: Show help and settings in a scrollable, closable, styled popup
-
-> - **Depends on:** `F67`
-> - **Note:** Help and settings popups page a margined, palette-styled document through less -R (q closes, arrows/PgUp/PgDn/wheel scroll, close hint on the prompt line); Enter fallback without less; plain pipe output unchanged. Wheel verified live in a tmux 3.4 pane with less 590; inside display-popup not verified headless.
-
-Problem: the help and settings popups (`display-popup -E` with `CLOSE_PROMPT` in `src/tmuxctl.py`) print their text once and wait in `read -r _`: typed characters show up, the text does not scroll, only Enter closes the popup, nothing says how to leave, and the text from `ctl_help_text` (`src/ctl.py`) has no margins or formatting.
-
-Agreed:
-- Both popups (help and settings) share one viewer.
-- The text is rendered in a light Markdown style by run-pi itself, without a new dependency: headings in the palette accent, key names in the cyan of the key hint highlight (`F67`), key/description rows aligned, a margin on every side inside the popup. Colors come from the existing palette constants in `src/tmuxctl.py`, none are duplicated.
-- Pager: `less -R`; scrolling by arrows, PgUp/PgDn and the mouse wheel; typed characters are not echoed. The popup closes with `q`; Esc is not required (a live check found no way to bind Esc to quit in `less` 590 without breaking scrolling). The pager must not exit by itself on a short text.
-- The way out is always visible: the bottom line of the pager (the `less` prompt) reads like `q close | arrows, PgUp/PgDn, wheel scroll`, styled with the palette; verify live that the prompt option shows it in the installed `less`.
-- Without `less` in `PATH` the popup falls back to the plain output with a line `Press Enter to close`, as today (the script view treats `pygmentize` as optional the same way).
-
-Check first (live, installed `less` and tmux 3.4): that the mouse wheel scrolls inside the popup and that the custom prompt line shows the close hint.
-
-Affected: `CLOSE_PROMPT` and the help and settings popup commands in `src/tmuxctl.py` (both places that build them), `ctl_help_text` and the `config` output path in `src/ctl.py`, README (help and menu sections), tests in `tests/test_ctl.py` and `tests/test_tmuxctl.py`.
-
-Acceptance criteria:
-- The help and settings popups scroll, close on `q`, show no typed characters and tell how to close and scroll on their bottom line.
-- Text has margins on all sides and Markdown-style headings and key names; with `NO_COLOR` set or without a TTY the plain text stays readable and unchanged in content.
-- Without `less` the popups still open and close with Enter.
-- `ctl help` and `config` keep printing the same content to a pipe; README describes the viewer and the close key; the repository verification commands and the test suite pass.
-
----
-
 ### 🎯 [NEXT] D10: Design: attention notifications that work for every terminal and OS
 
 Wish: when the agent needs the operator (the run window waits for a decision, or the model waits for a reply) the operator is told outside the tmux window: by the title or bell state of the terminal tab, and by an OS notification. The solution must not depend on one terminal, one OS or a local session, so it works for all users, including a session reached over ssh.

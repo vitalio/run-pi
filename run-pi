@@ -3649,7 +3649,7 @@ import sys
 import textwrap
 
 
-VERSION = "0.37.0"
+VERSION = "0.38.0"
 PROG = "run-pi"
 COL = 36
 WIDTH = 100

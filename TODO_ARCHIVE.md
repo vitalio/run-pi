@@ -1,3 +1,29 @@
+### ✅ [DONE] F69: Show help and settings in a scrollable, closable, styled popup
+
+> - **Depends on:** `F67`
+> - **Note:** 2026-12-29, review passed: popups page via less -R with margins, palette styles, close hint; Enter fallback; pipe output unchanged; 456 tests pass. Released as MINOR.
+
+Problem: the help and settings popups (`display-popup -E` with `CLOSE_PROMPT` in `src/tmuxctl.py`) print their text once and wait in `read -r _`: typed characters show up, the text does not scroll, only Enter closes the popup, nothing says how to leave, and the text from `ctl_help_text` (`src/ctl.py`) has no margins or formatting.
+
+Agreed:
+- Both popups (help and settings) share one viewer.
+- The text is rendered in a light Markdown style by run-pi itself, without a new dependency: headings in the palette accent, key names in the cyan of the key hint highlight (`F67`), key/description rows aligned, a margin on every side inside the popup. Colors come from the existing palette constants in `src/tmuxctl.py`, none are duplicated.
+- Pager: `less -R`; scrolling by arrows, PgUp/PgDn and the mouse wheel; typed characters are not echoed. The popup closes with `q`; Esc is not required (a live check found no way to bind Esc to quit in `less` 590 without breaking scrolling). The pager must not exit by itself on a short text.
+- The way out is always visible: the bottom line of the pager (the `less` prompt) reads like `q close | arrows, PgUp/PgDn, wheel scroll`, styled with the palette; verify live that the prompt option shows it in the installed `less`.
+- Without `less` in `PATH` the popup falls back to the plain output with a line `Press Enter to close`, as today (the script view treats `pygmentize` as optional the same way).
+
+Check first (live, installed `less` and tmux 3.4): that the mouse wheel scrolls inside the popup and that the custom prompt line shows the close hint.
+
+Affected: `CLOSE_PROMPT` and the help and settings popup commands in `src/tmuxctl.py` (both places that build them), `ctl_help_text` and the `config` output path in `src/ctl.py`, README (help and menu sections), tests in `tests/test_ctl.py` and `tests/test_tmuxctl.py`.
+
+Acceptance criteria:
+- The help and settings popups scroll, close on `q`, show no typed characters and tell how to close and scroll on their bottom line.
+- Text has margins on all sides and Markdown-style headings and key names; with `NO_COLOR` set or without a TTY the plain text stays readable and unchanged in content.
+- Without `less` the popups still open and close with Enter.
+- `ctl help` and `config` keep printing the same content to a pipe; README describes the viewer and the close key; the repository verification commands and the test suite pass.
+
+---
+
 ### ✅ [DONE] F67: Highlight active lock, zoom, shell and pause words in the key hint
 
 > - **Depends on:** `F65`
@@ -420,24 +446,7 @@ Rework 5 (operator decision): hint keys are bold instead of underlined, in both 
 
 ---
 
-### ✅ [DONE] F27: Pane zoom in the split layout with the host shell tab
-
-> - **Depends on:** `F50`, `F56`
-> - **Note:** 2026-12-28, review passed: zoom_key/zoom_chord bind resize-pane -Z in split only; hints, help popup, --help, README and tests consistent; 370 tests pass
-
-Wish: in the split layout any pane, including the host shell pane, can be zoomed to the full screen and back. Closing stage of the host shell initiative: `F49` adds the shell tab, `F50` expands and collapses it in `split`.
-
-Notes:
-- Zoom is native tmux (`resize-pane -Z`, default prefix + `z`) once panes share one window.
-- Add a configurable key following the existing pattern: `zoom_key` (default `z`, after the prefix) and `zoom_chord` (default `none`, prefix-less) in `src/config.py` (`KEY_NAMES`, key bindings table), bound in `src/tmuxctl.py`, listed in the help popup.
-
-Acceptance criteria:
-- Zoom and un-zoom work in the split layout for agent, run and an expanded shell pane through `zoom_key` and `zoom_chord`, and are listed in the key help.
-- `zoom_key` and `zoom_chord` can be changed or disabled (`none`) via flags and config like the other keys.
-- Tests with a stub tmux cover the emitted commands; README key tables, `--help` rows and the help popup change together.
-
----
-
+- ✅ [DONE] F27: Pane zoom in the split layout with the host shell tab — *2026-12-28, review passed: zoom_key/zoom_chord bind resize-pane -Z in split only; hints, help popup, --help, README and tests consistent; 370 tests pass* · depends: `F50`, `F56`
 - ✅ [DONE] F56: Interrupt a running step from a host tmux key — *2026-12-28, review passed: tests, build check, docs and help consistent; released as a MINOR bump*
 - ✅ [DONE] D6: Design: tmux key that interrupts a running step — *2026-12-28, Design recorded in docs/adr/0002-step-interrupt.md; implementation in F56; run-block SIGINT contract listed in the ADR*
 - ✅ [DONE] F55: Enable the host shell tab by default — *2026-12-28, Review passed: default on in config, help, README, ADR; suite (352 tests) and build check pass with stdin from /dev/null. Released as MINOR.*
