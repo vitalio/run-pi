@@ -23,6 +23,35 @@ Acceptance criteria:
 
 ---
 
+### 🎯 [NEXT] F70: Add a label setting to replace the run-pi name shown in the session
+
+> - **Note:** Bump: MINOR
+
+Wish: a wrapper that launches run-pi can show its own name instead of `run-pi` in the places the operator sees inside the session; the session suffix stays.
+
+Agreed: setting `label` (flag `--label TEXT`, config key `label`, default `run-pi`), read on the host like the other settings; the container socket protocol carries no settings action. The tmux session name (`run-pi-<session>` in `src/tmuxctl.py`, also the server socket name and every `-t` target) does not change; only displayed text does.
+
+Places that show the name today and take the label:
+- Status line left part: `status-left` is ` #S | ` (the tmux session name); it becomes the label followed by `-<session>` (for example `my-agent-s2267`), and `status-left-length` follows the text length.
+- Menu title: `display-menu -T run-pi`.
+- Quit confirmation text: `Quit run-pi and stop the agent? (y/n)`.
+- First line of the key help (`ctl_help_text` in `src/ctl.py`): `run-pi key bindings (tmux, host only)`.
+- The tmux window exit message `run-pi: exited with ...` (`src/tmuxctl.py`).
+
+Stay `run-pi` (program identity, not branding): command line errors and warnings on stderr, `--help`, the tool messages `run-pi: ...` the extension returns to the agent (`src/ext/run_tool.js`), temporary directory prefixes.
+
+Value rules: text is shown literally, so `#` is escaped for tmux formats; control characters and newlines are rejected with a clear error; an empty value is an error; the maximum length is checked against a stated limit and fails at launch with a message instead of being cut silently. The value reaches `ctl` and the menu commands the same way the key settings do, so the menu and the quit confirmation use it too.
+
+Affected: `src/config.py` (`SCHEMA`), `src/cli.py` (flag, help row, config-source parity), `src/tmuxctl.py` (status-left, menu title, quit text, exit message), `src/ctl.py` (help heading, `config` output), README tables and the status line paragraph, `docs/adr/0001-architecture.md`, tests; README parity tests pass.
+
+Acceptance criteria:
+- With `--label X` the status line, the menu title, the quit confirmation, the help heading and the exit message show `X`; without it everything shows `run-pi` as before.
+- The status line still ends the name with the session suffix; a label with `#`, spaces or non-ASCII text (`café`) is shown literally; invalid values fail at launch with an explicit error.
+- Session names, sockets and `ctl -s` binding are unchanged; `ctl config` shows `label` with its source.
+- The repository verification commands and the test suite pass.
+
+---
+
 ### 🎯 [NEXT] L3: Add CI test and shell-lint commands to AGENTS.md verification
 
 Problem: The verification bullet in AGENTS.md lists only the build, build check and install commands, while CI also runs the unit tests and the installer shell checks. An agent that follows AGENTS.md can skip checks that CI enforces.
