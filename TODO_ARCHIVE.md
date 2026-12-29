@@ -1,3 +1,25 @@
+### ✅ [DONE] F66: Add --start-only to start a session and print its id as JSON
+
+> - **Note:** 2026-12-29, review passed: shared start step, JSON result, help/README parity, 425 tests, build check
+
+Implement the `--start-only` option agreed in `docs/adr/0004-start-only.md`: start a new session with the same start path as a launch without `-s`, print one JSON result on stdout and exit without opening tmux.
+
+Affected: `src/launcher.py` (extract the start step from `launch` into one function used by both paths), `src/runcli.py` (route the `run` child stdout to stderr in this mode), `src/cli.py` (option, incompatibility checks, JSON output, help row next to `-s`), README (Options row, Exit codes table), `docs/adr/0001-architecture.md` where it describes the start contract (reference ADR 0004), tests.
+
+Acceptance criteria:
+- Without `--start-only`, behavior is unchanged and the existing tests pass.
+- `launch` and `--start-only` share one start function; a test shows the environment passed to `run --start --confirm --json-out` is identical for both with the same settings and flags.
+- Each of `-s`, `-n/--dry-run`, `-- CMD...`, `--update` and `--uninstall` combined with `--start-only` exits 2 with a message on stderr and nothing on stdout, each tested separately.
+- Setting flags and `RUN_PI_CONFIG` are accepted and applied to the start environment.
+- Success exits 0 with exactly one stdout line `{"schema": 1, "ok": true, "session": "S"}`; no tmux command runs.
+- Cancel exits 130 with one JSON line, `error.code` `cancelled`; failure exits 1 with one JSON line, `error.code` `failed`; with 130 and 1 the line contains `session` whenever `run` returned it (tested for both codes).
+- A stub `run` that writes to its stdout leaves only the JSON line on run-pi stdout; its output appears on stderr.
+- A terminal on stdin starts a rule-only session; an empty piped bundle fails as in a normal launch.
+- `--help` and README agree: an Options row for `--start-only`, and one Exit codes table that lists 0, 1, 2, 10 and 130 together with whether `--start-only` prints JSON for each; the README parity tests pass.
+- `python3 build.py`, `python3 build.py --check`, `sh install.sh --yes >/dev/null` and the test suite pass.
+
+---
+
 ### ✅ [DONE] D9: Design: a supported way to get the session id before the agent starts
 
 > - **Note:** 2026-12-29, Interface agreed in docs/adr/0004-start-only.md; implementation in F66
@@ -406,24 +428,7 @@ Test isolation (found while working on this task): with `shell` on by default ev
 
 ---
 
-### ✅ [DONE] B16: Reopen of a completed session still asks with auto_reopen on
-
-> - **Note:** 2026-12-28, review passed: auto_reopen exported as on/off; verified against run --config, build check and 351 tests; released as PATCH
-
-Problem: with `auto_reopen = on` (the default since F51, `run-pi config` shows `auto_reopen default on`) the operator still gets the reopen question when the agent continues a completed or archived session. Likely cause (not verified): `build_env` in `src/runcli.py` exports `RUN_BLOCK_AUTO_CONFIRM_REOPEN` as `1`/`0`, while `run -h` (run 0.78.2) documents `RUN_BLOCK_AUTO_CONFIRM_REOPEN=off|on`.
-
-Required first: confirm the cause against `run` (for example a reopen of a completed scratch session with each value); if the cause differs, record the finding in this task before fixing.
-
-Acceptance criteria:
-- With `auto_reopen = on` the broker reopen (`_reopen` in `src/broker.py`, `RunCli.reopen` in `src/runcli.py`) proceeds without the question; with `off` the question stays.
-- The exported value matches the documented `run` contract; `tests/test_runcli.py` asserts the exact values for both settings.
-- The ADR statement on the `auto_reopen` mapping in `docs/adr/0001-architecture.md` matches the code.
-- `python3 build.py --check` and the test suite pass.
-
-Finding (confirmed): `run --config` (run 0.78.2) reports `auto_confirm_reopen off (default)` for `RUN_BLOCK_AUTO_CONFIRM_REOPEN=1` and `=0`, and `on (env)` / `off (env)` for `on` / `off`; the exported `1` was ignored, so `run --reopen` always asked.
-
----
-
+- ✅ [DONE] B16: Reopen of a completed session still asks with auto_reopen on — *2026-12-28, review passed: auto_reopen exported as on/off; verified against run --config, build check and 351 tests; released as PATCH*
 - ✅ [DONE] F50: Expand and collapse the shell pane in the split layout — *2026-12-28, review passed: shell expand/collapse in split verified by stub-tmux pane model, focus keeps active shell, docs and help in sync; follow-up F52 recorded* · depends: `F49`
 - ✅ [DONE] F49: Host shell tab in the session workdir — *2026-12-28, review passed: shell tab verified (config, flag, env without contract, split window, docs, tests)* · depends: `F23`, `F44`, `F46`
 - ✅ [DONE] F41: Re-issue a pending step confirmation when a session is bound again — *2026-12-28, review passed: resume action, pending_step selection, follow-up delivery, tests, README and ADR verified* · depends: `F40`, `D5`
