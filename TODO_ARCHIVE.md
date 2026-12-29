@@ -1,3 +1,28 @@
+### ✅ [DONE] D9: Design: a supported way to get the session id before the agent starts
+
+> - **Note:** 2026-12-29, Interface agreed in docs/adr/0004-start-only.md; implementation in F66
+
+Problem: a wrapper that launches run-pi with a bundle on stdin cannot learn the id of the new session before the agent starts. run-pi creates the session internally (`RunCli.start` in `src/runcli.py` runs `run --start --confirm --json-out`, called from `src/launcher.py`) and opens the tmux windows in the same call, so the id is known only inside run-pi.
+
+Context: the wrapper must write a per-session record keyed by the session id before the agent first step. Today it repeats the internal start step: it calls `run --start --confirm --json-out PATH` itself with the environment run-pi builds for its own `run` calls (currently `RUN_BLOCK_HANDOFF=tool`, set in `src/runcli.py`), reads `session` from the result and then launches `run-pi -s SESSION`. That start call and its environment are internal details of run-pi, not a documented interface.
+
+Impact: any change to how run-pi starts a session (flags, environment, confirm behavior, result format) silently breaks the wrapper or makes it start sessions that differ from what run-pi would create. The wrapper tests stub the tools, so they do not catch this; it shows up only at a manual launch after a toolchain refresh.
+
+Requested capability: a supported, documented way to get the session id before the agent starts, with the same start semantics run-pi uses itself. Candidate shapes:
+- A mode that starts a new session from the stdin bundle (start card and confirm included), prints one JSON result on stdout (`{"ok": true, "session": "..."}`, or `ok: false` with an `error.code` that tells a cancel from a failure) and exits without opening tmux, so the caller can then run `run-pi -s SESSION`.
+- A start hook that runs with the session id before the agent window opens and can abort the launch on failure.
+
+Constraints:
+- No change to the current behavior of run-pi without the new option.
+- The result is machine-readable and stable across versions; the exit codes for cancel and failure are documented.
+- run-pi stays independent of any container runtime, checkout layout and VCS (`AGENTS.md`); the new interface must not carry a settings action in the container socket protocol.
+
+Open questions to settle: which shape (mode or hook, or both); the flag name and where it sits next to `-s` in `src/cli.py`; the exact JSON fields and `error.code` values; exit codes for ok, cancel and failure; whether the same environment and start card as the normal launch are guaranteed by sharing one code path with `launcher`; how the bundle on stdin and a later `-s SESSION` launch fit together (the session left unattended between the two calls).
+
+Outcome: an ADR in `docs/adr/` with the agreed interface and follow-up implementation tasks (code, tests, README and `--help` rows together).
+
+---
+
 ### ✅ [DONE] L1: Review AGENTS.md: remove implementation details
 
 > - **Depends on:** `L2`
@@ -399,33 +424,7 @@ Finding (confirmed): `run --config` (run 0.78.2) reports `auto_confirm_reopen of
 
 ---
 
-### ✅ [DONE] F50: Expand and collapse the shell pane in the split layout
-
-> - **Depends on:** `F49`
-> - **Note:** 2026-12-28, review passed: shell expand/collapse in split verified by stub-tmux pane model, focus keeps active shell, docs and help in sync; follow-up F52 recorded
-
-Wish: in the `split` layout the shell tab from `F49` is expanded and collapsed like the other drawn tabs. Second stage of `F27`.
-
-Design (agreed): panes are expanded or collapsed (see the drawn tabs task). In `split` the shell pane, when expanded, always takes the right place; agent and run share the left place and the operator switches them by clicking their tabs (a click expands the tab in its place and collapses the one that held it). Collapsing the shell keeps its tab and its process; agent (left) and run (right) are shown again. While the shell is expanded the left place works like the single window of the `tabs` layout: `confirm` expands run and `reply` expands agent in the left place.
-
-Focus with the shell expanded (agreed):
-- Expanding the shell tab selects the shell pane.
-- While the shell pane is the active pane, broker focus calls (`focus = auto`, `_focus` in `src/broker.py`) only switch which of agent and run is shown in the left place; the active pane stays the shell.
-- Once the operator selects the left pane (tab click or tmux keys), focus calls move the focus again as usual.
-- State labels, bells and goto keep working; goto is an explicit operator action and moves the focus.
-
-Notes:
-- Collapsed panes live in a hidden holding window and are moved with swap-pane or join-pane (`src/tmuxctl.py`); broker focus calls follow the moved panes by pane id.
-- Config: key for the shell tab toggle (`src/config.py`).
-
-Acceptance criteria:
-- In `split` a click on the shell tab expands it in the right place and selects it, and a second click collapses it; agent and run return to their places; the shell process survives collapsing.
-- With the shell expanded, clicks on agent and run switch the left place.
-- With the shell expanded and active, confirm and reply switch the left place only and the shell stays the active pane; after the operator selects the left pane, they move the focus as usual.
-- Tests with a stub tmux cover collapse and expand and the broker focus calls with the shell active and after the operator selects the left pane; README, `--help` rows and the help popup change together.
-
----
-
+- ✅ [DONE] F50: Expand and collapse the shell pane in the split layout — *2026-12-28, review passed: shell expand/collapse in split verified by stub-tmux pane model, focus keeps active shell, docs and help in sync; follow-up F52 recorded* · depends: `F49`
 - ✅ [DONE] F49: Host shell tab in the session workdir — *2026-12-28, review passed: shell tab verified (config, flag, env without contract, split window, docs, tests)* · depends: `F23`, `F44`, `F46`
 - ✅ [DONE] F41: Re-issue a pending step confirmation when a session is bound again — *2026-12-28, review passed: resume action, pending_step selection, follow-up delivery, tests, README and ADR verified* · depends: `F40`, `D5`
 - ✅ [DONE] D5: Record the run window log replay decision in the architecture ADR — *2026-12-28, Log replay decision recorded in docs/adr/0001-architecture.md*

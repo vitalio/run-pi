@@ -1,23 +1,22 @@
-### 🎯 [NEXT] D9: Design: a supported way to get the session id before the agent starts
+### 🎯 [NEXT] F66: Add --start-only to start a session and print its id as JSON
 
-Problem: a wrapper that launches run-pi with a bundle on stdin cannot learn the id of the new session before the agent starts. run-pi creates the session internally (`RunCli.start` in `src/runcli.py` runs `run --start --confirm --json-out`, called from `src/launcher.py`) and opens the tmux windows in the same call, so the id is known only inside run-pi.
+> - **Note:** Bump: MINOR
 
-Context: the wrapper must write a per-session record keyed by the session id before the agent first step. Today it repeats the internal start step: it calls `run --start --confirm --json-out PATH` itself with the environment run-pi builds for its own `run` calls (currently `RUN_BLOCK_HANDOFF=tool`, set in `src/runcli.py`), reads `session` from the result and then launches `run-pi -s SESSION`. That start call and its environment are internal details of run-pi, not a documented interface.
+Implement the `--start-only` option agreed in `docs/adr/0004-start-only.md`: start a new session with the same start path as a launch without `-s`, print one JSON result on stdout and exit without opening tmux.
 
-Impact: any change to how run-pi starts a session (flags, environment, confirm behavior, result format) silently breaks the wrapper or makes it start sessions that differ from what run-pi would create. The wrapper tests stub the tools, so they do not catch this; it shows up only at a manual launch after a toolchain refresh.
+Affected: `src/launcher.py` (extract the start step from `launch` into one function used by both paths), `src/runcli.py` (route the `run` child stdout to stderr in this mode), `src/cli.py` (option, incompatibility checks, JSON output, help row next to `-s`), README (Options row, Exit codes table), `docs/adr/0001-architecture.md` where it describes the start contract (reference ADR 0004), tests.
 
-Requested capability: a supported, documented way to get the session id before the agent starts, with the same start semantics run-pi uses itself. Candidate shapes:
-- A mode that starts a new session from the stdin bundle (start card and confirm included), prints one JSON result on stdout (`{"ok": true, "session": "..."}`, or `ok: false` with an `error.code` that tells a cancel from a failure) and exits without opening tmux, so the caller can then run `run-pi -s SESSION`.
-- A start hook that runs with the session id before the agent window opens and can abort the launch on failure.
-
-Constraints:
-- No change to the current behavior of run-pi without the new option.
-- The result is machine-readable and stable across versions; the exit codes for cancel and failure are documented.
-- run-pi stays independent of any container runtime, checkout layout and VCS (`AGENTS.md`); the new interface must not carry a settings action in the container socket protocol.
-
-Open questions to settle: which shape (mode or hook, or both); the flag name and where it sits next to `-s` in `src/cli.py`; the exact JSON fields and `error.code` values; exit codes for ok, cancel and failure; whether the same environment and start card as the normal launch are guaranteed by sharing one code path with `launcher`; how the bundle on stdin and a later `-s SESSION` launch fit together (the session left unattended between the two calls).
-
-Outcome: an ADR in `docs/adr/` with the agreed interface and follow-up implementation tasks (code, tests, README and `--help` rows together).
+Acceptance criteria:
+- Without `--start-only`, behavior is unchanged and the existing tests pass.
+- `launch` and `--start-only` share one start function; a test shows the environment passed to `run --start --confirm --json-out` is identical for both with the same settings and flags.
+- Each of `-s`, `-n/--dry-run`, `-- CMD...`, `--update` and `--uninstall` combined with `--start-only` exits 2 with a message on stderr and nothing on stdout, each tested separately.
+- Setting flags and `RUN_PI_CONFIG` are accepted and applied to the start environment.
+- Success exits 0 with exactly one stdout line `{"schema": 1, "ok": true, "session": "S"}`; no tmux command runs.
+- Cancel exits 130 with one JSON line, `error.code` `cancelled`; failure exits 1 with one JSON line, `error.code` `failed`; with 130 and 1 the line contains `session` whenever `run` returned it (tested for both codes).
+- A stub `run` that writes to its stdout leaves only the JSON line on run-pi stdout; its output appears on stderr.
+- A terminal on stdin starts a rule-only session; an empty piped bundle fails as in a normal launch.
+- `--help` and README agree: an Options row for `--start-only`, and one Exit codes table that lists 0, 1, 2, 10 and 130 together with whether `--start-only` prints JSON for each; the README parity tests pass.
+- `python3 build.py`, `python3 build.py --check`, `sh install.sh --yes >/dev/null` and the test suite pass.
 
 ---
 
