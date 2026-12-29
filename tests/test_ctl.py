@@ -308,7 +308,7 @@ class TmuxUiTest(unittest.TestCase):
                 ["set-option", "-g", "set-clipboard", "on"],
                 ["set-option", "-wg", "automatic-rename", "off"],
                 ["set-option", "-wg", "allow-rename", "off"],
-                ["set-option", "status-left", " #S | "],
+                ["set-option", "status-left", " run-pi-S1 | "],
                 ["set-option", "-wg", "window-status-format", tmuxctl.TAB_FORMAT],
                 ["set-option", "-wg", "window-status-current-format", tmuxctl.CURRENT_TAB_FORMAT]):
             self.assertIn(expected, cmds)
@@ -319,6 +319,16 @@ class TmuxUiTest(unittest.TestCase):
             with self.subTest(option=c[2]):
                 self.assertEqual(c[1], "-wg")
         self.assertEqual([c for c in cmds if c[0] == "bind-key"], [])
+
+    def test_look_status_left_shows_label_and_session(self):
+        for label, left, cells in (("run-pi", " run-pi-S1 | ", 13),
+                                   ("my #agent %d", " my ##agent %%d-S1 | ", 19),
+                                   ("caf\u00e9", " caf\u00e9-S1 | ", 11),
+                                   ("\u65e5\u672c\u8a9e", " \u65e5\u672c\u8a9e-S1 | ", 13)):
+            with self.subTest(label=label):
+                opts = dict(c[-2:] for c in self.look(False, label=label))
+                self.assertEqual((opts["status-left"], opts["status-left-length"]),
+                                 (left, str(cells)))
 
     def test_look_bar_and_tab_styles_differ(self):
         cmds = [c[3:] for c in self.look(False)]
@@ -496,6 +506,16 @@ class TmuxUiTest(unittest.TestCase):
                                       "500", "--auto-reopen", "on", "--auto-max-steps", "0"])
         self.assertEqual(status[-1], tmuxctl.STATE_LINE + "#(%s)" % live)
 
+    def test_quit_prompt_and_menu_binding_carry_the_label(self):
+        (quit_,) = self.find(self.cmds(), "bind-key", "q")
+        self.assertEqual(quit_[7], "Quit run-pi and stop the agent? (y/n)")
+        cmds = self.cmds(label="my #agent 5%")
+        (quit_,) = self.find(cmds, "bind-key", "q")
+        self.assertEqual(quit_[7], "Quit my ##agent 5%% and stop the agent? (y/n)")
+        self.assertEqual(quit_[-1], "kill-session -t run-pi-S1")
+        (menu,) = self.find(cmds, "bind-key", "m")
+        self.assertEqual(menu[-1].count("--label 'my ##agent 5%'"), 1)
+
     def test_custom_keys(self):
         cmds = self.cmds(hold_key="C-h", menu_key=None, help_key=None)
         self.assertEqual(len(self.find(cmds, "bind-key", "C-h")), 1)
@@ -547,6 +567,14 @@ class SessionMenuTest(CtlCase):
         argv = self.opened()
         items = argv[argv.index("run-pi") + 1:]
         return items[::3]
+
+    def test_menu_title_uses_the_label_and_keeps_the_server(self):
+        code, _ = self.ctl("-s", "S1", "menu", "--label", "my #agent", *self.flags)
+        self.assertEqual(code, 0)
+        self.assertEqual(self.opened()[:5], ["-L", "run-pi-S1", "display-menu", "-T",
+                                             "my ##agent"])
+        code, _ = self.ctl("-s", "S1", "menu", "--label", "", *self.flags)
+        self.assertEqual(code, 2)
 
     def test_menu_shows_live_state(self):
         self.assertEqual(self.ctl("-s", "S1", "menu", *self.flags)[0], 0)
@@ -726,6 +754,14 @@ class SettingsViewTest(CtlCase):
         self.assertEqual(rows["thinking"], ("config", "low"))
         self.assertEqual(rows["auto_start"], ("session", "clean"))
         self.assertEqual(rows["layout"], ("default", "auto"))
+
+    def test_config_shows_label_with_its_source(self):
+        for argv, row in (([], ("default", "run-pi")), (["--label", "X"], ("flag", "X"))):
+            with self.subTest(argv=argv):
+                code, text = self.ctl("-s", "S1", "config", *argv)
+                rows = {r[0]: tuple(r[1:])
+                        for r in (line.split(None, 2) for line in text.splitlines()[3:])}
+                self.assertEqual((code, rows["label"]), (0, row))
 
     def test_config_without_running_state_has_no_session_source(self):
         code, text = self.ctl("-s", "S2", "config")

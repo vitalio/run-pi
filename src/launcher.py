@@ -367,7 +367,7 @@ def _launch_bound(settings, session, cmd, env, dry_run, run_bin, pi_bin, tmux_bi
     ctl += ["ctl", "-s", session]
     shell = shell_argv(env) if settings["shell"] == "on" else None
     start = tmux.start_commands(runner, serve, cwd, settings["split_ratio"] if split else None,
-                                shell)
+                                shell, settings["label"])
     version, xclip = tmux.version(env), bool(shutil.which("xclip"))
 
     def finish(panes):

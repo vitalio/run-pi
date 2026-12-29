@@ -26,7 +26,7 @@ AUTO_KEYS = ("auto_start", "auto_end_bytes", "auto_reopen")
 STATUS_KEYS = AUTO_KEYS + ("auto_max_steps",)
 # Launch values of the switchable settings, passed by the menu to `set`.
 SWITCH_KEYS = AUTO_KEYS + ("focus",)
-MENU_KEYS = KEY_NAMES + ("menu_items",) + SWITCH_KEYS
+MENU_KEYS = KEY_NAMES + ("label", "menu_items") + SWITCH_KEYS
 USAGE = ("usage: run-pi ctl -s SESSION hold | goto | interrupt | sticky [on|off|toggle] | "
          "set NAME [on|off|toggle] | menu | help [--popup] [--prefix K ...] | "
          "status | config [--popup] [--KEY VALUE ...]\n")

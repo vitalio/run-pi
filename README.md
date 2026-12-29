@@ -108,6 +108,7 @@ run-pi --update --check
 | `--layout tabs\|split\|auto` | tabs: agent and run windows as tabs; split: one window with the agent pane left (split_ratio percent, default 50) and the run pane right; auto: split when the terminal has at least split_min_cols columns (default 160) at launch, else tabs (config: layout; default auto). |
 | `--shell on\|off` | on adds the shell: the operator login shell on the host, started in the session workdir without the RUN_PI_* contract; it is not part of the session steps (config: shell; default on). Its tab stays hidden until shell_key opens the shell with the focus; the same key hides it again and the process keeps running. |
 | `--menu-items LIST` | Comma list of menu entries to show: hold, goto, interrupt, hold_all, auto_start, auto_end, auto_reopen, focus, lock, settings, help, quit (config: menu_items; default all). |
+| `--label TEXT` | Name shown instead of run-pi in the status line (followed by -SESSION), the menu title, the quit prompt and the agent window exit message; shown literally, 1-32 characters without control characters or line breaks (config: label; default run-pi). |
 | `-n, --dry-run` | Print the env contract, the resolved run and runner paths, the window PATH, and tmux commands; change nothing. |
 | `--check` | With --update: report only; exit 10 when a newer version exists. |
 | `--force` | With --update: reinstall even when the version is current. |
@@ -157,6 +158,7 @@ auto_allow = docs, tests
 | `card_frame` | `full` | Frame of inline cards drawn by `run` in the run pane of the `split` layout: `full` (all sides) or `open`. Exported there as `RUN_BLOCK_CARD_FRAME`; a `RUN_BLOCK_CARD_FRAME` already set in the launch environment wins, then this key, then `full`. Elsewhere (the `START SESSION` card, the `tabs` layout) run-pi exports nothing and the `run` configuration applies as without run-pi. |
 | `tool_result_max_bytes` | `524288` | Cap on a tool result returned to pi. |
 | `menu_items` | all | Menu entries to show (comma list of hold, goto, interrupt, hold_all, auto_start, auto_end, auto_reopen, focus, lock, settings, help, quit). |
+| `label` | `run-pi` | Name shown in the session: the left part of the status line (`<label>-<session>`, for example `my-agent-s2267`), the menu title, the quit prompt and the agent window exit message. Shown literally (`#`, `%`, spaces and non-ASCII text such as `café` included); 1-32 characters, no control characters or line breaks; an invalid value fails at launch. The tmux session and server name stay `run-pi-<session>`; error messages, `--help` and the tool messages to the agent keep `run-pi`. |
 | `mouse` | `on` | tmux mouse support (`on`/`off`). |
 | `focus` | `auto` | `auto` shows the run window while a card needs input and the agent window afterwards, leaving copy mode there so the newest output shows; `manual` never switches the visible window or pane. The value applies to both layouts; the menu entry `focus` switches it for the running session. |
 | `layout` | `auto` | `tabs`: windows `0:agent` and `1:run`; `split`: one window, agent pane left (focused at start), run pane right; `auto`: `split` when the terminal is at least `split_min_cols` columns wide at launch, else `tabs`. |
@@ -261,6 +263,9 @@ PgUp/PgDn and the mouse wheel scroll, typed characters are not echoed, and
 short text. `NO_COLOR` keeps the layout without colors. Without `less` in
 `PATH` the text is followed by `Press Enter to close` and Enter closes the
 popup. To a pipe both commands print the plain text unchanged.
+
+The left part of the status line shows `label` and the session, `run-pi-S1` by
+default and `my-agent-S1` with `label = my-agent`; its width follows the text.
 
 The status line uses the Dracula palette: a dark bar (`#282a36`) with light
 text (`#f8f8f2`) and tabs in three states, the same in both layouts: the

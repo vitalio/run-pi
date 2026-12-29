@@ -267,6 +267,17 @@ Starting a session with a card and a machine-readable result needs
   without a second copy in a tmux option; `1:run` prints the same hint at
   start; `Help` opens a popup
   (`run-pi ctl help`); `--help` and the README list the keys.
+- Label: `label` (default `run-pi`, `--label`) replaces only the displayed
+  name: the status line left part `<label>-<session>`, the menu title, the
+  quit prompt and the agent window exit message. The tmux session and server
+  name `run-pi-<session>`, its sockets and `ctl -s` binding never change, and
+  stderr messages, `--help` and the extension tool messages keep `run-pi` as
+  program identity. tmux expands formats in menu titles and commands,
+  `run-shell` commands, prompts and `status-left` (the last two also through
+  strftime), so the label is escaped once per expansion (`#` doubled, plus `%`
+  doubled where strftime applies) instead of being restricted. It reaches
+  `ctl menu` as a flag, like the key settings; invalid values (empty, control
+  characters, line breaks, longer than the stated limit) fail at launch.
 - Interrupt: `interrupt_key` (default `i`) asks to confirm, then
   `run-pi ctl interrupt` sends SIGINT to the `run` child of the running step
   (recorded as `step-pid` in the hold dir); the broker no longer stops on

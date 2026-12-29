@@ -2,8 +2,10 @@
 import re
 import shlex
 import subprocess
+import unicodedata
 
 from config import BINDINGS, DEFAULT_AUTO_END_BYTES, KEY_NAMES  # build: local
+from config import DEFAULT_LABEL  # build: local
 from config import SCHEMA, raw_value  # build: local
 
 WINDOW_PI = "agent"
@@ -244,6 +246,7 @@ ACTION_LABELS = {"hold": "pause", "goto": "goto", "interrupt": "interrupt", "hel
                  "menu": "menu", "quit": "quit", "shell": "shell", "zoom": "zoom",
                  "lock": "lock"}
 INTERRUPT_PROMPT = "Interrupt the running step? (y/n)"
+QUIT_PROMPT = "Quit %s and stop the agent? (y/n)"
 
 
 def readable_key(name):
@@ -436,6 +439,22 @@ def pane_flags(panes):
     return ["--panes", ",".join(panes[w] for w in SPLIT_TABS if w in panes)] if panes else []
 
 
+def format_literal(text):
+    """`text` shown literally where tmux expands formats (menus, run-shell): `#` doubled."""
+    return text.replace("#", "##")
+
+
+def strftime_literal(text):
+    """`text` shown literally where tmux also applies strftime (status-left, prompts)."""
+    return format_literal(text).replace("%", "%%")
+
+
+def display_width(text):
+    """Terminal cells of `text`: wide characters take two, combining marks none."""
+    return sum(0 if unicodedata.combining(c) else
+               2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in text)
+
+
 def confirm_command(prompt, commands):
     """`confirm-before` running the tmux command list `commands` after `y`."""
     return ["confirm-before", "-p", prompt, _chain(commands, quoted=True)]
@@ -453,8 +472,8 @@ def settings_popup(ctl, settings):
             shlex.join(list(ctl) + ["config", "--popup"] + list(settings_flags(settings)))]
 
 
-def quit_command(tmux):
-    return confirm_command("Quit run-pi and stop the agent? (y/n)",
+def quit_command(tmux, label):
+    return confirm_command(strftime_literal(QUIT_PROMPT % label),
                            [["kill-session", "-t", tmux.name]])
 
 
@@ -462,20 +481,22 @@ class Tmux:
     def __init__(self, session, binary="tmux", panes=None):
         """`panes` maps agent/run to pane ids in the split layout; None means tabs."""
         self.binary = binary
+        self.session = session
         self.name = "run-pi-" + session
         self.panes = panes
 
     def argv(self, *args):
         return [self.binary, "-L", self.name] + list(args)
 
-    def pane_shell(self, runner):
+    def pane_shell(self, runner, label=DEFAULT_LABEL):
         """Shell text for window 0: run the command, report failure, end the session."""
         kill = shlex.join(self.argv("kill-session", "-t", self.name))
-        return ("%s; rc=$?; if [ $rc -ne 0 ]; then printf 'run-pi: exited with "
-                "status %%s; press Enter\\n' $rc; read -r _; fi; %s"
-                % (shlex.join(runner), kill))
+        return ("%s; rc=$?; if [ $rc -ne 0 ]; then printf '%%s: exited with "
+                "status %%s; press Enter\\n' %s $rc; read -r _; fi; %s"
+                % (shlex.join(runner), shlex.quote(label), kill))
 
-    def start_commands(self, runner, serve, cwd, split_ratio=None, shell=None):
+    def start_commands(self, runner, serve, cwd, split_ratio=None, shell=None,
+                       label=DEFAULT_LABEL):
         """Return the tmux argv lists that create the windows (agent window selected).
 
         The run window is created detached and the agent window is selected
@@ -487,7 +508,7 @@ class Tmux:
         started in `cwd` comes before the run window or pane: `shell` at index 2
         in tabs, the holding window `collapsed` in split, which prints the
         shell pane id, so that id is known before the broker in the run pane
-        starts.
+        starts. `label` names the agent window exit message.
         """
         print_id = ["-P", "-F", "#{pane_id}"] if split_ratio else []
         # history-limit must be set before the first pane exists, so it shares
@@ -496,7 +517,7 @@ class Tmux:
             ["start-server"],
             ["set-option", "-g", "history-limit", HISTORY_LIMIT],
             ["new-session", "-d", "-s", self.name, "-n", WINDOW_PI, "-c", cwd]
-            + print_id + [self.pane_shell(runner)],
+            + print_id + [self.pane_shell(runner, label)],
         ])
         if split_ratio:
             run = self.argv("split-window", "-h", "-d", "-l", "%d%%" % (100 - split_ratio),
@@ -545,13 +566,14 @@ class Tmux:
         """
         tab_format, current_format = ((SPLIT_TAB_FORMAT, SPLIT_TAB_FORMAT) if self.panes
                                       else (TAB_FORMAT, CURRENT_TAB_FORMAT))
+        left = " %s-%s | " % (settings["label"], self.session)
         cmds = [
             self.argv("set-option", "mouse", settings["mouse"]),
             self.argv("set-option", "-g", "set-clipboard", "on"),
             self.argv("set-option", "-wg", "automatic-rename", "off"),
             self.argv("set-option", "-wg", "allow-rename", "off"),
-            self.argv("set-option", "status-left-length", "40"),
-            self.argv("set-option", "status-left", " #S | "),
+            self.argv("set-option", "status-left-length", str(display_width(left))),
+            self.argv("set-option", "status-left", strftime_literal(left)),
             self.argv("set-option", "-g", "window-status-separator", ""),
             self.argv("set-option", "-wg", "window-status-format", tab_format),
             self.argv("set-option", "-wg", "window-status-current-format", current_format),
@@ -595,7 +617,8 @@ class Tmux:
 
     def menu_flags(self, settings, ctl):
         """Flags that let `ctl menu` rebuild the same menu (host-only, internal)."""
-        return (key_flags(settings) + ["--menu-items", ",".join(settings["menu_items"])]
+        return (key_flags(settings) + ["--label", settings["label"]]
+                + ["--menu-items", ",".join(settings["menu_items"])]
                 + switch_flags(settings) + self.tmux_flags() + ["--ctl-cmd", shlex.join(ctl)])
 
     def menu_command(self, settings, ctl, state=None):
@@ -603,7 +626,9 @@ class Tmux:
 
         `state` maps entry names to on/off for the check marks. Every action
         runs through `run-shell`; switches rebuild the menu afterwards so it
-        reopens with the new state.
+        reopens with the new state. tmux expands the menu commands as formats
+        (and `run-shell` its command once more), so commands carrying the
+        label or setting values are escaped for each expansion.
         """
         state = state or {}
 
@@ -613,7 +638,8 @@ class Tmux:
         reopen = sh("menu", *self.menu_flags(settings, ctl))
 
         def switch(*cmd):
-            return "run-shell -b " + shlex.quote(self._quiet([sh(*cmd), reopen]))
+            quiet = format_literal(self._quiet([sh(*cmd), reopen]))
+            return format_literal("run-shell -b " + shlex.quote(quiet))
         hold = [("run-shell", "-b", self._quiet([sh("hold", *self.tmux_flags())])),
                 self.expand_command(WINDOW_RUN)]
         goto = sh("goto", *self.tmux_flags())
@@ -627,16 +653,16 @@ class Tmux:
             "auto_reopen": switch("set", "auto_reopen", "toggle", *launch),
             "focus": switch("set", "focus", "toggle", *launch),
             "lock": switch("set", "lock", "toggle", *self.tmux_flags()),
-            "settings": shlex.join(settings_popup(ctl, settings)),
-            "help": shlex.join(help_popup(ctl, settings)),
-            "quit": shlex.join(quit_command(self)),
+            "settings": format_literal(shlex.join(settings_popup(ctl, settings))),
+            "help": format_literal(shlex.join(help_popup(ctl, settings))),
+            "quit": format_literal(shlex.join(quit_command(self, settings["label"]))),
         }
         shortcuts = dict(MENU_SHORTCUTS, hold=_shortcut(settings["hold_key"], "p"),
                          help=_shortcut(settings["help_key"], "?"),
                          goto=_shortcut(settings["goto_key"], "g"),
                          interrupt=_shortcut(settings["interrupt_key"], "i"),
                          lock=_shortcut(settings["lock_key"], "l"))
-        menu = ["display-menu", "-T", "run-pi"]
+        menu = ["display-menu", "-T", format_literal(settings["label"])]
         for name in settings["menu_items"]:
             label, why = MENU_TEXT[name]
             if name == "auto_end":
@@ -667,8 +693,9 @@ class Tmux:
                    "lock": ["run-shell", "-b",
                             self._quiet([sh("set", "lock", "toggle", *self.tmux_flags())])],
                    "help": help_popup(ctl, settings),
-                   "menu": ["run-shell", "-b", self._quiet([sh("menu", *self.menu_flags(settings, ctl))])],
-                   "quit": quit_command(self)}
+                   "menu": ["run-shell", "-b", format_literal(
+                       self._quiet([sh("menu", *self.menu_flags(settings, ctl))]))],
+                   "quit": quit_command(self, settings["label"])}
         if settings["shell"] == "on":
             actions["shell"] = list(self.shell_command())
         if self.panes:

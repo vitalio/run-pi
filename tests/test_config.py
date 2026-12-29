@@ -240,6 +240,32 @@ class MenuItemsTest(TmpDirCase):
         self.assertEqual(s["menu_items"], ["quit"])
 
 
+class LabelTest(TmpDirCase):
+    def test_default_and_literal_text(self):
+        self.assertEqual(config.defaults()["label"], config.DEFAULT_LABEL)
+        for raw in ("my-agent", "a #S %d", "caf\u00e9", "\u65e5\u672c\u8a9e",
+                    "x" * config.LABEL_MAX_CHARS):
+            with self.subTest(raw=raw):
+                self.assertEqual(config.parse_value("label", " %s " % raw), raw)
+
+    def test_config_file_value_and_source(self):
+        env = {"RUN_PI_CONFIG": self.write_config("[default]\nlabel = my #agent\n")}
+        settings = config.load_settings(env, {})
+        self.assertEqual((settings["label"], settings["sources"]["label"]),
+                         ("my #agent", "config"))
+
+    def test_invalid_values_name_the_reason(self):
+        limit = "at most %d" % config.LABEL_MAX_CHARS
+        cases = {"": "non-empty", "   ": "non-empty", "a\tb": "control", "a\nb": "control",
+                 "a\x7fb": "control", "a\x85b": "control", "a\u2028b": "control",
+                 "x" * (config.LABEL_MAX_CHARS + 1): limit}
+        for raw, reason in cases.items():
+            with self.subTest(raw=raw), self.assertRaises(ConfigError) as cm:
+                config.parse_value("label", raw)
+            self.assertEqual(str(cm.exception).count(reason), 1)
+            self.assertEqual(str(cm.exception).count("'label'"), 1)
+
+
 class LayoutKeysTest(unittest.TestCase):
     def test_layout_defaults_and_choices(self):
         from config import ConfigError, defaults, parse_value

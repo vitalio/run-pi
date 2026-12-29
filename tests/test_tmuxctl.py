@@ -5,6 +5,7 @@ import io
 import pty
 import re
 import shlex
+import subprocess
 import unicodedata
 import unittest
 
@@ -12,6 +13,47 @@ import ctl
 import helpers
 import tmuxctl
 from config import DEFAULT_AUTO_END_BYTES, defaults
+
+
+class LabelTextTest(unittest.TestCase):
+    CTL = ["run-pi", "ctl", "-s", "S1"]
+
+    def menu(self, **over):
+        return tmuxctl.Tmux("S1").menu_command(dict(defaults(), **over), self.CTL)
+
+    def test_menu_title_and_quit_prompt_default_to_run_pi(self):
+        argv = self.menu()
+        self.assertEqual(argv[1:6], ["-L", "run-pi-S1", "display-menu", "-T", "run-pi"])
+        self.assertEqual(shlex.split(argv[-1])[:3],
+                         ["confirm-before", "-p", "Quit run-pi and stop the agent? (y/n)"])
+
+    def test_menu_escapes_the_label_once_per_format_expansion(self):
+        argv = self.menu(label="a#b 5%")
+        self.assertEqual(argv[5], "a##b 5%")
+        quit_ = shlex.split(argv[-1].replace("##", "#"))
+        self.assertEqual(quit_[:3],
+                         ["confirm-before", "-p", "Quit a##b 5%% and stop the agent? (y/n)"])
+        switches = [c for c in argv
+                    if c.startswith("run-shell -b ") and "set auto_start toggle" in c]
+        self.assertEqual(len(switches), 1)
+        shell = shlex.split(switches[0].replace("##", "#"))[2].replace("##", "#")
+        self.assertEqual(shell.count("--label 'a#b 5%'"), 1)
+
+    def test_exit_message_names_the_label(self):
+        for label in ("run-pi", "my 'agent' 5%"):
+            with self.subTest(label=label):
+                text = tmuxctl.Tmux("S1", binary="true").pane_shell(["sh", "-c", "exit 3"], label)
+                proc = subprocess.run(["sh", "-c", text], input="\n", capture_output=True,
+                                      text=True)
+                self.assertEqual(proc.stdout, "%s: exited with status 3; press Enter\n" % label,
+                                 msg=proc.stderr)
+        first = tmuxctl.Tmux("S1").start_commands(["r"], ["s"], "/w", label="X")[0]
+        self.assertEqual(first[-1].count("press Enter\\n' X $rc"), 1)
+
+    def test_literal_helpers(self):
+        self.assertEqual(tmuxctl.format_literal("a#{b}%c"), "a##{b}%c")
+        self.assertEqual(tmuxctl.strftime_literal("a#{b}%c"), "a##{b}%%c")
+        self.assertEqual(tmuxctl.display_width("caf\u00e9 \u65e5\u672c e\u0301"), 11)
 
 
 class HintLineTest(unittest.TestCase):

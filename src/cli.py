@@ -6,6 +6,7 @@ import sys
 import textwrap
 
 from ctl import ctl_main  # build: local
+from config import DEFAULT_LABEL, LABEL_MAX_CHARS  # build: local
 from config import MENU_ITEMS, ConfigError, load_settings, settings_report  # build: local
 from launcher import LauncherError, launch, serve_pane, start_only  # build: local
 from selfmgmt import self_main  # build: local
@@ -27,7 +28,7 @@ _USAGE = [
 _COMMANDS = [
     ("config [options]", "Print the config file path, then every config key with its "
      "value and source (flag, config or default); takes the setting flags of a launch "
-     "(-m, -t, -e, --auto-*, --focus, --layout, --shell, --menu-items)."),
+     "(-m, -t, -e, --auto-*, --focus, --layout, --shell, --menu-items, --label)."),
     ("ctl -s S hold", "Hold the next step; a second call before the pause cancels it "
      "(host only; also the hold key)."),
     ("ctl -s S goto", "Select the window that needs attention: confirm first, then reply; "
@@ -89,6 +90,10 @@ _OPTIONS = [
      "shell with the focus; the same key hides it again and the process keeps running."),
     ("--menu-items LIST", "Comma list of menu entries to show: %s "
      "(config: menu_items; default all)." % ", ".join(MENU_ITEMS)),
+    ("--label TEXT", "Name shown instead of %s in the status line (followed by "
+     "-SESSION), the menu title, the quit prompt and the agent window exit message; "
+     "shown literally, 1-%d characters without control characters or line breaks "
+     "(config: label; default %s)." % (DEFAULT_LABEL, LABEL_MAX_CHARS, DEFAULT_LABEL)),
     ("-n, --dry-run", "Print the env contract, the resolved run and runner paths, "
      "the window PATH, and tmux commands; change nothing."),
     ("--check", "With --update: report only; exit 10 when a newer version exists."),
@@ -120,7 +125,8 @@ _NOTES = [
     "'run-pi config' shows which one set each value.",
     "Config keys: model, thinking, extensions, auto_start, auto_allow, "
     "auto_end_bytes, auto_reopen, auto_max_steps, large_output_bytes, card_frame, "
-    "tool_result_max_bytes, menu_items, mouse, focus, layout, split_ratio, split_min_cols, shell, "
+    "tool_result_max_bytes, menu_items, label, mouse, focus, layout, split_ratio, "
+    "split_min_cols, shell, "
     "bell_confirm, bell_reply, prefix, "
     "hold_key, goto_key, help_key, menu_key, quit_key, shell_key, interrupt_key, zoom_key, "
     "lock_key, hold_chord, goto_chord, help_chord, menu_chord, quit_chord, shell_chord, "
@@ -148,6 +154,7 @@ _NOTES = [
     "and the effective "
     "auto-start (off|clean) and auto-end "
     "(off or a limit such as <50KB, KB = 1000 bytes) settings; "
+    "its left part shows label (default run-pi) and the session, such as run-pi-S; "
     "while the prefix is held the prefix name is highlighted and the keys turn bold; "
     "the words lock, zoom, shell and pause are highlighted (bold dark text on cyan) "
     "while the focus lock is on, the pane is zoomed, the shell is open or a pause "
@@ -250,6 +257,7 @@ def _build_parser():
     p.add_argument("--focus")
     p.add_argument("--layout")
     p.add_argument("--shell")
+    p.add_argument("--label")
     p.add_argument("-n", "--dry-run", action="store_true")
     p.add_argument("--start-only", action="store_true")
     p.add_argument("--update", action="store_true")
@@ -321,6 +329,7 @@ def flag_values(ns):
         "focus": ns.focus,
         "layout": ns.layout,
         "shell": ns.shell,
+        "label": ns.label,
     }
 
 

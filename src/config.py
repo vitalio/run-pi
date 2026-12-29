@@ -2,6 +2,7 @@
 import configparser
 import os
 import re
+import unicodedata
 
 from textdoc import doc_heading, doc_row, doc_text, plain_text  # build: local
 
@@ -15,6 +16,10 @@ DEFAULT_AUTO_END_BYTES = 20000
 LAYOUTS = ("tabs", "split", "auto")
 FOCUS_MODES = ("manual", "auto")
 THINKING_LEVELS = ("off", "minimal", "low", "medium", "high", "xhigh")
+# Name shown in the session (status line, menu, prompts) unless `label` is set.
+DEFAULT_LABEL = "run-pi"
+# Longest accepted `label`, in characters; a longer one is an error, never cut.
+LABEL_MAX_CHARS = 32
 _CATEGORY_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 _KEY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
 
@@ -91,6 +96,20 @@ def _menu_items(key, raw):
     return list(dict.fromkeys(items))
 
 
+def _label(key, raw):
+    """Displayed name: non-empty, one line, no control characters, bounded length."""
+    value = raw.strip()
+    if not value:
+        raise ConfigError("invalid value for '%s': expected non-empty text" % key)
+    if any(unicodedata.category(c) in ("Cc", "Zl", "Zp") for c in value):
+        raise ConfigError("invalid value for '%s': control characters and line breaks "
+                          "are not allowed" % key)
+    if len(value) > LABEL_MAX_CHARS:
+        raise ConfigError("invalid value for '%s': %d characters (at most %d)"
+                          % (key, len(value), LABEL_MAX_CHARS))
+    return value
+
+
 def _thinking(key, raw):
     return _choice(THINKING_LEVELS)(key, raw)
 
@@ -109,6 +128,7 @@ SCHEMA = {
     "card_frame": ("full", _choice(("open", "full"))),
     "tool_result_max_bytes": (524288, _int(1)),
     "menu_items": (list(MENU_ITEMS), _menu_items),
+    "label": (DEFAULT_LABEL, _label),
     "mouse": ("on", _choice(("on", "off"))),
     "focus": ("auto", _choice(FOCUS_MODES)),
     "layout": ("auto", _choice(LAYOUTS)),

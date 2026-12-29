@@ -85,6 +85,22 @@ class MainTest(TmpDirCase):
         self.assertEqual(code, 2)
         self.assertIn("unknown key 'bad'", err)
 
+    def test_invalid_label_fails_at_launch(self):
+        for raw in ("", "a\tb", "x" * 40):
+            with self.subTest(raw=raw):
+                code, out, err = run_cli(["--label", raw], self.env())
+                self.assertEqual((code, out), (2, ""))
+                self.assertEqual(err.count("invalid value for 'label'"), 1)
+
+    def test_dry_run_label_shows_in_status_and_keeps_session_name(self):
+        env = dict(self.env(), RUN_PI_STATE_DIR=os.path.join(self.tmp, "state"),
+                   PATH=self.stub_path())
+        code, out, err = run_cli(["-s", "s1", "-n", "--label", "my-agent"], env)
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(out.count("my-agent-s1"), 1)
+        self.assertEqual(out.count("run-pi-s1 |"), 0)
+        self.assertGreater(out.count("-L run-pi-s1"), 1)
+
     def test_flag_validation_error(self):
         code, _, err = run_cli(["--auto-start", "x"], self.env())
         self.assertEqual(code, 2)
@@ -298,6 +314,11 @@ class LayoutFlagTest(unittest.TestCase):
         self.assertEqual(cli.flag_values(ns)["layout"], "split")
         self.assertIsNone(cli.flag_values(cli.parse_args([])[0])["layout"])
 
+    def test_label_flag_maps_to_config_key(self):
+        ns, _ = cli.parse_args(["--label", "my-agent"])
+        self.assertEqual(cli.flag_values(ns)["label"], "my-agent")
+        self.assertIsNone(cli.flag_values(cli.parse_args([])[0])["label"])
+
     def test_shell_flag_maps_to_config_key(self):
         import cli
         ns, _ = cli.parse_args(["--shell", "on"])
@@ -318,6 +339,18 @@ class ConfigCommandTest(TmpDirCase):
         self.assertEqual(rows["layout"], ["default", "auto"])
         self.assertEqual(out.count("s3cret"), 0)
         self.assertEqual(out.count(env["RUN_PI_CONFIG"]), 1)
+
+    def test_label_source_and_literal_value(self):
+        env = {"RUN_PI_CONFIG": self.write_config("[default]\nlabel = my #agent\n")}
+        for argv, row in (([], ["config", "my #agent"]),
+                          (["--label", "caf\u00e9"], ["flag", "caf\u00e9"])):
+            with self.subTest(argv=argv):
+                code, out, _ = run_cli(["config"] + argv, env)
+                rows = {r[0]: r[1:]
+                        for r in (line.split(None, 2) for line in out.splitlines()[3:])}
+                self.assertEqual((code, rows["label"]), (0, row))
+        code, out, _ = run_cli(["config"], {"RUN_PI_CONFIG": self.write_config("")})
+        self.assertEqual(out.count("label   "), 1)
 
     def test_rejects_non_setting_options(self):
         env = {"RUN_PI_CONFIG": self.write_config("")}
