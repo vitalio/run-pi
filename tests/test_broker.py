@@ -447,6 +447,16 @@ class BrokerAttentionTest(BrokerCase):
         self.assertTrue(self.call()["ok"])
         self.assertEqual(self.windows, ["run", "agent"])
 
+    def test_focus_lock_keeps_the_view_until_removed(self):
+        self.start(focus="auto")
+        runcli.write_option(self.hold_dir, "lock", "agent")
+        self.assertTrue(self.call()["ok"])
+        self.assertEqual(self.windows, [])
+        self.assertIn(("run", "confirm"), self.states)
+        runcli.clear_lock(self.hold_dir)
+        self.assertTrue(self.call()["ok"])
+        self.assertEqual(self.windows, ["run", "agent"])
+
     def test_step_states_in_order_and_cleared(self):
         self.start()
         self.call()

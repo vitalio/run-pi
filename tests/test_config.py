@@ -83,7 +83,15 @@ class LoadSettingsTest(TmpDirCase):
     def test_default_keys(self):
         s = self.settings("")
         self.assertEqual([s[k] for k in config.KEY_NAMES],
-                         ["C-b", "p", "g", "h", "m", "q", "s", "i", "z"] + [None] * 8)
+                         ["C-b", "p", "g", "h", "m", "q", "s", "i", "z", "l"] + [None] * 9)
+
+    def test_lock_keys_are_checked_for_duplicates(self):
+        for text in ("lock_key = p\n", "lock_chord = F5\nzoom_chord = F5\n"):
+            with self.subTest(text=text), self.assertRaises(ConfigError) as cm:
+                self.settings("[default]\n" + text)
+            self.assertIn("must differ", str(cm.exception))
+        s = self.settings("[default]\nlock_key = none\nlock_chord = M-l\n")
+        self.assertEqual((s["lock_key"], s["lock_chord"]), (None, "M-l"))
 
     def test_focus_has_one_default_for_every_layout(self):
         self.assertEqual(config.defaults()["focus"], "auto")

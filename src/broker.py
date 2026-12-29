@@ -11,7 +11,7 @@ import threading
 from protocol import MAX_REQUEST_BYTES, ProtocolError  # build: local
 from protocol import cap_text, parse_request  # build: local
 from runcli import ReopenDeclined, RunError, done_path, sticky_path  # build: local
-from runcli import effective_settings  # build: local
+from runcli import effective_settings, read_lock  # build: local
 from runcli import clear_step_pid, write_step_pid  # build: local
 from runcli import clear_auto, limit_path, read_auto, touch, write_auto  # build: local
 from replay import pending_step  # build: local
@@ -237,8 +237,13 @@ class Broker:
             self.ring(window)
 
     def _focus(self, window):
-        """Bring the window or pane to the front, scrolled to the bottom, while focus is auto."""
-        if effective_settings(self.settings, self._hold_dir())["focus"] == "auto":
+        """Bring the window or pane to the front, scrolled to the bottom, while focus is auto.
+
+        A focus lock (`ctl set lock`) keeps the operator's view: no switch, no scroll.
+        """
+        hold_dir = self._hold_dir()
+        if (effective_settings(self.settings, hold_dir)["focus"] == "auto"
+                and read_lock(hold_dir) is None):
             self.select_window(window)
             return True
         return False

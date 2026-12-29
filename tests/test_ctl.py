@@ -1,3 +1,4 @@
+import contextlib
 import io
 import json
 import os
@@ -223,13 +224,16 @@ class TmuxUiTest(unittest.TestCase):
         self.assertIn("--ctl-cmd", menu[7])
         (goto,) = self.find(cmds, "bind-key", "g")
         self.assertIn("ctl -s S1 goto --tmux tmux", goto[7])
-        self.assertEqual(len(self.find(cmds, "bind-key")), 6)
+        (lock,) = self.find(cmds, "bind-key", "l")
+        self.assertEqual(lock[5:7], ["run-shell", "-b"])
+        self.assertIn("ctl -s S1 set lock toggle --tmux tmux 2>&1", lock[7])
+        self.assertEqual(len(self.find(cmds, "bind-key")), 7)
         for key in ("F9", "F10"):
             self.assertEqual(self.find(cmds, "bind-key", key), [])
         (status,) = self.find(cmds, "set-option", "status-right")
         k = tmuxctl.PREFIX_KEY_MARK
-        hint = "%sause %soto %snterrupt %selp %senu %suit" % (
-            k % "p", k % "g", k % "i", k % "h", k % "m", k % "q")
+        hint = "%sause %soto %snterrupt %sock %selp %senu %suit" % (
+            k % "p", k % "g", k % "i", k % "l", k % "h", k % "m", k % "q")
         live = shlex.join(self.CTL + ["status", "--auto-start", "off", "--auto-end-bytes",
                                       "0", "--auto-reopen", "on", "--auto-max-steps", "0"])
         self.assertEqual(status[-1], tmuxctl.STATE_LINE + tmuxctl.PREFIX_NAME_MARK % "Ctrl+b"
@@ -304,12 +308,12 @@ class TmuxUiTest(unittest.TestCase):
     def test_menu_entries_have_marks_and_explanations(self):
         entries = self.menu_entries({"hold_all": True, "auto_end": True})
         self.assertEqual([e[1] for e in entries],
-                         ["p", "g", "i", "o", "s", "e", "r", "f", "c", "h", "q"])
+                         ["p", "g", "i", "o", "s", "e", "r", "f", "l", "c", "h", "q"])
         for label, _, _ in entries:
             self.assertIn(" - ", label)
         marked = [e[0].startswith("\u2713 ") for e in entries]
         self.assertEqual(marked, [False, False, False, True, False, True, False, False, False,
-                                  False, False])
+                                  False, False, False])
         self.assertTrue(all(e[0].startswith("  ") for e, m in zip(entries, marked) if not m))
         self.assertIn("is <20KB", entries[5][0])
         entries = self.menu_entries(auto_end_bytes=500)
@@ -318,7 +322,7 @@ class TmuxUiTest(unittest.TestCase):
 
     def test_menu_commands_never_write_to_a_pane(self):
         entries = self.menu_entries()
-        for label, _, command in entries[:2] + entries[3:8]:
+        for label, _, command in entries[:2] + entries[3:9]:
             with self.subTest(entry=label):
                 words = shlex.split(command)
                 self.assertEqual(command.count("run-shell"), 1)
@@ -332,11 +336,12 @@ class TmuxUiTest(unittest.TestCase):
         self.assertIn(" hold 2>&1", entries[0][2])
         self.assertIn(" goto --tmux tmux 2>&1", entries[1][2])
         self.assertIn("sticky toggle", entries[3][2])
-        self.assertTrue(entries[8][2].startswith("display-popup -E -w 90% -h 90% "))
-        self.assertIn("ctl -s S1 config;", entries[8][2])
-        self.assertTrue(entries[9][2].startswith("display-popup -E "))
-        self.assertIn("ctl -s S1 help", entries[9][2])
-        self.assertTrue(entries[10][2].startswith("confirm-before"))
+        self.assertIn(" set lock toggle --tmux tmux && ", entries[8][2])
+        self.assertTrue(entries[9][2].startswith("display-popup -E -w 90% -h 90% "))
+        self.assertIn("ctl -s S1 config;", entries[9][2])
+        self.assertTrue(entries[10][2].startswith("display-popup -E "))
+        self.assertIn("ctl -s S1 help", entries[10][2])
+        self.assertTrue(entries[11][2].startswith("confirm-before"))
 
     def assert_interrupt(self, argv):
         """confirm-before, then ctl interrupt (output captured), the run window, INTERRUPT."""
@@ -370,7 +375,7 @@ class TmuxUiTest(unittest.TestCase):
                 self.assertEqual(entry[1], shortcut)
 
     def test_switches_reopen_the_menu(self):
-        for label, _, command in self.menu_entries()[3:8]:
+        for label, _, command in self.menu_entries()[3:9]:
             with self.subTest(entry=label):
                 inner = shlex.split(command)[2]
                 first, second = inner.split(" && ")
@@ -392,7 +397,7 @@ class TmuxUiTest(unittest.TestCase):
         entries = self.menu_entries(menu_items=["auto_end", "quit"])
         self.assertEqual([e[1] for e in entries], ["e", "q"])
         cmds = self.cmds(menu_items=["quit"])
-        self.assertEqual(len(self.find(cmds, "bind-key")), 6)
+        self.assertEqual(len(self.find(cmds, "bind-key")), 7)
 
     def test_hold_binding_output_is_captured(self):
         for key in ("p", "M-p"):
@@ -422,7 +427,7 @@ class TmuxUiTest(unittest.TestCase):
 
     def test_disabled_keys(self):
         cmds = self.cmds(hold_key=None, goto_key=None, help_key=None, menu_key=None,
-                         quit_key=None, interrupt_key=None, auto_start="clean",
+                         quit_key=None, interrupt_key=None, lock_key=None, auto_start="clean",
                          auto_end_bytes=500, auto_reopen="on")
         self.assertEqual(self.find(cmds, "bind-key"), [])
         (status,) = self.find(cmds, "set-option", "status-right")
@@ -433,7 +438,7 @@ class TmuxUiTest(unittest.TestCase):
     def test_custom_keys(self):
         cmds = self.cmds(hold_key="C-h", menu_key=None, help_key=None)
         self.assertEqual(len(self.find(cmds, "bind-key", "C-h")), 1)
-        self.assertEqual(len(self.find(cmds, "bind-key")), 4)
+        self.assertEqual(len(self.find(cmds, "bind-key")), 5)
 
     def test_quit_binding_confirms_before_killing_session(self):
         (quit_,) = self.find(self.cmds(), "bind-key", "q")
@@ -486,7 +491,7 @@ class SessionMenuTest(CtlCase):
         self.assertEqual(self.ctl("-s", "S1", "menu", *self.flags)[0], 0)
         self.assertEqual(self.opened()[:3], ["-L", "run-pi-S1", "display-menu"])
         marks = [label.startswith("\u2713") for label in self.labels()]
-        self.assertEqual(marks, [False] * 5 + [True] * 3 + [False] * 3)
+        self.assertEqual(marks, [False] * 5 + [True] * 3 + [False] * 4)
         self.ctl("-s", "S1", "hold")
         self.ctl("-s", "S1", "sticky", "on")
         self.ctl("-s", "S1", "set", "auto_end", "on")
@@ -494,7 +499,7 @@ class SessionMenuTest(CtlCase):
         self.ctl("-s", "S1", "menu", *self.flags)
         marks = [label.startswith("\u2713") for label in self.labels()]
         self.assertEqual(marks, [True, False, False, True, False, True, True, True, False, False,
-                                 False])
+                                 False, False])
         self.assertIn("is <700B", self.labels()[5])
 
     def test_set_is_per_session_and_never_touches_the_config(self):
@@ -527,6 +532,53 @@ class SessionMenuTest(CtlCase):
         self.assertEqual(self.ctl("-s", "S1", "set", "focus", "off"), (0, "focus off\n"))
         self.assertEqual(runcli.effective_settings(launch, self.hold_dir)["focus"], "manual")
         self.assertEqual(self.read(self.cfg), before)
+
+    def lock_calls(self):
+        with open(os.path.join(self.tmp, "tmux.log")) as handle:
+            return [json.loads(line) for line in handle]
+
+    def test_lock_binds_to_the_active_window_until_turned_off(self):
+        stub = helpers.make_stub_tmux(self.tmp, tty="run")
+        self.assertEqual(self.ctl("-s", "S1", "set", "lock", "--tmux", stub), (0, "lock on\n"))
+        self.assertEqual(runcli.read_lock(self.hold_dir), "run")
+        show, mark = self.lock_calls()
+        self.assertEqual(show, ["-L", "run-pi-S1", "display-message", "-p", "-t", "run-pi-S1",
+                                "#{window_name}"])
+        self.assertEqual(mark, ["-L", "run-pi-S1", "set-option", "-w", "-t", "run-pi-S1:run",
+                                "@runpi_lock", "1"])
+        stub = helpers.make_stub_tmux(self.tmp, tty="agent")
+        self.assertEqual(self.ctl("-s", "S1", "set", "lock", "on", "--tmux", stub),
+                         (0, "lock on\n"))
+        self.assertEqual((runcli.read_lock(self.hold_dir), len(self.lock_calls())), ("run", 2))
+        self.ctl("-s", "S1", "menu", *self.flags)
+        self.assertTrue(self.labels()[8].startswith("\u2713 Lock focus - "))
+        self.assertEqual(self.ctl("-s", "S1", "set", "lock", "--tmux", stub), (0, "lock off\n"))
+        self.assertIsNone(runcli.read_lock(self.hold_dir))
+        self.assertEqual(self.lock_calls()[-1], ["-L", "run-pi-S1", "set-option", "-w", "-u",
+                                                 "-t", "run-pi-S1:run", "@runpi_lock"])
+        self.assertEqual(self.ctl("-s", "S1", "set", "lock", "off", "--tmux", stub),
+                         (0, "lock off\n"))
+
+    def test_lock_in_split_marks_the_active_pane(self):
+        stub = helpers.make_stub_tmux(self.tmp, tty="agent")
+        flags = ["--tmux", stub, "--panes", "%3,%4"]
+        self.assertEqual(self.ctl("-s", "S1", "set", "lock", "on", *flags), (0, "lock on\n"))
+        show, mark = self.lock_calls()
+        self.assertEqual(show[-1], "#{@runpi_name}")
+        self.assertEqual(mark[2:], ["set-option", "-p", "-t", "%3", "@runpi_lock", "1"])
+        self.assertEqual(self.ctl("-s", "S1", "set", "lock", *flags), (0, "lock off\n"))
+        self.assertEqual(self.lock_calls()[-1][2:],
+                         ["set-option", "-p", "-u", "-t", "%3", "@runpi_lock"])
+
+    def test_lock_without_a_known_active_window_changes_nothing(self):
+        stub = helpers.make_stub_tmux(self.tmp, tty="collapsed")
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(self.ctl("-s", "S1", "set", "lock", "--tmux", stub), (2, ""))
+        self.assertIn("no agent, run or shell", err.getvalue())
+        self.assertIsNone(runcli.read_lock(self.hold_dir))
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(self.ctl("-s", "S1", "set", "lock", "--focus", "auto")[0], 2)
+        self.assertIn("accepted flags: --panes, --tmux", err.getvalue())
 
     def test_auto_end_uses_documented_default_without_config_value(self):
         self.env["RUN_PI_CONFIG"] = self.write_config("[default]\n", "empty")

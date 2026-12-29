@@ -15,6 +15,8 @@ DONE_NAME = "completed"
 # Pid and start time of the `run` child of the running step (host-only).
 STEP_PID_NAME = "step-pid"
 OPTION_PREFIX = "opt-"
+# Focus lock: an `opt-` file (cleared at launch) naming the locked window or pane.
+LOCK_NAME = "lock"
 # Settings the session menu may change for the running session only.
 SESSION_OPTIONS = ("auto_start", "auto_end_bytes", "auto_reopen", "focus")
 # `run --show` scopes: session scopes, then the parts of one step block.
@@ -94,6 +96,22 @@ def write_option(hold_dir, key, value):
     with open(path + ".tmp", "w", encoding="ascii") as handle:
         handle.write(str(value))
     os.replace(path + ".tmp", path)
+
+
+def read_lock(hold_dir):
+    """Name of the window or pane the focus is locked on, or None."""
+    try:
+        with open(os.path.join(hold_dir, OPTION_PREFIX + LOCK_NAME), encoding="ascii") as handle:
+            return handle.read().strip() or None
+    except (OSError, ValueError):
+        return None
+
+
+def clear_lock(hold_dir):
+    try:
+        os.unlink(os.path.join(hold_dir, OPTION_PREFIX + LOCK_NAME))
+    except FileNotFoundError:
+        pass
 
 
 def clear_options(hold_dir):

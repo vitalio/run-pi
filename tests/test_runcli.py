@@ -19,11 +19,15 @@ class RunCliTest(helpers.TmpDirCase):
         os.makedirs(hold)
         runcli.write_option(hold, "focus", "manual")
         runcli.write_option(hold, "auto_start", "clean")
+        runcli.write_option(hold, "lock", "run")
+        self.assertEqual(runcli.read_lock(hold), "run")
         for name in ("hold", "sticky", "opt-focus.tmp"):
             with open(os.path.join(hold, name), "w"):
                 pass
         runcli.clear_options(hold)
         self.assertEqual(sorted(os.listdir(hold)), ["hold", "sticky"])
+        self.assertIsNone(runcli.read_lock(hold))
+        runcli.clear_lock(hold)
         settings = self.settings()
         self.assertEqual(runcli.effective_settings(settings, hold), settings)
 

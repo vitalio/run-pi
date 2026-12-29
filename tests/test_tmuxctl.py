@@ -105,8 +105,22 @@ class AttentionTest(helpers.TmpDirCase):
     def test_tab_format_reads_the_state_option(self):
         self.assertIn("#{@runpi_state}", tmuxctl.TAB_FORMAT)
         self.assertIn("#{@runpi_state}", tmuxctl.STATE_LINE)
-        self.assertTrue(tmuxctl.TAB_FORMAT.startswith(" \u2581 #W"))
-        self.assertTrue(tmuxctl.CURRENT_TAB_FORMAT.startswith(" #W"))
+        self.assertTrue(tmuxctl.TAB_FORMAT.startswith(" \u2581 " + tmuxctl.ICONS_FORMAT + "#W"))
+        self.assertTrue(tmuxctl.CURRENT_TAB_FORMAT.startswith(" " + tmuxctl.ICONS_FORMAT + "#W"))
+
+    def test_lock_icon_is_one_cell_and_shared_by_tabs_and_titles(self):
+        self.assertEqual(tmuxctl.ICONS_FORMAT, "#{?#{@runpi_lock},\u2691 ,}")
+        glyph = tmuxctl.LOCK_GLYPH
+        self.assertEqual(len(glyph), 1)
+        self.assertNotIn(unicodedata.east_asian_width(glyph), ("W", "F"))
+        for name, want in (("TAB_FORMAT", 1), ("CURRENT_TAB_FORMAT", 1),
+                           ("PANE_BORDER_FORMAT", 1)):
+            with self.subTest(name=name):
+                self.assertEqual(getattr(tmuxctl, name).count(tmuxctl.ICONS_FORMAT), want)
+        self.assertEqual(tmuxctl.SPLIT_TAB_FORMAT.count(tmuxctl.ICONS_FORMAT),
+                         2 * len(tmuxctl.SPLIT_TABS) * 2)
+        self.assertEqual(tmuxctl.SPLIT_TAB_FORMAT.count(glyph),
+                         tmuxctl.SPLIT_TAB_FORMAT.count(tmuxctl.ICONS_FORMAT))
 
     def test_only_collapsed_tabs_carry_a_one_cell_glyph(self):
         self.assertFalse(hasattr(tmuxctl, "EXPANDED_GLYPH"))
@@ -120,13 +134,13 @@ class AttentionTest(helpers.TmpDirCase):
     def test_key_hint_words(self):
         s = dict(defaults(), shell="off")
         self.assertEqual(tmuxctl.key_hint(s),
-                         "Ctrl+b: pause goto interrupt help menu quit")
+                         "Ctrl+b: pause goto interrupt lock help menu quit")
         self.assertEqual(tmuxctl.key_hint(dict(s, hold_key="x", menu_chord="F6"), "<%s>", "[%s]"),
-                         "[Ctrl+b] <x>:pause <g>oto <i>nterrupt <h>elp <m>enu <q>uit | F6:menu")
+                         "[Ctrl+b] <x>:pause <g>oto <i>nterrupt <l>ock <h>elp <m>enu <q>uit | F6:menu")
         self.assertEqual(tmuxctl.key_hint(dict(s, goto_key="Tab"), "<%s>"),
-                         "Ctrl+b: <p>ause <Tab>:goto <i>nterrupt <h>elp <m>enu <q>uit")
+                         "Ctrl+b: <p>ause <Tab>:goto <i>nterrupt <l>ock <h>elp <m>enu <q>uit")
         self.assertEqual(tmuxctl.key_hint(dict(s, interrupt_key="C-x", interrupt_chord="F8")),
-                         "Ctrl+b: pause goto Ctrl+x:interrupt help menu quit | F8:interrupt")
+                         "Ctrl+b: pause goto Ctrl+x:interrupt lock help menu quit | F8:interrupt")
 
 
 def render_condition(text, name, truth):
@@ -165,17 +179,20 @@ class StatusFormatTest(unittest.TestCase):
     def test_normal_format_underlines_keys_without_bold(self):
         text = render(tmuxctl.status_format(dict(defaults(), shell="off"), "x"), False)
         key = "#[%s]%%s#[default]" % render(tmuxctl.HINT_KEY_STYLE, False)
-        self.assertEqual(text, "Ctrl+b: %sause %soto %snterrupt %selp %senu %suit" % (
-            key % "p", key % "g", key % "i", key % "h", key % "m", key % "q") + self.STATE)
-        self.assertEqual(plain(text), "Ctrl+b: pause goto interrupt help menu quit" + self.STATE)
+        self.assertEqual(text, "Ctrl+b: %sause %soto %snterrupt %sock %selp %senu %suit" % (
+            key % "p", key % "g", key % "i", key % "l", key % "h", key % "m", key % "q")
+            + self.STATE)
+        self.assertEqual(plain(text),
+                         "Ctrl+b: pause goto interrupt lock help menu quit" + self.STATE)
 
     def test_prefix_held_format_highlights_prefix_and_bolds_keys(self):
         text = render(tmuxctl.status_format(dict(defaults(), quit_chord="F12", shell="off"), "x"),
                       True)
         key = "#[%s]%%s#[default]" % render(tmuxctl.HINT_KEY_STYLE, True)
         self.assertEqual(text, "#[%s] Ctrl+b #[default] " % tmuxctl.PREFIX_NAME_STYLE
-                         + "%sause %soto %snterrupt %selp %senu %suit | F12:quit" % (
-                             key % "p", key % "g", key % "i", key % "h", key % "m", key % "q")
+                         + "%sause %soto %snterrupt %sock %selp %senu %suit | F12:quit" % (
+                             key % "p", key % "g", key % "i", key % "l", key % "h", key % "m",
+                             key % "q")
                          + self.STATE)
 
     def test_format_without_keys_is_only_the_live_state(self):
@@ -405,8 +422,8 @@ class SplitLayoutTest(helpers.TmpDirCase):
     def test_tabs_layout_keeps_window_tabs(self):
         look = tmuxctl.Tmux("S1").look_commands(defaults())
         opts = {c[-2]: c[-1] for c in look if c[3] == "set-option"}
-        label = " #W#{?#{@runpi_state}, [#{@runpi_state}],} "
-        self.assertEqual(tmuxctl.TAB_FORMAT, " \u2581" + label)
+        label = " " + tmuxctl.ICONS_FORMAT + "#W#{?#{@runpi_state}, [#{@runpi_state}],} "
+        self.assertEqual(tmuxctl.TAB_FORMAT, " \u2581 " + label[1:])
         self.assertEqual(tmuxctl.CURRENT_TAB_FORMAT, label)
         self.assertEqual(opts["window-status-separator"], tmuxctl.TAB_SEPARATOR)
         self.assertEqual(opts["window-status-format"], tmuxctl.TAB_FORMAT)
@@ -672,7 +689,7 @@ class ShellPaneTest(helpers.TmpDirCase):
     def test_zoom_hint_only_in_split(self):
         s = dict(defaults(), shell="off")
         self.assertEqual(tmuxctl.key_hint(s, split=True),
-                         "Ctrl+b: pause goto interrupt help menu quit zoom")
+                         "Ctrl+b: pause goto interrupt lock help menu quit zoom")
         self.assertEqual(tmuxctl.key_hint(dict(s, zoom_chord="F9"), split=True).count("F9:zoom"), 1)
         self.assertEqual(tmuxctl.hint_line(s).count("zoom"), 0)
         self.assertEqual(tmuxctl.hint_line(s, split=True).count(" zoom "), 1)

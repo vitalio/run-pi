@@ -288,6 +288,18 @@ Starting a session with a card and a machine-readable result needs
   action (token-authenticated, strict key list); it carries no settings. The
   run tab follows the card phase that `run` reports
   (`docs/adr/0003-card-phase.md`), so auto-confirmed cards show no `confirm`.
+- Focus lock: the lock key, the menu entry `lock` and `ctl set lock` store the
+  name of the window (`tabs`) or pane (`split`) active at that moment in the
+  host state directory (an `opt-` file, cleared at launch like the other
+  session switches) and set the option `@runpi_lock` on it. While the file
+  exists the broker neither switches nor scrolls; `focus` keeps only `manual`
+  and `auto`, so the lock is a separate host-side switch and the socket
+  protocol still carries no settings. Binding the lock to the window or pane
+  instead of the current view keeps it in place after a switch by hand. Tab
+  and pane title formats read their icons from one shared format
+  (`ICONS_FORMAT`); the lock icon is a flag (U+2691), one cell wide in a live
+  tmux; wide emoji were rejected because they take two cells and shift the
+  tab labels.
 
 ### Window layout
 

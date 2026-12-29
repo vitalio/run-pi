@@ -10,12 +10,13 @@ from config import SCHEMA, settings_report  # build: local
 from tmuxctl import AUTO_MARK, Tmux, TmuxError, parse_panes, readable_key  # build: local
 from launcher import Layout, LauncherError  # build: local
 from runcli import hold_path, limit_path, sticky_path  # build: local
+from runcli import LOCK_NAME, clear_lock, read_lock  # build: local
 from runcli import read_auto, touch, write_auto  # build: local
 from runcli import effective_settings, write_option  # build: local
 from runcli import process_start_time, read_step_pid  # build: local
 
 COMMANDS = ("hold", "goto", "interrupt", "sticky", "set", "menu", "help", "status", "config")
-SWITCHES = ("auto_start", "auto_end", "auto_reopen", "focus")
+SWITCHES = ("auto_start", "auto_end", "auto_reopen", "focus", "lock")
 AUTO_KEYS = ("auto_start", "auto_end_bytes", "auto_reopen")
 STATUS_KEYS = AUTO_KEYS + ("auto_max_steps",)
 # Launch values of the switchable settings, passed by the menu to `set`.
@@ -89,7 +90,8 @@ def switch_state(hold_dir, settings):
             "auto_start": eff["auto_start"] != "off",
             "auto_end": eff["auto_end_bytes"] > 0,
             "auto_reopen": eff["auto_reopen"] == "on",
-            "focus": eff["focus"] == "auto"}
+            "focus": eff["focus"] == "auto",
+            "lock": read_lock(hold_dir) is not None}
 
 
 def set_switch(hold_dir, settings, name, mode):
@@ -105,6 +107,24 @@ def set_switch(hold_dir, settings, name, mode):
         write_option(hold_dir, "focus", "auto" if on else "manual")
     else:
         write_option(hold_dir, "auto_reopen", "on" if on else "off")
+    return on
+
+
+def set_lock(hold_dir, tmux, mode):
+    """Lock the focus on the active window or pane, or unlock it; return the new state.
+
+    The lock stays on the window or pane that was active when it was set;
+    `on` while locked keeps it there.
+    """
+    current = read_lock(hold_dir)
+    on = (current is None) if mode == "toggle" else mode == "on"
+    if on and current is None:
+        name = tmux.active_name()
+        tmux.mark_lock(name, True)
+        write_option(hold_dir, LOCK_NAME, name)
+    elif not on and current is not None:
+        clear_lock(hold_dir)
+        tmux.mark_lock(current, False)
     return on
 
 
@@ -151,7 +171,9 @@ def ctl_help_text(settings):
              "shell": "shell: expand or collapse the shell tab in split, select the shell "
                       "window in tabs (shell = on)",
              "zoom": "zoom: zoom the active pane (agent, run or the expanded shell) to "
-                     "the whole window and back (split only)"}
+                     "the whole window and back (split only)",
+             "lock": "lock: lock the focus on the current window or pane (a flag marks "
+                     "it; auto-focus stops switching) until pressed again"}
     for action, key_name, chord_name in BINDINGS:
         key = settings[key_name]
         lines.append("  %s %s" % (readable_key(key) if key else "disabled", descr[action]))
@@ -164,8 +186,9 @@ def ctl_help_text(settings):
               "or newer stops the step); Ctrl+C in the run pane does the same and no "
               "longer closes the pane.",
               "Keys are set by config keys prefix, hold_key, goto_key, interrupt_key, "
-              "help_key, menu_key, quit_key, shell_key, zoom_key and hold_chord, goto_chord, "
-              "interrupt_chord, help_chord, menu_chord, quit_chord, shell_chord, zoom_chord "
+              "help_key, menu_key, quit_key, shell_key, zoom_key, lock_key and hold_chord, "
+              "goto_chord, interrupt_chord, help_chord, menu_chord, quit_chord, shell_chord, "
+              "zoom_chord, lock_chord "
               "('none' disables). menu_items lists the menu entries to show.",
               "",
               "The status line lights an orange auto indicator while auto-start or "
@@ -200,7 +223,10 @@ def ctl_help_text(settings):
               "Auto-focus (config key focus, menu entry, ctl set focus) shows the run "
               "window or pane while a card needs input and the agent afterwards, "
               "leaving copy mode there; "
-              "default on in both layouts.",
+              "default on in both layouts. The lock key (menu entry lock, ctl set lock) "
+              "keeps the window or pane active at that moment in front: a flag "
+              "\u2691 marks its tab and pane title and auto-focus stops switching until "
+              "the lock is turned off, also after a switch by hand.",
               "While the prefix is held the prefix name is highlighted and the keys "
               "turn bold."]
     return "\n".join(lines) + "\n"
@@ -226,10 +252,15 @@ def _set_command(session, rest, env, out):
     mode = rest[1] if explicit else "toggle"
     if mode not in ("on", "off", "toggle"):
         raise CtlError("set expects on, off, or toggle")
-    flags = _flags(rest[2 if explicit else 1:], SWITCH_KEYS)
-    settings = load_settings(env, flags)
-    on = set_switch(_hold_dir(env, session), settings, rest[0], mode)
-    out.write("%s %s\n" % (rest[0].replace("_", "-"), "on" if on else "off"))
+    name, rest = rest[0], rest[2 if explicit else 1:]
+    if name == "lock":
+        flags = _flags(rest, (), ("tmux", "panes"))
+        tmux = Tmux(session, flags.get("tmux", "tmux"), _panes(flags))
+        on = set_lock(_hold_dir(env, session), tmux, mode)
+    else:
+        settings = load_settings(env, _flags(rest, SWITCH_KEYS))
+        on = set_switch(_hold_dir(env, session), settings, name, mode)
+    out.write("%s %s\n" % (name.replace("_", "-"), "on" if on else "off"))
 
 
 def _status_command(session, rest, env, out):

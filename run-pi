@@ -11,7 +11,7 @@ import re
 SECTION = "default"
 # Entries of the interactive tmux menu, in menu order.
 MENU_ITEMS = ("hold", "goto", "interrupt", "hold_all", "auto_start", "auto_end",
-              "auto_reopen", "focus", "settings", "help", "quit")
+              "auto_reopen", "focus", "lock", "settings", "help", "quit")
 # Byte limit used when the menu switches auto-end on and auto_end_bytes is 0.
 DEFAULT_AUTO_END_BYTES = 20000
 # Window layouts: tabs (two windows), split (two panes), auto (split when wide).
@@ -129,6 +129,7 @@ SCHEMA = {
     "shell_key": ("s", _tmux_key),
     "interrupt_key": ("i", _tmux_key),
     "zoom_key": ("z", _tmux_key),
+    "lock_key": ("l", _tmux_key),
     "hold_chord": (None, _tmux_key),
     "goto_chord": (None, _tmux_key),
     "help_chord": (None, _tmux_key),
@@ -137,14 +138,16 @@ SCHEMA = {
     "shell_chord": (None, _tmux_key),
     "interrupt_chord": (None, _tmux_key),
     "zoom_chord": (None, _tmux_key),
+    "lock_chord": (None, _tmux_key),
 }
 KEY_NAMES = ("prefix", "hold_key", "goto_key", "help_key", "menu_key", "quit_key",
-             "shell_key", "interrupt_key", "zoom_key", "hold_chord", "goto_chord",
-             "help_chord", "menu_chord", "quit_chord", "shell_chord", "interrupt_chord",
-             "zoom_chord")
+             "shell_key", "interrupt_key", "zoom_key", "lock_key", "hold_chord",
+             "goto_chord", "help_chord", "menu_chord", "quit_chord", "shell_chord",
+             "interrupt_chord", "zoom_chord", "lock_chord")
 # Keys bound in the prefix table and root-table chords, as (action, key, chord).
 BINDINGS = (("hold", "hold_key", "hold_chord"), ("goto", "goto_key", "goto_chord"),
             ("interrupt", "interrupt_key", "interrupt_chord"),
+            ("lock", "lock_key", "lock_chord"),
             ("help", "help_key", "help_chord"),
             ("menu", "menu_key", "menu_chord"),
             ("quit", "quit_key", "quit_chord"),
@@ -295,6 +298,8 @@ DONE_NAME = "completed"
 # Pid and start time of the `run` child of the running step (host-only).
 STEP_PID_NAME = "step-pid"
 OPTION_PREFIX = "opt-"
+# Focus lock: an `opt-` file (cleared at launch) naming the locked window or pane.
+LOCK_NAME = "lock"
 # Settings the session menu may change for the running session only.
 SESSION_OPTIONS = ("auto_start", "auto_end_bytes", "auto_reopen", "focus")
 # `run --show` scopes: session scopes, then the parts of one step block.
@@ -374,6 +379,22 @@ def write_option(hold_dir, key, value):
     with open(path + ".tmp", "w", encoding="ascii") as handle:
         handle.write(str(value))
     os.replace(path + ".tmp", path)
+
+
+def read_lock(hold_dir):
+    """Name of the window or pane the focus is locked on, or None."""
+    try:
+        with open(os.path.join(hold_dir, OPTION_PREFIX + LOCK_NAME), encoding="ascii") as handle:
+            return handle.read().strip() or None
+    except (OSError, ValueError):
+        return None
+
+
+def clear_lock(hold_dir):
+    try:
+        os.unlink(os.path.join(hold_dir, OPTION_PREFIX + LOCK_NAME))
+    except FileNotFoundError:
+        pass
 
 
 def clear_options(hold_dir):
@@ -1212,8 +1233,13 @@ class Broker:
             self.ring(window)
 
     def _focus(self, window):
-        """Bring the window or pane to the front, scrolled to the bottom, while focus is auto."""
-        if effective_settings(self.settings, self._hold_dir())["focus"] == "auto":
+        """Bring the window or pane to the front, scrolled to the bottom, while focus is auto.
+
+        A focus lock (`ctl set lock`) keeps the operator's view: no switch, no scroll.
+        """
+        hold_dir = self._hold_dir()
+        if (effective_settings(self.settings, hold_dir)["focus"] == "auto"
+                and read_lock(hold_dir) is None):
             self.select_window(window)
             return True
         return False
@@ -1446,13 +1472,20 @@ HISTORY_LIMIT = "50000"
 STATE_OPTION = "@runpi_state"
 # Attention order for the goto key; `running` never asks for the operator.
 ATTENTION_ORDER = ("confirm", "reply")
-# Tab label: a state mark, the name, then the state in brackets when one is set.
+# Focus lock: window option (pane option in split) set on the locked window or pane.
+LOCK_OPTION = "@runpi_lock"
+# Lock icon: a flag (U+2691), one cell wide in a live tmux like the other
+# candidates (a diamond, a circled dot); wide emoji take two cells.
+LOCK_GLYPH = "\u2691"
+# Icons shown before the name in tabs and pane titles; add later icons here.
+ICONS_FORMAT = "#{?#{%s},%s ,}" % (LOCK_OPTION, LOCK_GLYPH)
+# Tab label: a state mark, the icons, the name, then the state in brackets when one is set.
 # Collapsed tabs (a window that is not current, a hidden pane) start with a low
 # bar like a minimized window (U+2581), one cell wide in a live tmux, so the
 # bar stays aligned; expanded tabs carry no mark.
 COLLAPSED_GLYPH = "\u2581"
 COLLAPSED_MARK = COLLAPSED_GLYPH + " "
-_TAB_LABEL = " %s%s#{?#{" + STATE_OPTION + "}, [#{" + STATE_OPTION + "}],} "
+_TAB_LABEL = " %s" + ICONS_FORMAT + "%s#{?#{" + STATE_OPTION + "}, [#{" + STATE_OPTION + "}],} "
 TAB_FORMAT = _TAB_LABEL % (COLLAPSED_MARK, "#W")
 CURRENT_TAB_FORMAT = _TAB_LABEL % ("", "#W")
 # Status line prefix listing every window that has a state.
@@ -1540,8 +1573,8 @@ def _active_style(condition):
 # Split layout: the pane title marks the active pane like the active tab and
 # the other one like an inactive tab. Border lines keep one color.
 PANE_TITLE_STYLE = _active_style("pane_active")
-PANE_BORDER_FORMAT = "#[%s] #{%s}#{?#{%s}, [#{%s}],} #[default]" % (
-    PANE_TITLE_STYLE, PANE_NAME_OPTION, STATE_OPTION, STATE_OPTION)
+PANE_BORDER_FORMAT = "#[%s] %s#{%s}#{?#{%s}, [#{%s}],} #[default]" % (
+    PANE_TITLE_STYLE, ICONS_FORMAT, PANE_NAME_OPTION, STATE_OPTION, STATE_OPTION)
 PANE_BORDER_STYLE = "fg=%s" % DRACULA_CURRENT_LINE
 # Split layout tab bar: one tab per named pane in the fixed order agent, run,
 # shell, drawn in the window list entry of the agent window with the same label
@@ -1603,6 +1636,7 @@ MENU_TEXT = {
     "auto_end": ("Auto-end", "confirm END STEP when the output is %s"),
     "auto_reopen": ("Auto-reopen", "reopen a completed session without asking"),
     "focus": ("Auto-focus", "show the window or pane that needs input"),
+    "lock": ("Lock focus", "keep the current window or pane until unlocked"),
     "settings": ("Settings", "effective values and their sources"),
     "help": ("Help", "key bindings and settings"),
     "quit": ("Quit", "stop the agent and close the session"),
@@ -1625,7 +1659,8 @@ class TmuxError(Exception):
 # Shell tail of a popup command: keep the output until Enter.
 CLOSE_PROMPT = "; printf 'Press Enter to close'; read -r _"
 ACTION_LABELS = {"hold": "pause", "goto": "goto", "interrupt": "interrupt", "help": "help",
-                 "menu": "menu", "quit": "quit", "shell": "shell", "zoom": "zoom"}
+                 "menu": "menu", "quit": "quit", "shell": "shell", "zoom": "zoom",
+                 "lock": "lock"}
 INTERRUPT_PROMPT = "Interrupt the running step? (y/n)"
 
 
@@ -1967,6 +2002,7 @@ class Tmux:
             "auto_end": switch("set", "auto_end", "toggle", *launch),
             "auto_reopen": switch("set", "auto_reopen", "toggle", *launch),
             "focus": switch("set", "focus", "toggle", *launch),
+            "lock": switch("set", "lock", "toggle", *self.tmux_flags()),
             "settings": shlex.join(("display-popup", "-E", "-w", "90%", "-h", "90%",
                                     sh("config", *settings_flags(settings)) + CLOSE_PROMPT)),
             "help": shlex.join(("display-popup", "-E", popup)),
@@ -1975,7 +2011,8 @@ class Tmux:
         shortcuts = dict(MENU_SHORTCUTS, hold=_shortcut(settings["hold_key"], "p"),
                          help=_shortcut(settings["help_key"], "?"),
                          goto=_shortcut(settings["goto_key"], "g"),
-                         interrupt=_shortcut(settings["interrupt_key"], "i"))
+                         interrupt=_shortcut(settings["interrupt_key"], "i"),
+                         lock=_shortcut(settings["lock_key"], "l"))
         menu = ["display-menu", "-T", "run-pi"]
         for name in settings["menu_items"]:
             label, why = MENU_TEXT[name]
@@ -2005,6 +2042,8 @@ class Tmux:
         actions = {"hold": _chain(hold, bound=True),
                    "goto": ["run-shell", "-b", self._quiet([sh("goto", *self.tmux_flags())])],
                    "interrupt": self.interrupt_command(sh("interrupt")),
+                   "lock": ["run-shell", "-b",
+                            self._quiet([sh("set", "lock", "toggle", *self.tmux_flags())])],
                    "help": ["display-popup", "-E", popup],
                    "menu": ["run-shell", "-b", self._quiet([sh("menu", *self.menu_flags(settings, ctl))])],
                    "quit": quit_command(self)}
@@ -2155,6 +2194,24 @@ class Tmux:
             subprocess.run(self.argv("set-option", *args), capture_output=True)
         except OSError:
             pass
+
+    def active_name(self):
+        """Name of the current window (tabs) or of its active pane (split)."""
+        name_format = "#{%s}" % PANE_NAME_OPTION if self.panes else "#{window_name}"
+        out = self.execute(self.argv("display-message", "-p", "-t", self.name, name_format),
+                           None)
+        name = out.strip()
+        if name not in (self.panes or (WINDOW_PI, WINDOW_RUN, WINDOW_SHELL)):
+            raise TmuxError("no agent, run or shell window or pane is active")
+        return name
+
+    def mark_lock(self, window, on):
+        """Show (or clear) the lock icon on the tab and pane title of `window`."""
+        scope = "-p" if self.panes else "-w"
+        target = self._target(window)
+        args = [scope, "-t", target, LOCK_OPTION, "1"] if on else \
+            [scope, "-u", "-t", target, LOCK_OPTION]
+        self.execute(self.argv("set-option", *args), None)
 
     def ring(self, window):
         """Ring the tmux bell on a window by writing BEL to its pane tty."""
@@ -2652,7 +2709,7 @@ import sys
 
 
 COMMANDS = ("hold", "goto", "interrupt", "sticky", "set", "menu", "help", "status", "config")
-SWITCHES = ("auto_start", "auto_end", "auto_reopen", "focus")
+SWITCHES = ("auto_start", "auto_end", "auto_reopen", "focus", "lock")
 AUTO_KEYS = ("auto_start", "auto_end_bytes", "auto_reopen")
 STATUS_KEYS = AUTO_KEYS + ("auto_max_steps",)
 # Launch values of the switchable settings, passed by the menu to `set`.
@@ -2726,7 +2783,8 @@ def switch_state(hold_dir, settings):
             "auto_start": eff["auto_start"] != "off",
             "auto_end": eff["auto_end_bytes"] > 0,
             "auto_reopen": eff["auto_reopen"] == "on",
-            "focus": eff["focus"] == "auto"}
+            "focus": eff["focus"] == "auto",
+            "lock": read_lock(hold_dir) is not None}
 
 
 def set_switch(hold_dir, settings, name, mode):
@@ -2742,6 +2800,24 @@ def set_switch(hold_dir, settings, name, mode):
         write_option(hold_dir, "focus", "auto" if on else "manual")
     else:
         write_option(hold_dir, "auto_reopen", "on" if on else "off")
+    return on
+
+
+def set_lock(hold_dir, tmux, mode):
+    """Lock the focus on the active window or pane, or unlock it; return the new state.
+
+    The lock stays on the window or pane that was active when it was set;
+    `on` while locked keeps it there.
+    """
+    current = read_lock(hold_dir)
+    on = (current is None) if mode == "toggle" else mode == "on"
+    if on and current is None:
+        name = tmux.active_name()
+        tmux.mark_lock(name, True)
+        write_option(hold_dir, LOCK_NAME, name)
+    elif not on and current is not None:
+        clear_lock(hold_dir)
+        tmux.mark_lock(current, False)
     return on
 
 
@@ -2788,7 +2864,9 @@ def ctl_help_text(settings):
              "shell": "shell: expand or collapse the shell tab in split, select the shell "
                       "window in tabs (shell = on)",
              "zoom": "zoom: zoom the active pane (agent, run or the expanded shell) to "
-                     "the whole window and back (split only)"}
+                     "the whole window and back (split only)",
+             "lock": "lock: lock the focus on the current window or pane (a flag marks "
+                     "it; auto-focus stops switching) until pressed again"}
     for action, key_name, chord_name in BINDINGS:
         key = settings[key_name]
         lines.append("  %s %s" % (readable_key(key) if key else "disabled", descr[action]))
@@ -2801,8 +2879,9 @@ def ctl_help_text(settings):
               "or newer stops the step); Ctrl+C in the run pane does the same and no "
               "longer closes the pane.",
               "Keys are set by config keys prefix, hold_key, goto_key, interrupt_key, "
-              "help_key, menu_key, quit_key, shell_key, zoom_key and hold_chord, goto_chord, "
-              "interrupt_chord, help_chord, menu_chord, quit_chord, shell_chord, zoom_chord "
+              "help_key, menu_key, quit_key, shell_key, zoom_key, lock_key and hold_chord, "
+              "goto_chord, interrupt_chord, help_chord, menu_chord, quit_chord, shell_chord, "
+              "zoom_chord, lock_chord "
               "('none' disables). menu_items lists the menu entries to show.",
               "",
               "The status line lights an orange auto indicator while auto-start or "
@@ -2837,7 +2916,10 @@ def ctl_help_text(settings):
               "Auto-focus (config key focus, menu entry, ctl set focus) shows the run "
               "window or pane while a card needs input and the agent afterwards, "
               "leaving copy mode there; "
-              "default on in both layouts.",
+              "default on in both layouts. The lock key (menu entry lock, ctl set lock) "
+              "keeps the window or pane active at that moment in front: a flag "
+              "\u2691 marks its tab and pane title and auto-focus stops switching until "
+              "the lock is turned off, also after a switch by hand.",
               "While the prefix is held the prefix name is highlighted and the keys "
               "turn bold."]
     return "\n".join(lines) + "\n"
@@ -2863,10 +2945,15 @@ def _set_command(session, rest, env, out):
     mode = rest[1] if explicit else "toggle"
     if mode not in ("on", "off", "toggle"):
         raise CtlError("set expects on, off, or toggle")
-    flags = _flags(rest[2 if explicit else 1:], SWITCH_KEYS)
-    settings = load_settings(env, flags)
-    on = set_switch(_hold_dir(env, session), settings, rest[0], mode)
-    out.write("%s %s\n" % (rest[0].replace("_", "-"), "on" if on else "off"))
+    name, rest = rest[0], rest[2 if explicit else 1:]
+    if name == "lock":
+        flags = _flags(rest, (), ("tmux", "panes"))
+        tmux = Tmux(session, flags.get("tmux", "tmux"), _panes(flags))
+        on = set_lock(_hold_dir(env, session), tmux, mode)
+    else:
+        settings = load_settings(env, _flags(rest, SWITCH_KEYS))
+        on = set_switch(_hold_dir(env, session), settings, name, mode)
+    out.write("%s %s\n" % (name.replace("_", "-"), "on" if on else "off"))
 
 
 def _status_command(session, rest, env, out):
@@ -3117,8 +3204,9 @@ _COMMANDS = [
      "(interrupt key, after a confirmation); prints 'no running step' and sends nothing "
      "when none runs. Needs run 0.79.0 or newer to stop the step."),
     ("ctl -s S sticky [on|off]", "Hold every step on/off; no argument toggles."),
-    ("ctl -s S set NAME [on|off]", "Switch auto_start, auto_end, auto_reopen or focus for this session only; "
-     "no argument toggles (auto_end uses auto_end_bytes, or 20000 (<20KB) when it is 0)."),
+    ("ctl -s S set NAME [on|off]", "Switch auto_start, auto_end, auto_reopen, focus or "
+     "lock for this session only; no argument toggles (auto_end uses auto_end_bytes, or "
+     "20000 (<20KB) when it is 0; lock binds to the active window or pane)."),
     ("ctl -s S menu", "Open the session menu with live state (menu key); takes the key flags, "
      "--menu-items, the --auto-* flags and --focus."),
     ("ctl -s S help", "Print the key help (menu Help entry; takes --hold-key/--menu-key)."),
@@ -3187,14 +3275,15 @@ _NOTES = [
     "tool_result_max_bytes, menu_items, mouse, focus, layout, split_ratio, split_min_cols, shell, "
     "bell_confirm, bell_reply, prefix, "
     "hold_key, goto_key, help_key, menu_key, quit_key, shell_key, interrupt_key, zoom_key, "
-    "hold_chord, goto_chord, help_chord, menu_chord, quit_chord, shell_chord, interrupt_chord, "
-    "zoom_chord.",
+    "lock_key, hold_chord, goto_chord, help_chord, menu_chord, quit_chord, shell_chord, "
+    "interrupt_chord, zoom_chord, lock_chord.",
     "Keys inside the tmux session are pressed after the prefix (default C-b): "
     "hold_key (default p) holds the next step and shows the run window; goto_key (default "
     "g) selects the window that needs attention (confirm first, then reply); "
     "interrupt_key (default i) asks to confirm, then sends SIGINT to the running step so "
     "run stops it and shows END STEP (Ctrl+C in the run pane does the same and no longer "
-    "closes the pane); help_key "
+    "closes the pane); lock_key (default l) locks the focus on the current window or pane "
+    "until pressed again; help_key "
     "(default h) opens the help popup; menu_key (default m) opens a menu that shows "
     "each setting with a check mark while it is on and changes it for this session only (" + ", ".join(MENU_ITEMS) + "; the settings entry shows every "
     "setting with its source; menu_items hides entries); quit_key (default q) asks to confirm, "
@@ -3203,8 +3292,8 @@ _NOTES = [
     "in split zoom_key (default z) zooms the active pane to the whole window and back. "
     "'none' disables a key. The optional hold_chord, goto_chord, interrupt_chord, "
     "help_chord, menu_chord, "
-    "quit_chord, shell_chord and zoom_chord bind the same actions without the prefix "
-    "(default none). The status line shows the keys as Ctrl+b: pause goto interrupt "
+    "quit_chord, shell_chord, zoom_chord and lock_chord bind the same actions without the prefix "
+    "(default none). The status line shows the keys as Ctrl+b: pause goto interrupt lock "
     "help menu quit (zoom in split, shell with shell = on and mouse = off; the "
     "underlined first letter of each word is the key) "
     "and the effective "
@@ -3222,7 +3311,10 @@ _NOTES = [
     "panes itself (run while a card needs input, agent afterwards), selects the pane "
     "and leaves copy mode there so the newest output shows; focus = manual "
     "never switches, and the menu entry focus (ctl set focus) switches it for the "
-    "running session.",
+    "running session. The lock key (menu entry lock, ctl set lock) locks the focus on the "
+    "window or pane active at that moment: the broker stops switching and scrolling, a "
+    "flag (\u2691) marks its tab and pane title, and the lock stays, also after a switch "
+    "by hand, until it is turned off.",
     "In layout = split the status line draws a tab per pane (agent, run) with "
     "the same labels and look as in tabs: an expanded tab (shown in a pane) starts "
     "with a window mark and a collapsed one (hidden while the window is zoomed on the "

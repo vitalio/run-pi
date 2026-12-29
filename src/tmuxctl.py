@@ -16,13 +16,20 @@ HISTORY_LIMIT = "50000"
 STATE_OPTION = "@runpi_state"
 # Attention order for the goto key; `running` never asks for the operator.
 ATTENTION_ORDER = ("confirm", "reply")
-# Tab label: a state mark, the name, then the state in brackets when one is set.
+# Focus lock: window option (pane option in split) set on the locked window or pane.
+LOCK_OPTION = "@runpi_lock"
+# Lock icon: a flag (U+2691), one cell wide in a live tmux like the other
+# candidates (a diamond, a circled dot); wide emoji take two cells.
+LOCK_GLYPH = "\u2691"
+# Icons shown before the name in tabs and pane titles; add later icons here.
+ICONS_FORMAT = "#{?#{%s},%s ,}" % (LOCK_OPTION, LOCK_GLYPH)
+# Tab label: a state mark, the icons, the name, then the state in brackets when one is set.
 # Collapsed tabs (a window that is not current, a hidden pane) start with a low
 # bar like a minimized window (U+2581), one cell wide in a live tmux, so the
 # bar stays aligned; expanded tabs carry no mark.
 COLLAPSED_GLYPH = "\u2581"
 COLLAPSED_MARK = COLLAPSED_GLYPH + " "
-_TAB_LABEL = " %s%s#{?#{" + STATE_OPTION + "}, [#{" + STATE_OPTION + "}],} "
+_TAB_LABEL = " %s" + ICONS_FORMAT + "%s#{?#{" + STATE_OPTION + "}, [#{" + STATE_OPTION + "}],} "
 TAB_FORMAT = _TAB_LABEL % (COLLAPSED_MARK, "#W")
 CURRENT_TAB_FORMAT = _TAB_LABEL % ("", "#W")
 # Status line prefix listing every window that has a state.
@@ -110,8 +117,8 @@ def _active_style(condition):
 # Split layout: the pane title marks the active pane like the active tab and
 # the other one like an inactive tab. Border lines keep one color.
 PANE_TITLE_STYLE = _active_style("pane_active")
-PANE_BORDER_FORMAT = "#[%s] #{%s}#{?#{%s}, [#{%s}],} #[default]" % (
-    PANE_TITLE_STYLE, PANE_NAME_OPTION, STATE_OPTION, STATE_OPTION)
+PANE_BORDER_FORMAT = "#[%s] %s#{%s}#{?#{%s}, [#{%s}],} #[default]" % (
+    PANE_TITLE_STYLE, ICONS_FORMAT, PANE_NAME_OPTION, STATE_OPTION, STATE_OPTION)
 PANE_BORDER_STYLE = "fg=%s" % DRACULA_CURRENT_LINE
 # Split layout tab bar: one tab per named pane in the fixed order agent, run,
 # shell, drawn in the window list entry of the agent window with the same label
@@ -173,6 +180,7 @@ MENU_TEXT = {
     "auto_end": ("Auto-end", "confirm END STEP when the output is %s"),
     "auto_reopen": ("Auto-reopen", "reopen a completed session without asking"),
     "focus": ("Auto-focus", "show the window or pane that needs input"),
+    "lock": ("Lock focus", "keep the current window or pane until unlocked"),
     "settings": ("Settings", "effective values and their sources"),
     "help": ("Help", "key bindings and settings"),
     "quit": ("Quit", "stop the agent and close the session"),
@@ -195,7 +203,8 @@ class TmuxError(Exception):
 # Shell tail of a popup command: keep the output until Enter.
 CLOSE_PROMPT = "; printf 'Press Enter to close'; read -r _"
 ACTION_LABELS = {"hold": "pause", "goto": "goto", "interrupt": "interrupt", "help": "help",
-                 "menu": "menu", "quit": "quit", "shell": "shell", "zoom": "zoom"}
+                 "menu": "menu", "quit": "quit", "shell": "shell", "zoom": "zoom",
+                 "lock": "lock"}
 INTERRUPT_PROMPT = "Interrupt the running step? (y/n)"
 
 
@@ -537,6 +546,7 @@ class Tmux:
             "auto_end": switch("set", "auto_end", "toggle", *launch),
             "auto_reopen": switch("set", "auto_reopen", "toggle", *launch),
             "focus": switch("set", "focus", "toggle", *launch),
+            "lock": switch("set", "lock", "toggle", *self.tmux_flags()),
             "settings": shlex.join(("display-popup", "-E", "-w", "90%", "-h", "90%",
                                     sh("config", *settings_flags(settings)) + CLOSE_PROMPT)),
             "help": shlex.join(("display-popup", "-E", popup)),
@@ -545,7 +555,8 @@ class Tmux:
         shortcuts = dict(MENU_SHORTCUTS, hold=_shortcut(settings["hold_key"], "p"),
                          help=_shortcut(settings["help_key"], "?"),
                          goto=_shortcut(settings["goto_key"], "g"),
-                         interrupt=_shortcut(settings["interrupt_key"], "i"))
+                         interrupt=_shortcut(settings["interrupt_key"], "i"),
+                         lock=_shortcut(settings["lock_key"], "l"))
         menu = ["display-menu", "-T", "run-pi"]
         for name in settings["menu_items"]:
             label, why = MENU_TEXT[name]
@@ -575,6 +586,8 @@ class Tmux:
         actions = {"hold": _chain(hold, bound=True),
                    "goto": ["run-shell", "-b", self._quiet([sh("goto", *self.tmux_flags())])],
                    "interrupt": self.interrupt_command(sh("interrupt")),
+                   "lock": ["run-shell", "-b",
+                            self._quiet([sh("set", "lock", "toggle", *self.tmux_flags())])],
                    "help": ["display-popup", "-E", popup],
                    "menu": ["run-shell", "-b", self._quiet([sh("menu", *self.menu_flags(settings, ctl))])],
                    "quit": quit_command(self)}
@@ -725,6 +738,24 @@ class Tmux:
             subprocess.run(self.argv("set-option", *args), capture_output=True)
         except OSError:
             pass
+
+    def active_name(self):
+        """Name of the current window (tabs) or of its active pane (split)."""
+        name_format = "#{%s}" % PANE_NAME_OPTION if self.panes else "#{window_name}"
+        out = self.execute(self.argv("display-message", "-p", "-t", self.name, name_format),
+                           None)
+        name = out.strip()
+        if name not in (self.panes or (WINDOW_PI, WINDOW_RUN, WINDOW_SHELL)):
+            raise TmuxError("no agent, run or shell window or pane is active")
+        return name
+
+    def mark_lock(self, window, on):
+        """Show (or clear) the lock icon on the tab and pane title of `window`."""
+        scope = "-p" if self.panes else "-w"
+        target = self._target(window)
+        args = [scope, "-t", target, LOCK_OPTION, "1"] if on else \
+            [scope, "-u", "-t", target, LOCK_OPTION]
+        self.execute(self.argv("set-option", *args), None)
 
     def ring(self, window):
         """Ring the tmux bell on a window by writing BEL to its pane tty."""

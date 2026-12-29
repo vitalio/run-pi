@@ -34,8 +34,9 @@ _COMMANDS = [
      "(interrupt key, after a confirmation); prints 'no running step' and sends nothing "
      "when none runs. Needs run 0.79.0 or newer to stop the step."),
     ("ctl -s S sticky [on|off]", "Hold every step on/off; no argument toggles."),
-    ("ctl -s S set NAME [on|off]", "Switch auto_start, auto_end, auto_reopen or focus for this session only; "
-     "no argument toggles (auto_end uses auto_end_bytes, or 20000 (<20KB) when it is 0)."),
+    ("ctl -s S set NAME [on|off]", "Switch auto_start, auto_end, auto_reopen, focus or "
+     "lock for this session only; no argument toggles (auto_end uses auto_end_bytes, or "
+     "20000 (<20KB) when it is 0; lock binds to the active window or pane)."),
     ("ctl -s S menu", "Open the session menu with live state (menu key); takes the key flags, "
      "--menu-items, the --auto-* flags and --focus."),
     ("ctl -s S help", "Print the key help (menu Help entry; takes --hold-key/--menu-key)."),
@@ -104,14 +105,15 @@ _NOTES = [
     "tool_result_max_bytes, menu_items, mouse, focus, layout, split_ratio, split_min_cols, shell, "
     "bell_confirm, bell_reply, prefix, "
     "hold_key, goto_key, help_key, menu_key, quit_key, shell_key, interrupt_key, zoom_key, "
-    "hold_chord, goto_chord, help_chord, menu_chord, quit_chord, shell_chord, interrupt_chord, "
-    "zoom_chord.",
+    "lock_key, hold_chord, goto_chord, help_chord, menu_chord, quit_chord, shell_chord, "
+    "interrupt_chord, zoom_chord, lock_chord.",
     "Keys inside the tmux session are pressed after the prefix (default C-b): "
     "hold_key (default p) holds the next step and shows the run window; goto_key (default "
     "g) selects the window that needs attention (confirm first, then reply); "
     "interrupt_key (default i) asks to confirm, then sends SIGINT to the running step so "
     "run stops it and shows END STEP (Ctrl+C in the run pane does the same and no longer "
-    "closes the pane); help_key "
+    "closes the pane); lock_key (default l) locks the focus on the current window or pane "
+    "until pressed again; help_key "
     "(default h) opens the help popup; menu_key (default m) opens a menu that shows "
     "each setting with a check mark while it is on and changes it for this session only (" + ", ".join(MENU_ITEMS) + "; the settings entry shows every "
     "setting with its source; menu_items hides entries); quit_key (default q) asks to confirm, "
@@ -120,8 +122,8 @@ _NOTES = [
     "in split zoom_key (default z) zooms the active pane to the whole window and back. "
     "'none' disables a key. The optional hold_chord, goto_chord, interrupt_chord, "
     "help_chord, menu_chord, "
-    "quit_chord, shell_chord and zoom_chord bind the same actions without the prefix "
-    "(default none). The status line shows the keys as Ctrl+b: pause goto interrupt "
+    "quit_chord, shell_chord, zoom_chord and lock_chord bind the same actions without the prefix "
+    "(default none). The status line shows the keys as Ctrl+b: pause goto interrupt lock "
     "help menu quit (zoom in split, shell with shell = on and mouse = off; the "
     "underlined first letter of each word is the key) "
     "and the effective "
@@ -139,7 +141,10 @@ _NOTES = [
     "panes itself (run while a card needs input, agent afterwards), selects the pane "
     "and leaves copy mode there so the newest output shows; focus = manual "
     "never switches, and the menu entry focus (ctl set focus) switches it for the "
-    "running session.",
+    "running session. The lock key (menu entry lock, ctl set lock) locks the focus on the "
+    "window or pane active at that moment: the broker stops switching and scrolling, a "
+    "flag (\u2691) marks its tab and pane title, and the lock stays, also after a switch "
+    "by hand, until it is turned off.",
     "In layout = split the status line draws a tab per pane (agent, run) with "
     "the same labels and look as in tabs: an expanded tab (shown in a pane) starts "
     "with a window mark and a collapsed one (hidden while the window is zoomed on the "
