@@ -1,7 +1,7 @@
-### 🎯 [NEXT] L1: Review AGENTS.md: remove implementation details
+### 🔎 [REVIEW] L1: Review AGENTS.md: remove implementation details
 
 > - **Depends on:** `L2`
-> - **Note:** Authoring rules released; review under them
+> - **Note:** AGENTS.md: implementation identifiers (socket internals, build and installer file names) replaced by behavioral invariants with an ADR reference; all checks pass
 
 Problem: AGENTS.md of this repository contains implementation details (source files, modules, functions, step-by-step behavior) that go stale on refactors and duplicate code, README and help text.
 

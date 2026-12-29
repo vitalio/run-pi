@@ -14,9 +14,9 @@ Unix domain socket and two `tmux` windows (`0:agent` <-> `1:run`).
 - Do not rely on heuristic "latest session" discovery; bind explicitly via
   `-s <session>` or `run --start --json`.
 - Socket security invariants: Unix socket mode `0600` inside a `0700`
-  directory, `SO_PEERCRED` UID + per-launch token authentication
-  (`hmac.compare_digest`), strict `ALLOWED_KEYS` per action, and single-session
-  binding.
+  directory, peer UID check plus a per-launch token compared in constant time,
+  a strict allow-list of request keys per action, and single-session binding
+  (rationale in `docs/adr/0001-architecture.md`).
 - Approval settings change only from the host (flags, config, tmux keys via
   `run-pi ctl`); the container socket protocol must never carry a settings
   action.
@@ -26,8 +26,8 @@ Unix domain socket and two `tmux` windows (`0:agent` <-> `1:run`).
 ## Self-Management Invariants
 
 - `REPO` (owner/name) is the single source for the `# run-pi-repo:` marker
-  in the built executable; `build.py` injects it. `--update`, `--uninstall`
-  and `install.sh` act only on files carrying that marker.
+  in the built executable, injected at build time. `--update`, `--uninstall`
+  and the installer act only on files carrying that marker.
 - README tables are checked against `--help` by tests: change help rows and
   README together.
 - Run `python3 build.py`, `python3 build.py --check`, and
