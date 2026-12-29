@@ -288,6 +288,14 @@ Starting a session with a card and a machine-readable result needs
   action (token-authenticated, strict key list); it carries no settings. The
   run tab follows the card phase that `run` reports
   (`docs/adr/0003-card-phase.md`), so auto-confirmed cards show no `confirm`.
+- Wait clock: the broker writes the epoch time of the last model answer to
+  `wait-since` in the host state directory when a step request arrives
+  (restarting it) or the agent reports `reply` (kept if already running), and
+  removes it once the step result is sent back, at `idle`, and at bind.
+  `ctl status` prints the elapsed time (`m:ss`, `h:mm:ss` from one hour) on
+  every status refresh, so the socket protocol and the config gain nothing; a tmux
+  option would need the broker to rewrite it every second, and tmux formats
+  have no current time to subtract from.
 - Focus lock: the lock key, the menu entry `lock` and `ctl set lock` set the
   session option `@runpi_lock` and a marker in the host state directory (an
   `opt-` file, cleared at launch like the other session switches). While the file

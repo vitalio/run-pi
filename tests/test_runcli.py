@@ -14,6 +14,20 @@ class RunCliTest(helpers.TmpDirCase):
         s.update(kw)
         return s
 
+    def test_wait_clock_round_trip_and_bad_content(self):
+        hold = os.path.join(self.tmp, "hold")
+        os.makedirs(hold)
+        self.assertIsNone(runcli.read_wait(hold))
+        runcli.write_wait(hold, 1234.5)
+        self.assertEqual(runcli.read_wait(hold), 1234.5)
+        self.assertEqual(os.listdir(hold), [runcli.WAIT_NAME])
+        with open(runcli.wait_path(hold), "w") as handle:
+            handle.write("soon")
+        self.assertIsNone(runcli.read_wait(hold))
+        for _ in range(2):
+            runcli.clear_wait(hold)
+        self.assertEqual(os.listdir(hold), [])
+
     def test_clear_options_removes_only_overrides(self):
         hold = os.path.join(self.tmp, "hold")
         os.makedirs(hold)

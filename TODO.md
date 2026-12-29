@@ -1,3 +1,21 @@
+### 🔎 [REVIEW] F60: Show the time since the last model response in the status line
+
+> - **Depends on:** `F57`
+> - **Note:** Status line shows m:ss since the last model answer while the agent waits; tests pass
+
+Wish: show how long ago the model finished its last turn, so the operator can judge whether the next request still fits the provider prompt cache. It is plain elapsed time, not a countdown: no threshold, no config key.
+
+Design (agreed): the clock starts when the model ends a turn (a step request reaches the broker, or the model waits for the operator with state `reply`) and runs through `confirm`, `running` and `reply`, including the time a step executes, until the next model request goes out (the step result is returned to the agent or the `reply` state is cleared). The status line shows it as `m:ss` (`h:mm:ss` from one hour) next to the current state and refreshes with the status line.
+
+Affected: `_mark` and `notify_state` in `src/broker.py` (start of the wait), `status_text` in `src/ctl.py`, `status_format` and `state_text` in `src/tmuxctl.py`, the README status line section, `docs/adr/0001-architecture.md`, tests.
+
+Acceptance criteria:
+- While the agent waits the status line shows the elapsed time since the model last answered; it resets at each new model request and is absent while the model works.
+- The container socket protocol gains no settings action; no new config key.
+- The repository verification commands and the test suite pass.
+
+---
+
 ### 🎯 [NEXT] L1: Review AGENTS.md: remove implementation details
 
 > - **Depends on:** `L2`
@@ -25,24 +43,6 @@ Open questions to settle:
 - Pause behavior: reuse the sticky hold of `src/ctl.py`, how it is shown in the status line, how the operator lifts it, and whether it triggers once per session.
 
 Outcome: an ADR in `docs/adr/` with the agreed design and follow-up implementation tasks.
-
----
-
-### 🎯 [NEXT] F60: Show the time since the last model response in the status line
-
-> - **Depends on:** `F57`
-> - **Note:** Bump: MINOR
-
-Wish: show how long ago the model finished its last turn, so the operator can judge whether the next request still fits the provider prompt cache. It is plain elapsed time, not a countdown: no threshold, no config key.
-
-Design (agreed): the clock starts when the model ends a turn (a step request reaches the broker, or the model waits for the operator with state `reply`) and runs through `confirm`, `running` and `reply`, including the time a step executes, until the next model request goes out (the step result is returned to the agent or the `reply` state is cleared). The status line shows it as `m:ss` (`h:mm:ss` from one hour) next to the current state and refreshes with the status line.
-
-Affected: `_mark` and `notify_state` in `src/broker.py` (start of the wait), `status_text` in `src/ctl.py`, `status_format` and `state_text` in `src/tmuxctl.py`, the README status line section, `docs/adr/0001-architecture.md`, tests.
-
-Acceptance criteria:
-- While the agent waits the status line shows the elapsed time since the model last answered; it resets at each new model request and is absent while the model works.
-- The container socket protocol gains no settings action; no new config key.
-- The repository verification commands and the test suite pass.
 
 ---
 

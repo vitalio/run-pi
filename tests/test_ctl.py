@@ -78,6 +78,17 @@ class CtlStateTest(CtlCase):
         self.ctl("-s", "S1", "sticky", "on")
         self.assertEqual(self.status(*launch), self.AUTO + " HOLD all\n")
 
+    def test_status_shows_time_since_the_last_model_answer(self):
+        runcli.write_wait(self.hold_dir, 1000.0)
+        with mock.patch.object(ctl.time, "time", return_value=1083.5):
+            self.assertEqual(self.status(), "1:23\n")
+            self.ctl("-s", "S1", "hold")
+            self.assertEqual(self.status("--auto-start", "clean"), self.AUTO + " HOLD | 1:23\n")
+        with mock.patch.object(ctl.time, "time", return_value=4600.0):
+            self.assertEqual(self.status(), "HOLD | 1:00:00\n")
+        runcli.clear_wait(self.hold_dir)
+        self.assertEqual(self.status(), "HOLD\n")
+
     def test_status_rejects_bad_flags(self):
         for args in (["x"], ["--bogus", "1"], ["--auto-start", "maybe"],
                      ["--auto-max-steps"]):

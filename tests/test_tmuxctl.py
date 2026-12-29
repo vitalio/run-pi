@@ -36,6 +36,13 @@ class SizeLimitTest(unittest.TestCase):
             with self.subTest(limit=limit):
                 self.assertEqual(tmuxctl.size_limit(limit), text)
 
+    def test_elapsed_text_forms(self):
+        cases = {0: "0:00", 5.9: "0:05", 65: "1:05", 3599: "59:59", 3600: "1:00:00",
+                 36061: "10:01:01", -3: "0:00"}
+        for seconds, text in cases.items():
+            with self.subTest(seconds=seconds):
+                self.assertEqual(tmuxctl.elapsed_text(seconds), text)
+
     def test_state_text_shows_compact_limit(self):
         s = defaults()
         self.assertIn("auto-end: off", tmuxctl.state_text(s))

@@ -286,6 +286,15 @@ def size_limit(limit):
     return "<%dB" % limit
 
 
+def elapsed_text(seconds):
+    """Elapsed time as `m:ss`, or `h:mm:ss` from one hour; negative counts as 0."""
+    minutes, secs = divmod(max(int(seconds), 0), 60)
+    hours, minutes = divmod(minutes, 60)
+    if hours:
+        return "%d:%02d:%02d" % (hours, minutes, secs)
+    return "%d:%02d" % (minutes, secs)
+
+
 def state_text(settings):
     """Approval settings in words, e.g. `auto-start: off | auto-end: <20KB`."""
     parts = ["auto-start: %s" % settings["auto_start"],
@@ -306,9 +315,11 @@ def status_format(settings, status_cmd, split=False):
     """status-right text: key hints, then the live state printed by `status_cmd`.
 
     The prefix name is highlighted while the prefix is held. The
-    auto marker and hold state come from `status_cmd` on every refresh, so
-    session changes from the menu show up without a restart; a space (not
-    `|`) separates them so an empty state leaves no dangling separator.
+    auto marker, hold state and the time since the last model answer come
+    from `status_cmd` on every refresh (status-interval 1), so session
+    changes from the menu show up without a restart and the clock ticks; a
+    space (not `|`) separates them so an empty state leaves no dangling
+    separator.
     """
     keys = key_hint(settings, PREFIX_KEY_MARK, PREFIX_NAME_MARK, split)
     return "%s #(%s)" % (keys, status_cmd) if keys else "#(%s)" % status_cmd

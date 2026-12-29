@@ -131,7 +131,9 @@ _NOTES = [
     "(off or a limit such as <50KB, KB = 1000 bytes) settings; "
     "while the prefix is held the prefix name is highlighted and the keys turn bold; "
     "HOLD appears while a hold is set, and with auto_max_steps "
-    "the remaining auto-confirmed steps (or HOLD all when the limit caused it).",
+    "the remaining auto-confirmed steps (or HOLD all when the limit caused it); "
+    "while the agent waits it shows the time since the model last answered "
+    "(m:ss, h:mm:ss from one hour).",
     "Tabs and the status line mark a window [running] (a step executes), [confirm] "
     "(the run window waits for you: START STEP, END STEP, reopen) or [reply] (the model "
     "finished its turn). bell_confirm and bell_reply (on|off, default off) ring the "

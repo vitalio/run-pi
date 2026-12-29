@@ -196,7 +196,9 @@ auto-start or auto-end is on
 (`auto_start` is not `off` or `auto_end_bytes` is above 0; auto-reopen does
 not count); with both off no indicator is shown.
 HOLD appears while a hold is set, and with `auto_max_steps` the remaining
-auto-confirmed steps (or HOLD all when the limit caused it). The menu shows
+auto-confirmed steps (or HOLD all when the limit caused it). While the agent
+waits, the time since the model last answered follows as `m:ss` (`h:mm:ss`
+from one hour), for example `HOLD | 4:07` (see Window states). The menu shows
 the live settings, and the launch hint prints them in words:
 `auto-start: off|clean` (`auto_start` modes: `off` asks at every START STEP,
 `clean` skips Enter when there are no findings), `auto-end: off` or a
@@ -362,6 +364,15 @@ with `layout = split`).
   pi extension reports it at the end of a turn and clears it at the next turn
   start or tool call. The socket action carries only this fixed display state
   and is token-authenticated like the others.
+
+While the agent waits, the status line shows how long ago the model finished
+its last turn, so you can judge whether the next request still fits the
+provider prompt cache. The clock starts when a step request reaches the broker
+or the state turns `[reply]`, runs through `[confirm]`, `[running]` and
+`[reply]` (including the time a step executes), and stops when the step result
+goes back to the agent or `[reply]` is cleared. It is plain elapsed time
+(`m:ss`, `h:mm:ss` from one hour) with no threshold and no config key, and is
+absent while the model works.
 
 `bell_confirm` and `bell_reply` ring the tmux bell on the matching window so
 its tab flashes; `[running]` never rings. The goto key (`goto_key`, default

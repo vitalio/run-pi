@@ -3,15 +3,17 @@ import os
 import shlex
 import signal
 import sys
+import time
 
 from config import ConfigError, load_settings, state_dir  # build: local
 from config import BINDINGS, DEFAULT_AUTO_END_BYTES, KEY_NAMES  # build: local
 from config import SCHEMA, settings_report  # build: local
 from tmuxctl import AUTO_MARK, Tmux, TmuxError, parse_panes, readable_key  # build: local
+from tmuxctl import elapsed_text  # build: local
 from launcher import Layout, LauncherError  # build: local
 from runcli import hold_path, limit_path, sticky_path  # build: local
 from runcli import LOCK_NAME, clear_lock, read_lock  # build: local
-from runcli import read_auto, touch, write_auto  # build: local
+from runcli import read_auto, read_wait, touch, write_auto  # build: local
 from runcli import effective_settings, write_option  # build: local
 from runcli import process_start_time, read_step_pid  # build: local
 
@@ -132,7 +134,7 @@ def show_menu(session, settings, hold_dir, tmux_bin, ctl, env, panes=None):
     tmux.execute(tmux.menu_command(settings, ctl, switch_state(hold_dir, settings)), env)
 
 
-def status_text(hold_dir):
+def hold_text(hold_dir):
     if os.path.exists(sticky_path(hold_dir)):
         if os.path.exists(limit_path(hold_dir)):
             return "HOLD all (auto limit reached)"
@@ -144,8 +146,19 @@ def status_text(hold_dir):
     return text
 
 
+def wait_text(hold_dir):
+    """Time since the model last answered while the agent waits, else empty."""
+    since = read_wait(hold_dir)
+    return "" if since is None else elapsed_text(time.time() - since)
+
+
+def status_text(hold_dir):
+    """Hold state, then the wait clock, joined by ` | `."""
+    return " | ".join(t for t in (hold_text(hold_dir), wait_text(hold_dir)) if t)
+
+
 def live_status_text(hold_dir, settings):
-    """Status line text: `auto` while auto-start or auto-end is on, then the hold state.
+    """Status line text: `auto` while auto-start or auto-end is on, the hold state, the clock.
 
     auto-reopen only reopens sessions, so it never shows the marker; the
     detailed settings are in the launch hint and the menu.
@@ -204,6 +217,9 @@ def ctl_help_text(settings):
               "Tab labels and the status line show [running], [confirm] (the run window "
               "waits for you) or [reply] (the model waits for you in the chat); "
               "config keys bell_confirm and bell_reply ring the tab.",
+              "While the agent waits the status line shows the time since the model "
+              "last answered (m:ss): from a step request or [reply] until the next "
+              "model request.",
               "In split the status line draws a tab per pane (agent, run, shell "
               "with shell = on): "
               "an expanded tab (shown in a pane) starts with a window mark, a collapsed one "

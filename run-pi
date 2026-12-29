@@ -297,6 +297,8 @@ AUTO_NAME = "auto-count"
 DONE_NAME = "completed"
 # Pid and start time of the `run` child of the running step (host-only).
 STEP_PID_NAME = "step-pid"
+# Epoch seconds of the last model answer while the agent waits (status clock).
+WAIT_NAME = "wait-since"
 OPTION_PREFIX = "opt-"
 # Focus lock: an `opt-` file (cleared at launch) set while the focus lock is on.
 LOCK_NAME = "lock"
@@ -468,6 +470,34 @@ def read_step_pid(hold_dir):
 def clear_step_pid(hold_dir):
     try:
         os.unlink(step_pid_path(hold_dir))
+    except FileNotFoundError:
+        pass
+
+
+def wait_path(hold_dir):
+    return os.path.join(hold_dir, WAIT_NAME)
+
+
+def write_wait(hold_dir, since):
+    """Record atomically when the model last answered (epoch seconds)."""
+    path = wait_path(hold_dir)
+    with open(path + ".tmp", "w", encoding="ascii") as handle:
+        handle.write("%.3f\n" % since)
+    os.replace(path + ".tmp", path)
+
+
+def read_wait(hold_dir):
+    """Epoch seconds of the last model answer while the agent waits, or None."""
+    try:
+        with open(wait_path(hold_dir), encoding="ascii") as handle:
+            return float(handle.read())
+    except (OSError, ValueError):
+        return None
+
+
+def clear_wait(hold_dir):
+    try:
+        os.unlink(wait_path(hold_dir))
     except FileNotFoundError:
         pass
 
@@ -1012,6 +1042,7 @@ import socket
 import struct
 import tempfile
 import threading
+import time
 
 
 READ_TIMEOUT = 10.0
@@ -1122,6 +1153,7 @@ class Broker:
         self._stop = threading.Event()
         self._reopened = False
         self._resumed = False
+        self._waiting = False
 
     # -- socket lifecycle -------------------------------------------------
     def bind(self):
@@ -1139,6 +1171,7 @@ class Broker:
         os.chmod(self.sock_path, 0o600)
         self._sock.listen(4)
         self._reset_auto()
+        self._wait_end()
         self._sock.settimeout(0.2)
         if self.startup_attention:
             self._mark(WINDOW_PI, "confirm")
@@ -1198,11 +1231,13 @@ class Broker:
         if not isinstance(token, str) or not hmac.compare_digest(
                 token.encode("utf-8"), self.token.encode("utf-8")):
             return self._fail(conn, "unauthorized")
+        action = None
         try:
             request = parse_request(raw, self.session)
             action = request["action"]
             if action != "state":
                 self._mark(WINDOW_PI, "")
+                self._wait_begin(restart=True)
             if action == "run":
                 self._mark(WINDOW_RUN, "running")
                 try:
@@ -1216,10 +1251,13 @@ class Broker:
             else:
                 result = self.finish(request)
         except (ProtocolError, RunError) as exc:
-            return self._fail(conn, str(exc))
+            result = {"ok": False, "error": str(exc)}
         except Exception:
-            return self._fail(conn, "internal error")
+            result = {"ok": False, "error": "internal error"}
         self._reply(conn, result)
+        if action not in (None, "state"):
+            # The result is with the agent: the model works again.
+            self._wait_end()
 
     # -- display state ----------------------------------------------------
     def _mark(self, window, state):
@@ -1245,8 +1283,35 @@ class Broker:
         return False
 
     def notify_state(self, request):
-        self._mark(WINDOW_PI, "reply" if request["state"] == "reply" else "")
+        reply = request["state"] == "reply"
+        self._mark(WINDOW_PI, "reply" if reply else "")
+        if reply:
+            self._wait_begin(restart=False)
+        else:
+            self._wait_end()
         return {"ok": True}
+
+    def _wait_begin(self, restart):
+        """Start the status clock: the model answered and the agent waits.
+
+        A step request restarts it; a repeated `reply` keeps the running one.
+        The clock is display only, so a write failure is ignored.
+        """
+        if not restart and self._waiting:
+            return
+        self._waiting = True
+        try:
+            write_wait(self._hold_dir(), time.time())
+        except OSError:
+            pass
+
+    def _wait_end(self):
+        """Stop the status clock: the next model request went out."""
+        self._waiting = False
+        try:
+            clear_wait(self._hold_dir())
+        except OSError:
+            pass
 
     # -- actions ----------------------------------------------------------
     def _cap(self, text):
@@ -1742,6 +1807,15 @@ def size_limit(limit):
     return "<%dB" % limit
 
 
+def elapsed_text(seconds):
+    """Elapsed time as `m:ss`, or `h:mm:ss` from one hour; negative counts as 0."""
+    minutes, secs = divmod(max(int(seconds), 0), 60)
+    hours, minutes = divmod(minutes, 60)
+    if hours:
+        return "%d:%02d:%02d" % (hours, minutes, secs)
+    return "%d:%02d" % (minutes, secs)
+
+
 def state_text(settings):
     """Approval settings in words, e.g. `auto-start: off | auto-end: <20KB`."""
     parts = ["auto-start: %s" % settings["auto_start"],
@@ -1762,9 +1836,11 @@ def status_format(settings, status_cmd, split=False):
     """status-right text: key hints, then the live state printed by `status_cmd`.
 
     The prefix name is highlighted while the prefix is held. The
-    auto marker and hold state come from `status_cmd` on every refresh, so
-    session changes from the menu show up without a restart; a space (not
-    `|`) separates them so an empty state leaves no dangling separator.
+    auto marker, hold state and the time since the last model answer come
+    from `status_cmd` on every refresh (status-interval 1), so session
+    changes from the menu show up without a restart and the clock ticks; a
+    space (not `|`) separates them so an empty state leaves no dangling
+    separator.
     """
     keys = key_hint(settings, PREFIX_KEY_MARK, PREFIX_NAME_MARK, split)
     return "%s #(%s)" % (keys, status_cmd) if keys else "#(%s)" % status_cmd
@@ -2724,6 +2800,7 @@ import os
 import shlex
 import signal
 import sys
+import time
 
 
 COMMANDS = ("hold", "goto", "interrupt", "sticky", "set", "menu", "help", "status", "config")
@@ -2843,7 +2920,7 @@ def show_menu(session, settings, hold_dir, tmux_bin, ctl, env, panes=None):
     tmux.execute(tmux.menu_command(settings, ctl, switch_state(hold_dir, settings)), env)
 
 
-def status_text(hold_dir):
+def hold_text(hold_dir):
     if os.path.exists(sticky_path(hold_dir)):
         if os.path.exists(limit_path(hold_dir)):
             return "HOLD all (auto limit reached)"
@@ -2855,8 +2932,19 @@ def status_text(hold_dir):
     return text
 
 
+def wait_text(hold_dir):
+    """Time since the model last answered while the agent waits, else empty."""
+    since = read_wait(hold_dir)
+    return "" if since is None else elapsed_text(time.time() - since)
+
+
+def status_text(hold_dir):
+    """Hold state, then the wait clock, joined by ` | `."""
+    return " | ".join(t for t in (hold_text(hold_dir), wait_text(hold_dir)) if t)
+
+
 def live_status_text(hold_dir, settings):
-    """Status line text: `auto` while auto-start or auto-end is on, then the hold state.
+    """Status line text: `auto` while auto-start or auto-end is on, the hold state, the clock.
 
     auto-reopen only reopens sessions, so it never shows the marker; the
     detailed settings are in the launch hint and the menu.
@@ -2915,6 +3003,9 @@ def ctl_help_text(settings):
               "Tab labels and the status line show [running], [confirm] (the run window "
               "waits for you) or [reply] (the model waits for you in the chat); "
               "config keys bell_confirm and bell_reply ring the tab.",
+              "While the agent waits the status line shows the time since the model "
+              "last answered (m:ss): from a step request or [reply] until the next "
+              "model request.",
               "In split the status line draws a tab per pane (agent, run, shell "
               "with shell = on): "
               "an expanded tab (shown in a pane) starts with a window mark, a collapsed one "
@@ -3317,7 +3408,9 @@ _NOTES = [
     "(off or a limit such as <50KB, KB = 1000 bytes) settings; "
     "while the prefix is held the prefix name is highlighted and the keys turn bold; "
     "HOLD appears while a hold is set, and with auto_max_steps "
-    "the remaining auto-confirmed steps (or HOLD all when the limit caused it).",
+    "the remaining auto-confirmed steps (or HOLD all when the limit caused it); "
+    "while the agent waits it shows the time since the model last answered "
+    "(m:ss, h:mm:ss from one hour).",
     "Tabs and the status line mark a window [running] (a step executes), [confirm] "
     "(the run window waits for you: START STEP, END STEP, reopen) or [reply] (the model "
     "finished its turn). bell_confirm and bell_reply (on|off, default off) ring the "

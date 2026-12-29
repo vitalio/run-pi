@@ -14,6 +14,8 @@ AUTO_NAME = "auto-count"
 DONE_NAME = "completed"
 # Pid and start time of the `run` child of the running step (host-only).
 STEP_PID_NAME = "step-pid"
+# Epoch seconds of the last model answer while the agent waits (status clock).
+WAIT_NAME = "wait-since"
 OPTION_PREFIX = "opt-"
 # Focus lock: an `opt-` file (cleared at launch) set while the focus lock is on.
 LOCK_NAME = "lock"
@@ -185,6 +187,34 @@ def read_step_pid(hold_dir):
 def clear_step_pid(hold_dir):
     try:
         os.unlink(step_pid_path(hold_dir))
+    except FileNotFoundError:
+        pass
+
+
+def wait_path(hold_dir):
+    return os.path.join(hold_dir, WAIT_NAME)
+
+
+def write_wait(hold_dir, since):
+    """Record atomically when the model last answered (epoch seconds)."""
+    path = wait_path(hold_dir)
+    with open(path + ".tmp", "w", encoding="ascii") as handle:
+        handle.write("%.3f\n" % since)
+    os.replace(path + ".tmp", path)
+
+
+def read_wait(hold_dir):
+    """Epoch seconds of the last model answer while the agent waits, or None."""
+    try:
+        with open(wait_path(hold_dir), encoding="ascii") as handle:
+            return float(handle.read())
+    except (OSError, ValueError):
+        return None
+
+
+def clear_wait(hold_dir):
+    try:
+        os.unlink(wait_path(hold_dir))
     except FileNotFoundError:
         pass
 

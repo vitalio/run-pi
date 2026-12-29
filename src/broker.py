@@ -7,12 +7,14 @@ import socket
 import struct
 import tempfile
 import threading
+import time
 
 from protocol import MAX_REQUEST_BYTES, ProtocolError  # build: local
 from protocol import cap_text, parse_request  # build: local
 from runcli import ReopenDeclined, RunError, done_path, sticky_path  # build: local
 from runcli import effective_settings, read_lock  # build: local
 from runcli import clear_step_pid, write_step_pid  # build: local
+from runcli import clear_wait, write_wait  # build: local
 from runcli import clear_auto, limit_path, read_auto, touch, write_auto  # build: local
 from replay import pending_step  # build: local
 from scriptview import print_script  # build: local
@@ -126,6 +128,7 @@ class Broker:
         self._stop = threading.Event()
         self._reopened = False
         self._resumed = False
+        self._waiting = False
 
     # -- socket lifecycle -------------------------------------------------
     def bind(self):
@@ -143,6 +146,7 @@ class Broker:
         os.chmod(self.sock_path, 0o600)
         self._sock.listen(4)
         self._reset_auto()
+        self._wait_end()
         self._sock.settimeout(0.2)
         if self.startup_attention:
             self._mark(WINDOW_PI, "confirm")
@@ -202,11 +206,13 @@ class Broker:
         if not isinstance(token, str) or not hmac.compare_digest(
                 token.encode("utf-8"), self.token.encode("utf-8")):
             return self._fail(conn, "unauthorized")
+        action = None
         try:
             request = parse_request(raw, self.session)
             action = request["action"]
             if action != "state":
                 self._mark(WINDOW_PI, "")
+                self._wait_begin(restart=True)
             if action == "run":
                 self._mark(WINDOW_RUN, "running")
                 try:
@@ -220,10 +226,13 @@ class Broker:
             else:
                 result = self.finish(request)
         except (ProtocolError, RunError) as exc:
-            return self._fail(conn, str(exc))
+            result = {"ok": False, "error": str(exc)}
         except Exception:
-            return self._fail(conn, "internal error")
+            result = {"ok": False, "error": "internal error"}
         self._reply(conn, result)
+        if action not in (None, "state"):
+            # The result is with the agent: the model works again.
+            self._wait_end()
 
     # -- display state ----------------------------------------------------
     def _mark(self, window, state):
@@ -249,8 +258,35 @@ class Broker:
         return False
 
     def notify_state(self, request):
-        self._mark(WINDOW_PI, "reply" if request["state"] == "reply" else "")
+        reply = request["state"] == "reply"
+        self._mark(WINDOW_PI, "reply" if reply else "")
+        if reply:
+            self._wait_begin(restart=False)
+        else:
+            self._wait_end()
         return {"ok": True}
+
+    def _wait_begin(self, restart):
+        """Start the status clock: the model answered and the agent waits.
+
+        A step request restarts it; a repeated `reply` keeps the running one.
+        The clock is display only, so a write failure is ignored.
+        """
+        if not restart and self._waiting:
+            return
+        self._waiting = True
+        try:
+            write_wait(self._hold_dir(), time.time())
+        except OSError:
+            pass
+
+    def _wait_end(self):
+        """Stop the status clock: the next model request went out."""
+        self._waiting = False
+        try:
+            clear_wait(self._hold_dir())
+        except OSError:
+            pass
 
     # -- actions ----------------------------------------------------------
     def _cap(self, text):

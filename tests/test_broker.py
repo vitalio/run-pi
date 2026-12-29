@@ -563,6 +563,40 @@ class BrokerAttentionTest(BrokerCase):
         self.assertEqual(self.states[:2], [("agent", "confirm"), ("agent", "")])
 
 
+class BrokerWaitClockTest(BrokerCase):
+    def wait(self):
+        return runcli.read_wait(self.hold_dir)
+
+    def test_step_request_restarts_the_clock_until_its_result(self):
+        self.start()
+        runcli.write_wait(self.hold_dir, 1.0)
+        seen = []
+        with mock.patch.object(self.broker, "run_step",
+                               side_effect=lambda req: seen.append(self.wait()) or {"ok": True}):
+            self.assertEqual(self.call(), {"ok": True})
+        self.assertGreater(seen[0], 1.0)
+        self.assertIsNone(self.wait())
+
+    def test_failed_step_request_clears_the_clock(self):
+        self.start()
+        with mock.patch.object(self.broker, "run_step",
+                               side_effect=runcli.RunError("boom")):
+            self.assertEqual(self.call(), {"ok": False, "error": "boom"})
+        self.assertIsNone(self.wait())
+
+    def test_reply_starts_the_clock_once_until_idle(self):
+        self.start()
+        self.call(action="state", state="bogus")
+        self.assertIsNone(self.wait())
+        self.call(action="state", state="reply")
+        since = self.wait()
+        self.assertIsNotNone(since)
+        self.call(action="state", state="reply")
+        self.assertEqual(self.wait(), since)
+        self.call(action="state", state="idle")
+        self.assertIsNone(self.wait())
+
+
 class BrokerReopenTest(BrokerCase):
     def reopens(self):
         return [r for r in self.rows() if "--reopen" in r["args"]]
