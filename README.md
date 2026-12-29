@@ -269,14 +269,14 @@ one-line notice instead of its text.
 
 The help popup (help key or menu entry) and the Settings popup share one
 viewer (`ctl help --popup`, `ctl config --popup`): the text gets a margin on
-every side, headings in bold purple (`#bd93f9`), key names in muted cyan
-(`#5f9fb0`) with aligned descriptions, and is paged by `less -R`. Arrows,
+every side, headings in bold purple (`#bd93f9`), key names in cyan
+(`#8be9fd`) with aligned descriptions, and is paged by `less -R`. Arrows,
 PgUp/PgDn and the mouse wheel scroll, typed characters are not echoed, and
 `q` closes the popup; the bottom line always reads
-`q close | arrows, PgUp/PgDn, wheel scroll` in dark text on cyan, also for a
-short text. `NO_COLOR` keeps the layout without colors. Without `less` in
-`PATH` the text is followed by `Press Enter to close` and Enter closes the
-popup. To a pipe both commands print the plain text unchanged.
+`q close | arrows, PgUp/PgDn, wheel scroll` in dark text on muted cyan
+(`#5f9fb0`), also for a short text. `NO_COLOR` keeps the layout without
+colors. Without `less` in `PATH` the text is followed by
+`Press Enter to close` and Enter closes the popup. To a pipe both commands print the plain text unchanged.
 
 The left part of the status line shows `label` and the session, `run-pi-S1` by
 default and `my-agent-S1` with `label = my-agent`; its width follows the text.

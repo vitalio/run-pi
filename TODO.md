@@ -1,15 +1,15 @@
-### 🔎 [REVIEW] F73: Mute the key highlight color in the help popup
+### 🔎 [REVIEW] F73: Mute the bottom hint bar color in the help popup
 
-> - **Note:** Key names use muted cyan #5f9fb0; live check on dark and light themes still to be done by the reviewer
+> - **Note:** Hint bar background is muted cyan #5f9fb0 (dark text); key names in the text stay bright cyan; live check on dark and light themes still to be done by the reviewer
 
-Problem: in the popup viewer (`ctl help --popup`, `ctl config --popup`) key names are drawn in bright cyan (`KEY_SGR` = `sgr(DRACULA_CYAN)` in `src/viewer.py`), which is too loud.
+Problem: in the popup viewer (`ctl help --popup`, `ctl config --popup`) the bottom hint line (`q close | arrows, ...`, the `less` prompt) is drawn as dark text on bright cyan (`-DP` colors in `src/viewer.py`), which is too loud. The key names in the text are fine.
 
-Change: draw the key names in a more muted shade of the palette cyan (a darker, less saturated tone, a new named constant next to the other palette colors in `src/tmuxctl.py`, used by `KEY_SGR`). Headings, the status line highlights (`HINT_ACTIVE_STYLE`), and the `less` prompt colors stay unchanged. No new setting.
+Change: the prompt background uses a muted shade of the palette cyan (`DRACULA_MUTED_CYAN` in `src/tmuxctl.py`); `KEY_SGR`, headings and `HINT_ACTIVE_STYLE` stay unchanged. No new setting.
 
 Acceptance criteria:
-- `KEY_SGR` uses the muted color; the key rows stay readable on a dark terminal theme (live check, and a note of the result on a light theme next to `B15`).
+- The hint bar is readable on a dark terminal theme (live check, and a note of the result on a light theme next to `B15`).
 - `NO_COLOR` and non-TTY output are unchanged.
-- `tests/test_viewer.py` covers the new key color; the README description of the popup viewer colors (if it names the key color) is updated together.
+- `tests/test_viewer.py` covers the prompt color; the README popup viewer description is updated together.
 - `python3 -m unittest discover -s tests`, `bash -n install.sh`, `shellcheck -S warning install.sh`, `python3 build.py --check` pass.
 
 - Bump: PATCH

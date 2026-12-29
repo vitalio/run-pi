@@ -40,7 +40,7 @@ def xterm256(color):
 
 
 HEADING_SGR = sgr(DRACULA_PURPLE, bold=True)
-KEY_SGR = sgr(DRACULA_MUTED_CYAN)
+KEY_SGR = sgr(DRACULA_CYAN)
 
 
 def less_argv(binary, color):
@@ -48,7 +48,7 @@ def less_argv(binary, color):
     argv = [binary, "-R", "-+F", "-~", "--mouse"]
     if color:
         argv += ["--use-color", "-DP%d.%d" % (xterm256(DRACULA_BACKGROUND),
-                                             xterm256(DRACULA_CYAN))]
+                                             xterm256(DRACULA_MUTED_CYAN))]
     return argv + ["-Ps %s " % VIEW_HINT]
 
 
