@@ -1,3 +1,28 @@
+### ✅ [DONE] F67: Highlight active lock, zoom, shell and pause words in the key hint
+
+> - **Depends on:** `F65`
+> - **Note:** 2026-12-29, Review passed: all words highlight while their state holds, padding keeps highlights apart, launch hint unchanged, socket protocol unchanged, tests pass; released v0.37.0
+
+Wish: the key hint in the status line shows which switches are on by highlighting their own word, so the state is visible where the key is written.
+
+Agreed:
+- Words: `lock` while the focus lock is on, `zoom` while the active pane is zoomed (`split`), `shell` while the shell is open (see `F65`), `pause` while a pause is requested. The `pause` highlight clears when the pause happens or when the operator cancels the request by pressing the pause key again.
+- Style: dark text on cyan `#8be9fd` (bold, like the `auto` indicator); the color is a new palette constant next to the other Dracula constants in `src/tmuxctl.py`, the existing colors stay (purple active tab, pink prefix name, orange `auto`).
+- Padding: a highlighted word carries one space of padding inside its background on both sides, so neighboring highlights, the `auto` indicator and the prefix label never merge into one block; unhighlighted words keep their current look (underlined, bold while the prefix is held).
+- Not in this task: `help` and `menu` (see the follow-up task).
+
+Check first: where each state comes from for the tmux format (a tmux flag such as `window_zoomed_flag` for zoom; a window or session option written by the host side for lock, shell and pause, as `@runpi_state` is) and that the hint refreshes within the status interval. The source of the "pause requested" state is not verified: look at the hold flow in `src/ctl.py` and `src/broker.py` first.
+
+Affected: the palette constants, `PREFIX_KEY_MARK`, `key_hint`, `_hint` and `status_format` in `src/tmuxctl.py`, the host-side state writer in `src/ctl.py` and `src/broker.py`, the README paragraph on the key hint, `docs/adr/0001-architecture.md`, tests.
+
+Acceptance criteria:
+- Each word is highlighted exactly while its state holds and loses the highlight when it ends; the container socket protocol gains no settings action.
+- Padding keeps adjacent highlighted words visibly separate.
+- The plain-text hint printed at launch (`hint_line`) stays unchanged.
+- README describes the highlight and the color; the repository verification commands and the test suite pass.
+
+---
+
 ### ✅ [DONE] B19: A click on a pane title in split does not select the pane
 
 > - **Note:** 2026-12-29, review passed: operator decision applied, README documents the tmux 3.4 limitation; tests and build check pass; docs-only, no release
@@ -413,35 +438,7 @@ Acceptance criteria:
 
 ---
 
-### ✅ [DONE] F56: Interrupt a running step from a host tmux key
-
-> - **Note:** 2026-12-28, review passed: tests, build check, docs and help consistent; released as a MINOR bump
-
-Design: `docs/adr/0002-step-interrupt.md`.
-
-- Bump: MINOR
-
-Scope:
-- `src/runcli.py`: `RunCli.execute` starts `run` with `subprocess.Popen` and reports the child pid before waiting; helpers to write, read and remove `step-pid` (pid and start time from `/proc/<pid>/stat`, atomic write) in the hold dir.
-- `src/broker.py`: write `step-pid` before the step `run` call and remove it when the call returns, also on error.
-- `src/launcher.py`: `serve_pane` ignores SIGINT; SIGHUP and SIGTERM still shut the broker down.
-- `src/ctl.py`: new command `interrupt`: without `step-pid` print `no running step` via tmux `display-message` and exit 0; with a stale or mismatching start time send nothing; else send SIGINT to that pid only.
-- `src/config.py`, `src/tmuxctl.py`: action `interrupt` in `BINDINGS`, keys `interrupt_key` (default `i`) and `interrupt_chord` (default none), duplicate checks, hint `i(nterrupt)`, `confirm-before` prompt `Interrupt the running step? (y/n)`, then `ctl interrupt`, `INTERRUPT` message and run window expand like hold; menu entry `interrupt` after `goto` in `MENU_ITEMS` with the shortcut from `interrupt_key` (fallback `i`) and the same confirmation.
-- `ctl help`, `--help`, README tables and ADR 0001 key list updated together.
-
-Acceptance criteria:
-- Tests: `step-pid` exists exactly while the step `run` child runs and is gone after success, failure and exceptions.
-- Tests: `ctl interrupt` sends SIGINT to the recorded pid, sends nothing without the file or on a start-time mismatch, and exits 0 in both no-op cases.
-- Tests: SIGINT delivered to the serve-pane process does not stop the broker; SIGTERM does.
-- Tests: binding, chord, menu entry and hint for `interrupt`; `interrupt_key` clashing with another key is rejected; `menu_items` accepts `interrupt`.
-- The broker returns `outcome` and `output` from `--json-out` unchanged after an interrupt; without the document the existing `NOT RUN` path applies.
-- `python3 build.py`, `python3 build.py --check`, `sh install.sh --yes >/dev/null` and the test suite pass; README tables match `--help`.
-
-Requires `run` 0.79.0 or newer (SIGINT handling of a running step, see `docs/adr/0002-step-interrupt.md`); state this minimum in the README and the ADR 0001 consequences.
-Manual check after the implementation, in a live session: a step `sleep 300`, then the interrupt key (or `run-pi ctl interrupt`) stops it, END STEP shows and the model gets `interrupted`; also Ctrl+Z in the run pane and then the key stops the stopped step; Ctrl+C in the run pane no longer closes the pane.
-
----
-
+- ✅ [DONE] F56: Interrupt a running step from a host tmux key — *2026-12-28, review passed: tests, build check, docs and help consistent; released as a MINOR bump*
 - ✅ [DONE] D6: Design: tmux key that interrupts a running step — *2026-12-28, Design recorded in docs/adr/0002-step-interrupt.md; implementation in F56; run-block SIGINT contract listed in the ADR*
 - ✅ [DONE] F55: Enable the host shell tab by default — *2026-12-28, Review passed: default on in config, help, README, ADR; suite (352 tests) and build check pass with stdin from /dev/null. Released as MINOR.*
 - ✅ [DONE] B16: Reopen of a completed session still asks with auto_reopen on — *2026-12-28, review passed: auto_reopen exported as on/off; verified against run --config, build check and 351 tests; released as PATCH*

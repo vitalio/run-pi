@@ -1,28 +1,3 @@
-### 🔎 [REVIEW] F67: Highlight active lock, zoom, shell and pause words in the key hint
-
-> - **Depends on:** `F65`
-> - **Note:** Key hint highlights lock, zoom, shell and pause in cyan with padding; pause request toggles and clears when a card waits or the step ends
-
-Wish: the key hint in the status line shows which switches are on by highlighting their own word, so the state is visible where the key is written.
-
-Agreed:
-- Words: `lock` while the focus lock is on, `zoom` while the active pane is zoomed (`split`), `shell` while the shell is open (see `F65`), `pause` while a pause is requested. The `pause` highlight clears when the pause happens or when the operator cancels the request by pressing the pause key again.
-- Style: dark text on cyan `#8be9fd` (bold, like the `auto` indicator); the color is a new palette constant next to the other Dracula constants in `src/tmuxctl.py`, the existing colors stay (purple active tab, pink prefix name, orange `auto`).
-- Padding: a highlighted word carries one space of padding inside its background on both sides, so neighboring highlights, the `auto` indicator and the prefix label never merge into one block; unhighlighted words keep their current look (underlined, bold while the prefix is held).
-- Not in this task: `help` and `menu` (see the follow-up task).
-
-Check first: where each state comes from for the tmux format (a tmux flag such as `window_zoomed_flag` for zoom; a window or session option written by the host side for lock, shell and pause, as `@runpi_state` is) and that the hint refreshes within the status interval. The source of the "pause requested" state is not verified: look at the hold flow in `src/ctl.py` and `src/broker.py` first.
-
-Affected: the palette constants, `PREFIX_KEY_MARK`, `key_hint`, `_hint` and `status_format` in `src/tmuxctl.py`, the host-side state writer in `src/ctl.py` and `src/broker.py`, the README paragraph on the key hint, `docs/adr/0001-architecture.md`, tests.
-
-Acceptance criteria:
-- Each word is highlighted exactly while its state holds and loses the highlight when it ends; the container socket protocol gains no settings action.
-- Padding keeps adjacent highlighted words visibly separate.
-- The plain-text hint printed at launch (`hint_line`) stays unchanged.
-- README describes the highlight and the color; the repository verification commands and the test suite pass.
-
----
-
 ### 🎯 [NEXT] F70: Add a label setting to replace the run-pi name shown in the session
 
 > - **Note:** Bump: MINOR
