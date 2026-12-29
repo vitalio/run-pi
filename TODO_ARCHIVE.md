@@ -1,3 +1,31 @@
+### ✅ [DONE] B19: A click on a pane title in split does not select the pane
+
+> - **Note:** 2026-12-29, review passed: operator decision applied, README documents the tmux 3.4 limitation; tests and build check pass; docs-only, no release
+
+Problem: in `split` a click on the title of a pane (its top border line) does not move the focus to that pane. `src/tmuxctl.py` binds the tab click (`MouseDown1Status`) and `MouseDragEnd1Pane` only; no binding exists for a click on the pane border (`MouseDown1Border`). Whether tmux has a default action for that click is not verified.
+
+Required: a click on the title or border of a pane selects that pane, like a click inside it.
+
+Check live in tmux first: which area of the title line tmux reports as the border; the click must not break dragging a border to resize; the result with the focus lock (F59) on and with an open shell (see `F65`; both touch the click handling in `split`).
+
+Affected: the mouse bindings in `src/tmuxctl.py`, the README paragraph on panes and tabs, tests in `tests/test_tmuxctl.py`.
+
+Acceptance criteria:
+- In `split` a click on a pane title selects that pane; a click on the already active pane changes nothing.
+- Dragging a border still resizes; copy-mode selection with the mouse still works.
+- README describes the click; the repository verification commands and the test suite pass.
+
+Live findings (tmux 3.4, side-by-side split, `pane-border-status top`, mouse on):
+- No default `MouseDown1Border` binding exists; only `MouseDrag1Border resize-pane -M`.
+- A click on the top title line (row 0) fires no key event at all: neither `MouseDown1Border` nor `MouseDown1Pane` nor `MouseDown1Status` bindings run, so no binding can select the pane there.
+- Only the vertical divider column fires `MouseDown1Border`, with `mouse_pane` (`=`) set to the left pane.
+- With `pane-border-status bottom` a click on a title line fires `MouseDown1Border` with `mouse_pane` set to the pane owning that title, so `select-pane -t =` would work there.
+- Open question: move titles to the bottom, or keep them on top and record the tmux limitation.
+
+Decision (operator): keep the pane titles on top and document the tmux limitation in the README paragraph on panes and tabs; no new mouse binding, because a top title click reaches no binding in tmux 3.4.
+
+---
+
 ### ✅ [DONE] F65: Show the shell tab only while the shell is open
 
 > - **Note:** 2026-12-29, review passed: tests, build check, live tmux tab check ok
@@ -414,25 +442,7 @@ Manual check after the implementation, in a live session: a step `sleep 300`, th
 
 ---
 
-### ✅ [DONE] D6: Design: tmux key that interrupts a running step
-
-> - **Note:** 2026-12-28, Design recorded in docs/adr/0002-step-interrupt.md; implementation in F56; run-block SIGINT contract listed in the ADR
-
-Wish: a tmux key after the prefix (like the hold key) interrupts a step that hangs in the run pane; the run pane, the broker and the session stay alive and the agent can continue. Observed: Ctrl+C in the run pane closes the whole run pane (likely the SIGINT also reaches the broker that runs the step as a child; not verified).
-
-Agreed: the trigger is a host-side tmux binding through `run-pi ctl` like hold (`src/tmuxctl.py`, `src/ctl.py`); the container socket protocol gets no new action.
-
-Open questions to settle:
-- Which process gets which signal so only the step stops (the `run` child started by `RunCli.execute` in `src/runcli.py`, or the step process group), and how ctl learns its pid (for example a file in the hold dir written by `src/broker.py`).
-- What `run` does on that signal during a step (recorded as failed or interrupted, END STEP shown or not); changes needed there go to the run-block backlog.
-- What the model gets back from the interrupted call.
-- Behavior when no step runs or a card waits for confirmation.
-- Key name, default letter, chord and menu entry without clashing with existing keys (`src/config.py`).
-
-Outcome: an ADR in `docs/adr/` with the agreed design and follow-up implementation tasks.
-
----
-
+- ✅ [DONE] D6: Design: tmux key that interrupts a running step — *2026-12-28, Design recorded in docs/adr/0002-step-interrupt.md; implementation in F56; run-block SIGINT contract listed in the ADR*
 - ✅ [DONE] F55: Enable the host shell tab by default — *2026-12-28, Review passed: default on in config, help, README, ADR; suite (352 tests) and build check pass with stdin from /dev/null. Released as MINOR.*
 - ✅ [DONE] B16: Reopen of a completed session still asks with auto_reopen on — *2026-12-28, review passed: auto_reopen exported as on/off; verified against run --config, build check and 351 tests; released as PATCH*
 - ✅ [DONE] F50: Expand and collapse the shell pane in the split layout — *2026-12-28, review passed: shell expand/collapse in split verified by stub-tmux pane model, focus keeps active shell, docs and help in sync; follow-up F52 recorded* · depends: `F49`
