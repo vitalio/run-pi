@@ -273,8 +273,8 @@ every side, headings in bold purple (`#bd93f9`), key names in cyan
 (`#8be9fd`) with aligned descriptions, and is paged by `less -R`. Arrows,
 PgUp/PgDn and the mouse wheel scroll, typed characters are not echoed, and
 `q` closes the popup; the bottom line always reads
-`q close | arrows, PgUp/PgDn, wheel scroll` in dark text on muted cyan
-(`#5f9fb0`), also for a short text. `NO_COLOR` keeps the layout without
+`q close | arrows, PgUp/PgDn, wheel scroll` in light text (`#f8f8f2`) on a muted
+gray bar (`#44475a`), also for a short text. `NO_COLOR` keeps the layout without
 colors. Without `less` in `PATH` the text is followed by
 `Press Enter to close` and Enter closes the popup. To a pipe both commands print the plain text unchanged.
 

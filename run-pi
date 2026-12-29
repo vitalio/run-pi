@@ -1827,7 +1827,6 @@ DRACULA_PURPLE = "#bd93f9"
 DRACULA_PINK = "#ff79c6"
 DRACULA_ORANGE = "#ffb86c"
 DRACULA_CYAN = "#8be9fd"
-DRACULA_MUTED_CYAN = "#5f9fb0"
 BAR_BG = DRACULA_BACKGROUND
 STATUS_STYLE = "fg=%s,bg=%s" % (DRACULA_FOREGROUND, BAR_BG)
 TAB_STYLE = "fg=%s,bg=%s" % (DRACULA_FOREGROUND, DRACULA_CURRENT_LINE)
@@ -2700,8 +2699,8 @@ def less_argv(binary, color):
     """`less` reading stdin: ANSI colors, mouse wheel, no exit on a short text."""
     argv = [binary, "-R", "-+F", "-~", "--mouse"]
     if color:
-        argv += ["--use-color", "-DP%d.%d" % (xterm256(DRACULA_BACKGROUND),
-                                             xterm256(DRACULA_MUTED_CYAN))]
+        argv += ["--use-color", "-DP%d.%d" % (xterm256(DRACULA_FOREGROUND),
+                                             xterm256(DRACULA_CURRENT_LINE))]
     return argv + ["-Ps %s " % VIEW_HINT]
 
 

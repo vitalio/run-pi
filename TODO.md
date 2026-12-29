@@ -1,6 +1,6 @@
 ### 🔎 [REVIEW] F73: Mute the bottom hint bar color in the help popup
 
-> - **Note:** Hint bar background is muted cyan #5f9fb0 (dark text); key names in the text stay bright cyan; live check on dark and light themes still to be done by the reviewer
+> - **Note:** Hint bar is light text #f8f8f2 on muted gray #44475a (contrast ~8:1, was dark text on muted cyan, hard to read); key names stay bright cyan; live check on dark and light themes still to be done by the reviewer
 
 Problem: in the popup viewer (`ctl help --popup`, `ctl config --popup`) the bottom hint line (`q close | arrows, ...`, the `less` prompt) is drawn as dark text on bright cyan (`-DP` colors in `src/viewer.py`), which is too loud. The key names in the text are fine.
 

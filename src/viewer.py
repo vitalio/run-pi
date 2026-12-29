@@ -5,8 +5,8 @@ import subprocess
 import sys
 
 from textdoc import plain_text, styled_text  # build: local
-from tmuxctl import (DRACULA_BACKGROUND, DRACULA_CYAN,  # build: local
-                     DRACULA_MUTED_CYAN, DRACULA_PURPLE)  # build: local
+from tmuxctl import (DRACULA_CURRENT_LINE, DRACULA_CYAN,  # build: local
+                     DRACULA_FOREGROUND, DRACULA_PURPLE)  # build: local
 
 # The bottom line of the pager; no less prompt escapes (% ? : . \) inside.
 VIEW_HINT = "q close | arrows, PgUp/PgDn, wheel scroll"
@@ -47,8 +47,8 @@ def less_argv(binary, color):
     """`less` reading stdin: ANSI colors, mouse wheel, no exit on a short text."""
     argv = [binary, "-R", "-+F", "-~", "--mouse"]
     if color:
-        argv += ["--use-color", "-DP%d.%d" % (xterm256(DRACULA_BACKGROUND),
-                                             xterm256(DRACULA_MUTED_CYAN))]
+        argv += ["--use-color", "-DP%d.%d" % (xterm256(DRACULA_FOREGROUND),
+                                             xterm256(DRACULA_CURRENT_LINE))]
     return argv + ["-Ps %s " % VIEW_HINT]
 
 

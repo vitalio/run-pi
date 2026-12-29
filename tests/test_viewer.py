@@ -31,7 +31,7 @@ class PaletteTest(unittest.TestCase):
 class LessArgvTest(unittest.TestCase):
     def test_pager_scrolls_and_never_exits_by_itself(self):
         argv = viewer.less_argv("less", True)
-        for flag in ("-R", "-+F", "--mouse", "--use-color", "-DP236.73"):
+        for flag in ("-R", "-+F", "--mouse", "--use-color", "-DP255.239"):
             with self.subTest(flag=flag):
                 self.assertEqual(argv.count(flag), 1)
         for flag in ("-F", "-E", "-e"):
