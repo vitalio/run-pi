@@ -1,26 +1,3 @@
-### 🔎 [REVIEW] F59: Lock the focus on the current window or pane with its own key
-
-> - **Depends on:** `F57`, `F58`
-> - **Note:** Focus lock: lock_key/lock_chord, menu entry and ctl set lock bind auto-focus to the active window or pane; a flag icon from a shared icon format marks its tab and pane title
-
-Wish: while `focus = auto` the operator can lock the focus on the current window or pane, so the broker stops switching until the lock is removed; the lock is clearly marked.
-
-Design (agreed):
-- Name `lock`: config keys `lock_key` (default `l`, pressed after the prefix) and `lock_chord` (default none), hint word `lock`, a menu entry `lock` with a check mark (after `focus`) and `run-pi ctl set lock [on|off|toggle]`. Same duplicate-key checks and README table as the other bindings.
-- A live host-side switch stored like the other menu switches (cleared at launch); the container socket protocol carries no settings action.
-- The lock binds to the window (`tabs`) or pane (`split`) that is active when it is set; it stays until it is turned off with the same key, also after the operator switches by hand. `focus` itself keeps only `manual` and `auto`.
-- A lock icon marks the locked window or pane in its tab and in the pane title (`PANE_BORDER_FORMAT`); tab and title read icons from one shared format so later icons are added in one place. The icon is a single-cell character chosen by a live check in tmux (candidates: a flag, a diamond, a circled dot); wide emoji are not used.
-
-Affected: `src/config.py` (`SCHEMA`, `KEY_NAMES`, `BINDINGS`, `MENU_ITEMS`), `src/ctl.py` (`SWITCHES`, switch keys, help text), `src/tmuxctl.py` (`MENU_TEXT`, `MENU_SHORTCUTS`, `ACTION_LABELS`, tab and title formats), `_focus` in `src/broker.py`, `src/cli.py` help rows, README tables, `docs/adr/0001-architecture.md`, tests.
-
-Acceptance criteria:
-- With the lock on the broker does not switch windows or panes and does not scroll; with it off auto-focus works as before.
-- The key, the chord, the menu entry and `ctl set lock` work and show the state; the hint, help, `--help` and README agree and the README parity tests pass.
-- The locked window or pane shows the icon in its tab and, in `split`, in its pane title.
-- The repository verification commands and the test suite pass.
-
----
-
 ### 🎯 [NEXT] L1: Review AGENTS.md: remove implementation details
 
 > - **Depends on:** `L2`

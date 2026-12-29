@@ -1,3 +1,26 @@
+### ✅ [DONE] F59: Lock the focus on the current window or pane with its own key
+
+> - **Depends on:** `F57`, `F58`
+> - **Note:** 2026-12-29, review passed: lock key, chord, menu entry and ctl set lock verified; tests pass; shared icon format marks tab and pane title
+
+Wish: while `focus = auto` the operator can lock the focus on the current window or pane, so the broker stops switching until the lock is removed; the lock is clearly marked.
+
+Design (agreed):
+- Name `lock`: config keys `lock_key` (default `l`, pressed after the prefix) and `lock_chord` (default none), hint word `lock`, a menu entry `lock` with a check mark (after `focus`) and `run-pi ctl set lock [on|off|toggle]`. Same duplicate-key checks and README table as the other bindings.
+- A live host-side switch stored like the other menu switches (cleared at launch); the container socket protocol carries no settings action.
+- The lock binds to the window (`tabs`) or pane (`split`) that is active when it is set; it stays until it is turned off with the same key, also after the operator switches by hand. `focus` itself keeps only `manual` and `auto`.
+- A lock icon marks the locked window or pane in its tab and in the pane title (`PANE_BORDER_FORMAT`); tab and title read icons from one shared format so later icons are added in one place. The icon is a single-cell character chosen by a live check in tmux (candidates: a flag, a diamond, a circled dot); wide emoji are not used.
+
+Affected: `src/config.py` (`SCHEMA`, `KEY_NAMES`, `BINDINGS`, `MENU_ITEMS`), `src/ctl.py` (`SWITCHES`, switch keys, help text), `src/tmuxctl.py` (`MENU_TEXT`, `MENU_SHORTCUTS`, `ACTION_LABELS`, tab and title formats), `_focus` in `src/broker.py`, `src/cli.py` help rows, README tables, `docs/adr/0001-architecture.md`, tests.
+
+Acceptance criteria:
+- With the lock on the broker does not switch windows or panes and does not scroll; with it off auto-focus works as before.
+- The key, the chord, the menu entry and `ctl set lock` work and show the state; the hint, help, `--help` and README agree and the README parity tests pass.
+- The locked window or pane shows the icon in its tab and, in `split`, in its pane title.
+- The repository verification commands and the test suite pass.
+
+---
+
 ### ✅ [DONE] F63: Follow the run card phase for the run tab label and focus
 
 > - **Depends on:** `F41`
@@ -407,22 +430,7 @@ Acceptance criteria:
 
 ---
 
-### ✅ [DONE] F51: Enable auto_reopen by default
-
-> - **Note:** 2026-12-28, review passed: default on, off via flag/config, auto indicator unaffected, help/README/ADR/tests agree
-
-Wish: a completed or archived session bound with `-s` is reopened without asking by default; turning auto-reopen on must not light the `auto` indicator in the tmux status line.
-
-Affected: the `auto_reopen` default in `src/config.py`, the `--auto-reopen` help row in `src/cli.py`, the flag and config rows in `README.md`, the default in `docs/adr/0001-architecture.md` if it states one, tests in `tests/test_config.py` and `tests/test_cli.py`.
-
-Acceptance criteria:
-- With no flag and no config value, `auto_reopen` is `on`: a completed or archived session bound with `-s` is reopened without asking.
-- `--auto-reopen off` and `auto_reopen = off` in the config still turn it off.
-- With only `auto_reopen = on` (other auto settings off) the `auto` indicator stays off; a test covers it.
-- `--help`, README and the ADR agree; the repository verification commands and `todo --check` pass.
-
----
-
+- ✅ [DONE] F51: Enable auto_reopen by default — *2026-12-28, review passed: default on, off via flag/config, auto indicator unaffected, help/README/ADR/tests agree*
 - ✅ [DONE] F40: Replay the run window log when a session is bound again — *2026-12-28, review passed: replay of finished steps verified, tests green; released v0.21.0*
 - ✅ [DONE] F25: Show effective settings and their sources — *2026-12-28, review passed: config command, ctl config and menu Settings entry list every config key with source; tests cover flag, config, default and session sources* · depends: `F26`, `B13`, `F48`
 - ✅ [DONE] F48: Draw a full card frame in the run pane of the split layout — *2026-12-28, Review passed: frame exported only for split run pane broker calls; env override, start card and tabs verified; tests and build check pass*
