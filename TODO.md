@@ -1,3 +1,28 @@
+### 🎯 [NEXT] F69: Show help and settings in a scrollable, closable, styled popup
+
+> - **Depends on:** `F67`
+
+Problem: the help and settings popups (`display-popup -E` with `CLOSE_PROMPT` in `src/tmuxctl.py`) print their text once and wait in `read -r _`: typed characters show up, the text does not scroll, only Enter closes the popup, nothing says how to leave, and the text from `ctl_help_text` (`src/ctl.py`) has no margins or formatting.
+
+Agreed:
+- Both popups (help and settings) share one viewer.
+- The text is rendered in a light Markdown style by run-pi itself, without a new dependency: headings in the palette accent, key names in the cyan of the key hint highlight (`F67`), key/description rows aligned, a margin on every side inside the popup. Colors come from the existing palette constants in `src/tmuxctl.py`, none are duplicated.
+- Pager: `less -R`; scrolling by arrows, PgUp/PgDn and the mouse wheel; typed characters are not echoed. The popup closes with `q`; Esc is not required (a live check found no way to bind Esc to quit in `less` 590 without breaking scrolling). The pager must not exit by itself on a short text.
+- The way out is always visible: the bottom line of the pager (the `less` prompt) reads like `q close | arrows, PgUp/PgDn, wheel scroll`, styled with the palette; verify live that the prompt option shows it in the installed `less`.
+- Without `less` in `PATH` the popup falls back to the plain output with a line `Press Enter to close`, as today (the script view treats `pygmentize` as optional the same way).
+
+Check first (live, installed `less` and tmux 3.4): that the mouse wheel scrolls inside the popup and that the custom prompt line shows the close hint.
+
+Affected: `CLOSE_PROMPT` and the help and settings popup commands in `src/tmuxctl.py` (both places that build them), `ctl_help_text` and the `config` output path in `src/ctl.py`, README (help and menu sections), tests in `tests/test_ctl.py` and `tests/test_tmuxctl.py`.
+
+Acceptance criteria:
+- The help and settings popups scroll, close on `q`, show no typed characters and tell how to close and scroll on their bottom line.
+- Text has margins on all sides and Markdown-style headings and key names; with `NO_COLOR` set or without a TTY the plain text stays readable and unchanged in content.
+- Without `less` the popups still open and close with Enter.
+- `ctl help` and `config` keep printing the same content to a pipe; README describes the viewer and the close key; the repository verification commands and the test suite pass.
+
+---
+
 ### 🎯 [NEXT] F71: Make the built-in help compact
 
 > - **Note:** Bump: PATCH
@@ -143,41 +168,6 @@ Wish: the `help` and `menu` words of the key hint are highlighted (same style an
 Open (check live in tmux before scoping): whether the status line refreshes while a popup or a menu is open; how to know the window is open, since a menu has no close event (a host-side option set before opening and cleared after closing may not be possible for the menu). If the menu cannot be detected, record that and cut the task to `help` or cancel it.
 
 Affected: the help and menu bindings and the key hint in `src/tmuxctl.py`, README, tests.
-
----
-
-### ⚪ [NEW] F69: Show help and settings in a scrollable, closable, styled popup
-
-> - **Depends on:** `F67`
-> - **Note:** Esc cannot be bound to quit in less 590 without breaking arrows, PgUp/PgDn and the wheel (shared ESC prefix, no timeout); needs a new decision
-
-Problem: the help and settings popups (`display-popup -E` with `CLOSE_PROMPT` in `src/tmuxctl.py`) print their text once and wait in `read -r _`: typed characters show up, the text does not scroll, only Enter closes the popup, and the text from `ctl_help_text` (`src/ctl.py`) has no margins or formatting. Whether tmux 3.4 closes such a popup on Esc by itself is not verified.
-
-Agreed:
-- Both popups (help and settings) share one viewer.
-- The text is rendered in a light Markdown style by run-pi itself, without a new dependency: headings in the palette accent, key names in the cyan of the key hint highlight (`F67`), key/description rows aligned, a margin on every side inside the popup. Colors come from the existing palette constants in `src/tmuxctl.py`, none are duplicated.
-- Pager: `less -R`, with Esc bound to quit next to `q`; scrolling by arrows, PgUp/PgDn and the mouse wheel; typed characters are not echoed. Without `less` in `PATH` the popup falls back to the plain output closed by Enter (as `pygmentize` is optional for the script view).
-
-Check first (live, installed `less` and tmux 3.4): that Esc can be bound to quit in the installed `less` (for example through a generated lesskey file in a private temporary location) and that the mouse wheel scrolls inside the popup. If the Esc binding is not possible, stop and bring the result back for a new decision; do not switch the approach inside this task.
-
-Affected: `CLOSE_PROMPT` and the help and settings popup commands in `src/tmuxctl.py` (both places that build them), `ctl_help_text` and the `config` output path in `src/ctl.py`, README (help and menu sections), tests in `tests/test_ctl.py` and `tests/test_tmuxctl.py`.
-
-Acceptance criteria:
-- The help and settings popups close on Esc and on `q`, scroll, and show no typed characters.
-- Text has margins on all sides and Markdown-style headings and key names; with `NO_COLOR` set or without a TTY the plain text stays readable and unchanged in content.
-- Without `less` the popups still open and close with Enter.
-- `ctl help` and `config` keep printing the same content to a pipe; README describes the viewer; the repository verification commands and the test suite pass.
-
-Pre-check result (less 590, tmux 3.4, generated lesskey source via
-`--lesskey-src`): Esc cannot be bound to quit without breaking scrolling.
-- Lesskey `\e quit`: Esc and `q` quit, but Down, PgDn (and by the same
-  `ESC` prefix the mouse wheel reports) also quit at once, because every key
-  sequence starts with `ESC` and the exact one-byte match wins.
-- Arrow and page sequences bound before `\e quit`: Down and PgDn scroll, but
-  a lone Esc becomes a pending prefix and never quits; less 590 has no
-  escape timeout.
-Needs a new decision (for example a different close key, or a small built-in
-viewer instead of `less`).
 
 ---
 
