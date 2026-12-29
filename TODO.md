@@ -13,6 +13,32 @@ Acceptance criteria:
 
 ---
 
+### 🎯 [NEXT] F68: Highlight the help and menu words while their windows are open
+
+> - **Depends on:** `F67`
+> - **Note:** Bump: MINOR
+
+Wish: the `help` and `menu` words of the key hint are highlighted (same style and padding as `F67`) while the help popup or the menu is open.
+
+Verified live on tmux 3.4: the status line keeps refreshing while a popup or a menu is open; a key-bound chain `set option ; display-menu ... ; unset option` (same with `display-popup -E`) waits until the window closes (Escape or a chosen item); an external `tmux display-menu` call, as `ctl menu` makes from `run-shell -b`, also returns only after the menu closes.
+
+Agreed:
+- Two new session options next to `PAUSE_OPTION`, one for the open help popup and one for the open menu; their conditions join `hint_conditions`, so `help` and `menu` use the `F67` active style and padding.
+- `help`: `help_popup` returns a tmux chain that sets the help option, runs `display-popup -E ...` and clears the option, so the key binding and the menu entry "Help" both highlight it.
+- `menu`: `show_menu` in `src/ctl.py` sets the menu option before `tmux.execute(display-menu ...)` and clears it in `finally`, which covers the key binding and the menu reopening after a switch.
+- Display only: a failure to set or clear the option is ignored, as for `mark_pause`.
+
+Affected: `hint_conditions`, `help_popup`, `menu_command` / `ui_commands` (help entry and binding) and the option constants in `src/tmuxctl.py`; `show_menu` in `src/ctl.py`; the README paragraph on the key hint; `docs/adr/0001-architecture.md`; tests.
+
+Acceptance criteria:
+- `help` is highlighted exactly while the help popup is open (from the key or the menu), `menu` exactly while the menu is open, including after a switch reopens it; both lose the highlight on close.
+- The container socket protocol gains no settings action; the plain-text launch hint (`hint_line`) stays unchanged.
+- README describes the two new highlights; the repository verification commands and the test suite pass.
+
+- Bump: MINOR
+
+---
+
 ### 🎯 [NEXT] D10: Design: attention notifications that work for every terminal and OS
 
 Wish: when the agent needs the operator (the run window waits for a decision, or the model waits for a reply) the operator is told outside the tmux window: by the title or bell state of the terminal tab, and by an OS notification. The solution must not depend on one terminal, one OS or a local session, so it works for all users, including a session reached over ssh.
@@ -106,16 +132,3 @@ Open questions to settle:
 - How it relates to the dashboard idea and to the `ALLOWED_KEYS` rules in `src/protocol.py`.
 
 Outcome: an ADR in `docs/adr/` with the agreed contract and follow-up tasks.
-
----
-
-### ⚪ [NEW] F68: Highlight the help and menu words while their windows are open
-
-> - **Depends on:** `F67`
-> - **Note:** Bump: MINOR
-
-Wish: the `help` and `menu` words of the key hint are highlighted (same style and padding as the first highlight task) while the help popup or the menu is open.
-
-Open (check live in tmux before scoping): whether the status line refreshes while a popup or a menu is open; how to know the window is open, since a menu has no close event (a host-side option set before opening and cleared after closing may not be possible for the menu). If the menu cannot be detected, record that and cut the task to `help` or cancel it.
-
-Affected: the help and menu bindings and the key hint in `src/tmuxctl.py`, README, tests.
