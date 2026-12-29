@@ -212,7 +212,8 @@ the live settings, and the launch hint prints them in words:
 limit such as `auto-end: <50KB` (`auto_end_bytes`; KB is 1000 bytes, MB is
 1000 KB, other sizes are shown in bytes such as `<1500B`),
 `auto-reopen: off|on`, and `auto-max: N steps` with `auto_max_steps`. Quit
-asks `(y/n)`; any other answer changes nothing.
+asks `(y/n)`; any other answer changes nothing. A pause makes `run-block`
+wait for Enter even when auto-confirm would apply.
 
 The interrupt key (`interrupt_key`, default `i` after the prefix;
 `interrupt_chord` for a prefix-less binding; also the menu entry `interrupt`
@@ -244,6 +245,11 @@ popup opens), `default`, or `session` (changed from the menu for this
 session). `run-pi config [options]` prints the same table on the host without
 a session. Only config keys are printed; tokens and environment values never
 appear.
+
+The help (help key or menu entry, `ctl help`) is a short reference: every
+key binding (prefix keys, `disabled` when unset; chords only when set), the
+state labels, the highlighted words, and a pointer to this README and
+`run-pi --help` for settings and layouts.
 
 The help popup (help key or menu entry) and the Settings popup share one
 viewer (`ctl help --popup`, `ctl config --popup`): the text gets a margin on

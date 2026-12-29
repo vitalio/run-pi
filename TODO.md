@@ -1,6 +1,19 @@
-### 🔵 [WIP] F71: Make the built-in help compact
+### 🔵 [WIP] L3: Add CI test and shell-lint commands to AGENTS.md verification
 
-> - **Note:** Bump: PATCH
+Problem: The verification bullet in AGENTS.md lists only the build, build check and install commands, while CI also runs the unit tests and the installer shell checks. An agent that follows AGENTS.md can skip checks that CI enforces.
+
+Outcome: The AGENTS.md verification commands match the checks CI runs, so local verification covers everything CI checks.
+
+Acceptance criteria:
+- AGENTS.md verification lists `python3 -m unittest discover -s tests`, `bash -n install.sh` and `shellcheck -S warning install.sh` in addition to the existing commands.
+- Every check command in `.github/workflows/ci.yml` is in the AGENTS.md verification list, and every listed command passes.
+- `todo --check` passes.
+
+---
+
+### 🔎 [REVIEW] F71: Make the built-in help compact
+
+> - **Note:** Help reduced to bindings, state labels, highlights and a pointer to README and --help; dropped facts kept in README
 
 Problem: the key help (`ctl_help_text` in `src/ctl.py`) is a long wall of text. Besides the key list it describes the status line, split tabs, auto-focus, the shell tab, approval settings and config key names, all of which README and `--help` already cover.
 
@@ -86,19 +99,6 @@ Acceptance criteria:
 - The status line still ends the name with the session suffix; a label with `#`, spaces or non-ASCII text (`café`) is shown literally; invalid values fail at launch with an explicit error.
 - Session names, sockets and `ctl -s` binding are unchanged; `ctl config` shows `label` with its source.
 - The repository verification commands and the test suite pass.
-
----
-
-### 🎯 [NEXT] L3: Add CI test and shell-lint commands to AGENTS.md verification
-
-Problem: The verification bullet in AGENTS.md lists only the build, build check and install commands, while CI also runs the unit tests and the installer shell checks. An agent that follows AGENTS.md can skip checks that CI enforces.
-
-Outcome: The AGENTS.md verification commands match the checks CI runs, so local verification covers everything CI checks.
-
-Acceptance criteria:
-- AGENTS.md verification lists `python3 -m unittest discover -s tests`, `bash -n install.sh` and `shellcheck -S warning install.sh` in addition to the existing commands.
-- Every check command in `.github/workflows/ci.yml` is in the AGENTS.md verification list, and every listed command passes.
-- `todo --check` passes.
 
 ---
 

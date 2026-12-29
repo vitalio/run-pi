@@ -173,7 +173,6 @@ class CtlStateTest(CtlCase):
         self.assertIn("(Ctrl+b)", text)
         self.assertIn("q quit:", text)
         self.assertIn("i interrupt:", text)
-        self.assertIn("auto-start: off | clean", text)
         path = self.write_config("[default]\nhold_key = none\n")
         self.env["RUN_PI_CONFIG"] = path
         self.assertIn("disabled", self.ctl("-s", "S1", "help")[1])
@@ -670,26 +669,43 @@ class NoSettingsActionTest(unittest.TestCase):
                         ('{"action": "%s", "token": "t"}' % action).encode(), "S1")
 
 
-class HelpTabsTest(unittest.TestCase):
-    def test_help_describes_split_tabs(self):
-        text = ctl.ctl_help_text(defaults())
-        self.assertEqual(text.count("a click on a tab shows its pane in its place"), 1)
-        self.assertEqual(text.count("the tab of the active pane is styled like the active tab"), 1)
-        self.assertEqual(text.count("dimmed"), 0)
+class CtlHelpTest(unittest.TestCase):
+    def test_help_is_compact_and_lists_every_binding(self):
+        settings = defaults()
+        lines = ctl.ctl_help_text(settings).splitlines()
+        self.assertLessEqual(len(lines), 30)
+        self.assertLessEqual(max(len(line) for line in lines), 80)
+        for action, key_name, _ in config.BINDINGS:
+            with self.subTest(action=action):
+                key = tmuxctl.readable_key(settings[key_name])
+                row = "  %s %s:" % (key, ctl.HELP_DESCR[action].split(":")[0])
+                self.assertEqual(sum(line.startswith(row) for line in lines), 1)
 
-    def test_help_describes_shell_tab(self):
+    def test_help_drops_reference_text(self):
         text = ctl.ctl_help_text(defaults())
-        self.assertEqual(text.count("third tab shell runs"), 1)
+        for gone in ("hold_chord", "bell_confirm", "auto-end:", "Auto-focus", "third tab",
+                     "status line"):
+            with self.subTest(gone=gone):
+                self.assertEqual(text.count(gone), 0)
+        self.assertEqual(text.count("[running]"), 1)
+        self.assertEqual(text.splitlines()[-1],
+                         "Settings, layouts and tabs: see README and run-pi --help")
+
+    def test_help_lists_set_chords_only(self):
+        settings = dict(defaults(), zoom_chord="M-z", hold_key=None)
+        doc = ctl.ctl_help_doc(settings)
+        keys = [key for kind, _, key in doc if kind == "row"]
+        self.assertEqual(keys.count("disabled"), 1)
+        self.assertEqual(keys[-1], "Alt+z")
+        self.assertEqual(len(keys), len(config.BINDINGS) + 1)
 
     def test_help_doc_marks_headings_and_key_rows(self):
         doc = ctl.ctl_help_doc(defaults())
         headings = [line for kind, line, _ in doc if kind == "heading"]
-        self.assertEqual(headings, ["run-pi key bindings (tmux, host only)",
-                                    "Approval settings (config keys, printed at launch):"])
+        self.assertEqual(headings, ["Keys: press the prefix (Ctrl+b), release, then the key",
+                                    "States", "Highlights", "More"])
         keys = [key for kind, _, key in doc if kind == "row"]
         self.assertEqual(keys[:3], ["p", "g", "i"])
-        self.assertEqual(keys[-4:], ["auto-start: off | clean", "auto-end: off | <50KB",
-                                     "auto-reopen: off | on", "auto-max: N steps"])
 
 
 class SettingsViewTest(CtlCase):

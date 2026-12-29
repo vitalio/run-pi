@@ -201,100 +201,45 @@ def live_status_text(hold_dir, settings):
     return " ".join(t for t in (auto, status_text(hold_dir)) if t)
 
 
-def _setting_row(key, descr):
-    return doc_row("  %s   %s" % (key, descr), key)
-
-
 def ctl_help_text(settings):
     return plain_text(ctl_help_doc(settings))
 
 
+HELP_DESCR = {"hold": "pause: hold the next step (again before the pause: cancel)",
+              "goto": "goto: select the window that needs attention",
+              "interrupt": "interrupt: confirm, then stop the running step",
+              "help": "help: this screen",
+              "quit": "quit: confirm, then stop the agent and close the session",
+              "menu": "menu: session settings, help, quit",
+              "shell": "shell: open or hide the host shell (shell = on)",
+              "zoom": "zoom: zoom the active pane and back (split only)",
+              "lock": "lock: keep the focus where it is until pressed again"}
+
+
+def _binding_row(key, action):
+    return doc_row("  %s %s" % (key, HELP_DESCR[action]), key)
+
+
 def ctl_help_doc(settings):
+    """Compact key help: bindings, state labels, highlights, a pointer to the docs.
+
+    Prefix keys are always listed (`disabled` when unset); chords only when set.
+    """
     prefix = readable_key(settings["prefix"]) if settings["prefix"] else "none"
-    doc = [doc_heading("run-pi key bindings (tmux, host only)"),
-           doc_text("Press the prefix (%s), release, then the key:" % prefix)]
-    descr = {"hold": "pause: hold the next step and switch to the run window; "
-                     "pressed again before the pause, it cancels the hold",
-             "goto": "goto: select the window that needs attention (confirm, then reply)",
-             "interrupt": "interrupt: ask to confirm, then stop the running step "
-                          "(END STEP shows its output)",
-             "help": "help: this screen",
-             "quit": "quit: ask to confirm, then stop the agent and close the session",
-             "menu": "menu: settings with check marks (this session only), help, quit",
-             "shell": "shell: open the shell (its tab shows and gets the focus) or hide "
-                      "it again; the process keeps running (shell = on)",
-             "zoom": "zoom: zoom the active pane (agent, run or the open shell) to "
-                     "the whole window and back (split only)",
-             "lock": "lock: lock the focus (a key icon \u26bf marks the active window or pane "
-                     "and follows it; auto-focus stops switching) until pressed again"}
-    for action, key_name, chord_name in BINDINGS:
+    doc = [doc_heading("Keys: press the prefix (%s), release, then the key" % prefix)]
+    for action, key_name, _ in BINDINGS:
         key = settings[key_name]
-        name = readable_key(key) if key else "disabled"
-        doc.append(doc_row("  %s %s" % (name, descr[action]), name))
-    chords = [(readable_key(settings[c]), descr[a]) for a, _, c in BINDINGS if settings[c]]
-    chords = [doc_row("  %s %s" % (name, text), name) for name, text in chords]
+        doc.append(_binding_row(readable_key(key) if key else "disabled", action))
+    chords = [_binding_row(readable_key(settings[c]), a) for a, _, c in BINDINGS if settings[c]]
     if chords:
-        doc += [doc_text(), doc_heading("Chords (no prefix):")] + chords
-    footer = ["",
-              "Pause makes run-block wait for Enter even when auto-confirm applies.",
-              "Interrupt sends SIGINT to the run process of the running step (run 0.79.0 "
-              "or newer stops the step); Ctrl+C in the run pane does the same and no "
-              "longer closes the pane.",
-              "Keys are set by config keys prefix, hold_key, goto_key, interrupt_key, "
-              "help_key, menu_key, quit_key, shell_key, zoom_key, lock_key and hold_chord, "
-              "goto_chord, interrupt_chord, help_chord, menu_chord, quit_chord, shell_chord, "
-              "zoom_chord, lock_chord "
-              "('none' disables). menu_items lists the menu entries to show.",
-              "",
-              "The status line lights an orange auto indicator while auto-start or "
-              "auto-end is on; the menu shows the live settings.",
-              "",
-              doc_heading("Approval settings (config keys, printed at launch):"),
-              _setting_row("auto-start: off | clean",
-                           "off asks at every START STEP; clean skips "
-                           "Enter when there are no findings."),
-              _setting_row("auto-end: off | <50KB",
-                           "END STEP is confirmed automatically "
-                           "when the output is within the limit (KB = 1000 bytes, MB = 1000 KB; "
-                           "other sizes in bytes, e.g. <1500B)."),
-              _setting_row("auto-reopen: off | on",
-                           "on reopens a completed session without asking."),
-              _setting_row("auto-max: N steps",
-                           "after N auto-confirmed steps in a row every step is held."),
-              "Tab labels and the status line show [running], [confirm] (the run window "
-              "waits for you) or [reply] (the model waits for you in the chat); "
-              "config keys bell_confirm and bell_reply ring the tab.",
-              "While the agent waits the status line shows the time since the model "
-              "last answered (m:ss): from a step request or [reply] until the next "
-              "model request.",
-              "In split the status line draws a tab per pane (agent, run, and shell "
-              "while it is open): "
-              "an expanded tab (shown in a pane) starts with a window mark, a collapsed one "
-              "(hidden while the window is zoomed on the other pane) with a low bar; the tab "
-              "of the active pane is styled like the active tab, the others like an "
-              "inactive tab; a "
-              "click on a tab shows its pane in its place, as focus, hold and goto do.",
-              "With config key shell = on a third tab shell runs the operator login "
-              "shell on the host in the session workdir; it is not part of the session "
-              "steps and shows no state. Its tab stays hidden until shell_key opens "
-              "the shell with the focus; the same key hides it again (its process keeps "
-              "running). In tabs the tab shows only while the shell window is current; in "
-              "split the shell takes the right place, agent and run share the left one, "
-              "focus selects the one it shows, and a click on the shell tab only selects "
-              "the shell pane.",
-              "Auto-focus (config key focus, menu entry, ctl set focus) shows the run "
-              "window or pane while a card needs input and the agent afterwards, "
-              "leaving copy mode there; "
-              "default on in both layouts. The lock key (menu entry lock, ctl set lock) "
-              "keeps the focus where you put it: a key icon "
-              "\u26bf marks its tab and pane title, follows the active window or pane after "
-              "a switch by hand, and auto-focus stops switching until the lock is turned off.",
-              "While the prefix is held the prefix name is highlighted and the keys "
-              "turn bold.",
-              "The words lock, zoom, shell and pause are highlighted in bold dark text "
-              "on cyan while the focus lock is on, the active pane is zoomed, the shell "
-              "is open, or a pause is requested and has not happened yet."]
-    return doc + [n if isinstance(n, tuple) else doc_text(n) for n in footer]
+        doc += [doc_text(), doc_heading("Chords (no prefix)")] + chords
+    sections = (("States", "[running] step runs, [confirm] run window waits, "
+                           "[reply] model waits in the chat"),
+                ("Highlights", "Bold on cyan: lock on, zoom on, shell open, pause requested"),
+                ("More", "Settings, layouts and tabs: see README and run-pi --help"))
+    for heading, line in sections:
+        doc += [doc_text(), doc_heading(heading), doc_text(line)]
+    return doc
 
 
 def _flags(rest, keys, extra=()):
