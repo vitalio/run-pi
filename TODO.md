@@ -1,3 +1,42 @@
+### 🔵 [WIP] F71: Make the built-in help compact
+
+> - **Note:** Bump: PATCH
+
+Problem: the key help (`ctl_help_text` in `src/ctl.py`) is a long wall of text. Besides the key list it describes the status line, split tabs, auto-focus, the shell tab, approval settings and config key names, all of which README and `--help` already cover.
+
+Required: the help keeps only what the operator needs at hand and points to README and `run-pi --help` for the rest.
+- Keep: a heading with the prefix, one short line per active binding (key, word, effect; chords in their own short list), the state labels `[running]`, `[confirm]`, `[reply]` in one line, the meaning of the highlighted hint words in one line, and one closing line naming README and `run-pi --help` for settings and layouts.
+- Drop: config key inventories, layout and tab descriptions, auto-focus and shell paragraphs, approval setting explanations and the status line color notes.
+- Structure as short sections with a heading each (plain text now; the viewer task renders it in a Markdown style).
+
+Affected: `ctl_help_text` in `src/ctl.py`, the help section of README, tests in `tests/test_ctl.py`.
+
+Acceptance criteria:
+- With default settings the help is at most 30 lines and contains every active binding with its key; disabled bindings are shown as disabled or omitted consistently.
+- No fact is lost from the project: whatever is dropped stays in README or `--help`; README parity tests pass.
+- The repository verification commands and the test suite pass.
+
+---
+
+### 🎯 [NEXT] B20: Clear the wait clock before the step result is sent to the agent
+
+> - **Note:** Bump: PATCH
+
+Problem: `BrokerWaitClockTest.test_step_request_restarts_the_clock_until_its_result` in `tests/test_broker.py` fails intermittently in the full suite (`AssertionError: <timestamp> is not None` at the final `assertIsNone(self.wait())`; reproduced once in three full runs, the other two passed).
+
+Cause (read from `src/broker.py`): the connection handler sends the result with `self._reply(conn, result)` and only afterwards calls `self._wait_end()`, which removes the status clock file. The caller receives the result first and can read the clock before it is cleared, so a client (or the test) that checks right after the reply sees a stale clock. The same gap shows the elapsed time for a moment after the model already got its answer.
+
+Required: stop the clock before the result is sent, so that once a caller has the reply the clock is already gone. Keep the rules of the wait clock: `state` requests do not stop it, a failed or rejected step stops it, a repeated `reply` keeps the running one.
+
+Affected: the order of `_reply` and `_wait_end` in the connection handler in `src/broker.py`; `tests/test_broker.py` (`BrokerWaitClockTest`), README or `docs/adr/0001-architecture.md` only if they state the order.
+
+Acceptance criteria:
+- After a step request returns, the wait clock is already cleared in every run; `BrokerWaitClockTest` passes 200 times in a row (a loop over the class, not the full suite).
+- The clock still restarts at a step request, survives `state` requests and is cleared after a failed step.
+- The repository verification commands and the full test suite pass.
+
+---
+
 ### 🎯 [NEXT] D10: Design: attention notifications that work for every terminal and OS
 
 Wish: when the agent needs the operator (the run window waits for a decision, or the model waits for a reply) the operator is told outside the tmux window: by the title or bell state of the terminal tab, and by an OS notification. The solution must not depend on one terminal, one OS or a local session, so it works for all users, including a session reached over ssh.
@@ -18,26 +57,6 @@ Constraints:
 Open questions to settle: one `notify` setting with a channel list against separate keys, and how it relates to `bell_confirm` and `bell_reply`; per-state choice (`confirm` and `reply`); title format and what clears it; the notify command contract (argv or shell, environment names, exit status, timeout, failure reporting); behavior over ssh; what live checks prove each channel in common terminals (a table of observed results goes into the ADR).
 
 Outcome: an ADR in `docs/adr/` with the agreed channels, settings and contract, and follow-up implementation tasks (code, tests, README and `--help` rows together).
-
----
-
-### 🎯 [NEXT] F71: Make the built-in help compact
-
-> - **Note:** Bump: PATCH
-
-Problem: the key help (`ctl_help_text` in `src/ctl.py`) is a long wall of text. Besides the key list it describes the status line, split tabs, auto-focus, the shell tab, approval settings and config key names, all of which README and `--help` already cover.
-
-Required: the help keeps only what the operator needs at hand and points to README and `run-pi --help` for the rest.
-- Keep: a heading with the prefix, one short line per active binding (key, word, effect; chords in their own short list), the state labels `[running]`, `[confirm]`, `[reply]` in one line, the meaning of the highlighted hint words in one line, and one closing line naming README and `run-pi --help` for settings and layouts.
-- Drop: config key inventories, layout and tab descriptions, auto-focus and shell paragraphs, approval setting explanations and the status line color notes.
-- Structure as short sections with a heading each (plain text now; the viewer task renders it in a Markdown style).
-
-Affected: `ctl_help_text` in `src/ctl.py`, the help section of README, tests in `tests/test_ctl.py`.
-
-Acceptance criteria:
-- With default settings the help is at most 30 lines and contains every active binding with its key; disabled bindings are shown as disabled or omitted consistently.
-- No fact is lost from the project: whatever is dropped stays in README or `--help`; README parity tests pass.
-- The repository verification commands and the test suite pass.
 
 ---
 
@@ -188,11 +207,3 @@ Acceptance criteria:
 - With `--help-file` the help popup and `ctl help` show the built-in help followed by the file text; without it nothing changes.
 - Invalid or missing files fail at launch with a clear message; the size limit and the behavior for a vanished file are covered by tests.
 - `ctl config` shows `help_file` with its source; the repository verification commands and the test suite pass.
-
----
-
-### ⚪ [NEW] B20: Find the intermittent unit test failure in the full suite
-
-Problem: one full run of python3 -m unittest discover -s tests reported FAILED (failures=1) while the next five runs on the same tree passed; the failing test was not captured.
-Context: seen once while preparing a commit; the suite has timing-sensitive pty and broker tests.
-Impact: guarded commit and CI steps can abort at random.
