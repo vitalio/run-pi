@@ -16,6 +16,8 @@ Acceptance criteria:
 - README state list, colors and `--help` rows change together; `tests/test_readme.py` passes.
 - `python3 -m unittest discover -s tests` passes.
 
+- Bump: MINOR
+
 ---
 
 ### 🎯 [NEXT] D10: Design: attention notifications that work for every terminal and OS
