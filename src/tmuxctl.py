@@ -71,9 +71,8 @@ def _shortcut(key, fallback):
 # Status bar look from the Dracula palette; every style below is built from
 # these constants only. Bar, inactive tabs and the active tab differ pairwise;
 # collapsed tabs share the inactive tab style and differ only by their glyph.
-# While the tmux prefix is held the bar turns to the comment color, the prefix
-# name is padded and highlighted like a tab; hint key letters look the same
-# whether the prefix is held or not; the tab styles never change.
+# While the tmux prefix is held the prefix name is padded and highlighted like a
+# tab and the hint key letters turn bold; the bar and tab colors never change.
 DRACULA_BACKGROUND = "#282a36"
 DRACULA_CURRENT_LINE = "#44475a"
 DRACULA_COMMENT = "#6272a4"
@@ -82,21 +81,20 @@ DRACULA_PURPLE = "#bd93f9"
 DRACULA_PINK = "#ff79c6"
 DRACULA_ORANGE = "#ffb86c"
 BAR_BG = DRACULA_BACKGROUND
-PREFIX_BAR_BG = DRACULA_COMMENT
-STATUS_STYLE = "fg=%s,bg=#{?client_prefix,%s,%s}" % (DRACULA_FOREGROUND, PREFIX_BAR_BG, BAR_BG)
+STATUS_STYLE = "fg=%s,bg=%s" % (DRACULA_FOREGROUND, BAR_BG)
 TAB_STYLE = "fg=%s,bg=%s" % (DRACULA_FOREGROUND, DRACULA_CURRENT_LINE)
 CURRENT_TAB_STYLE = "fg=%s,bg=%s,bold" % (DRACULA_BACKGROUND, DRACULA_PURPLE)
 # Styles used inside `#{?client_prefix,...}` separate attributes with spaces:
 # a comma would end the conditional branch.
 PREFIX_NAME_STYLE = "fg=%s bg=%s bold" % (DRACULA_BACKGROUND, DRACULA_PINK)
-# Hint key letters: bold and underlined bar text, no color or background, so
-# they read the same on the normal and the held-prefix bar.
-HINT_KEY_STYLE = "underscore bold"
+# Hint key letters: underlined bar text, no color or background; they turn bold
+# while the prefix is held.
+HINT_KEY_STYLE = "underscore#{?client_prefix, bold,}"
 # Status line indicator label while auto-start or auto-end confirms steps by itself.
 AUTO_STYLE = "fg=%s,bg=%s,bold" % (DRACULA_BACKGROUND, DRACULA_ORANGE)
 AUTO_MARK = "#[%s] auto #[default]" % AUTO_STYLE
 # Thin line between two neighboring tabs on the bar background, in a muted
-# color that differs from the bar color whether the prefix is held or not.
+# color that differs from the bar color.
 TAB_SEPARATOR = "#[fg=%s]\u2502#[default]" % DRACULA_CURRENT_LINE
 
 
@@ -156,7 +154,7 @@ TAB_RANGE_CONDITION = "#{==:#{mouse_status_range},%s}"
 # Formats around one `%s` text, which stays outside the conditionals (a key
 # name may contain a comma). The prefix name is a padded label without its
 # colon while the prefix is held, else plain text with a colon; a key letter
-# is bold and underlined in both states; its colors never change.
+# is underlined, and bold while the prefix is held; its colors never change.
 PREFIX_NAME_MARK = "#{?client_prefix,#[%s] ,}%%s#{?client_prefix, #[default],:}" % (
     PREFIX_NAME_STYLE)
 PREFIX_KEY_MARK = "#[%s]%%s#[default]" % HINT_KEY_STYLE

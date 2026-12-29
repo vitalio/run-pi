@@ -162,17 +162,17 @@ def plain(text):
 class StatusFormatTest(unittest.TestCase):
     STATE = " #(x)"
 
-    def test_normal_format_makes_keys_bold(self):
+    def test_normal_format_underlines_keys_without_bold(self):
         text = render(tmuxctl.status_format(dict(defaults(), shell="off"), "x"), False)
-        key = "#[%s]%%s#[default]" % tmuxctl.HINT_KEY_STYLE
+        key = "#[%s]%%s#[default]" % render(tmuxctl.HINT_KEY_STYLE, False)
         self.assertEqual(text, "Ctrl+b: %sause %soto %snterrupt %selp %senu %suit" % (
             key % "p", key % "g", key % "i", key % "h", key % "m", key % "q") + self.STATE)
         self.assertEqual(plain(text), "Ctrl+b: pause goto interrupt help menu quit" + self.STATE)
 
-    def test_prefix_held_format_highlights_prefix_and_keeps_key_look(self):
+    def test_prefix_held_format_highlights_prefix_and_bolds_keys(self):
         text = render(tmuxctl.status_format(dict(defaults(), quit_chord="F12", shell="off"), "x"),
                       True)
-        key = "#[%s]%%s#[default]" % tmuxctl.HINT_KEY_STYLE
+        key = "#[%s]%%s#[default]" % render(tmuxctl.HINT_KEY_STYLE, True)
         self.assertEqual(text, "#[%s] Ctrl+b #[default] " % tmuxctl.PREFIX_NAME_STYLE
                          + "%sause %soto %snterrupt %selp %senu %suit | F12:quit" % (
                              key % "p", key % "g", key % "i", key % "h", key % "m", key % "q")
@@ -194,27 +194,25 @@ class StatusFormatTest(unittest.TestCase):
                          ["--auto-start", "clean", "--auto-end-bytes", "500",
                           "--auto-reopen", "on", "--auto-max-steps", "3"])
 
-    def test_prefix_held_bar_is_lighter(self):
+    def test_prefix_held_keeps_bar_background(self):
         style = tmuxctl.STATUS_STYLE
-        self.assertIn("bg=%s" % tmuxctl.BAR_BG, render(style, False))
-        self.assertIn("bg=%s" % tmuxctl.PREFIX_BAR_BG, render(style, True))
-        self.assertNotEqual(tmuxctl.BAR_BG, tmuxctl.PREFIX_BAR_BG)
+        self.assertEqual(render(style, True), render(style, False))
+        self.assertNotIn("client_prefix", style)
 
-    def test_tab_separator_stays_visible_on_both_bars(self):
+    def test_tab_separator_stays_visible_on_the_bar(self):
         sep = tmuxctl.TAB_SEPARATOR
         self.assertNotIn("bg=", sep)
-        for bar in (tmuxctl.BAR_BG, tmuxctl.PREFIX_BAR_BG):
-            with self.subTest(bar=bar):
-                self.assertNotIn("fg=%s]" % bar, sep)
+        self.assertNotIn("fg=%s]" % tmuxctl.BAR_BG, sep)
 
     def test_styles_use_the_dracula_palette(self):
         style = tmuxctl.STATUS_STYLE
         self.assertEqual(render(style, False), "fg=#f8f8f2,bg=#282a36")
-        self.assertEqual(render(style, True), "fg=#f8f8f2,bg=#6272a4")
+        self.assertEqual(render(style, True), "fg=#f8f8f2,bg=#282a36")
         self.assertEqual(tmuxctl.TAB_STYLE, "fg=#f8f8f2,bg=#44475a")
         self.assertEqual(tmuxctl.CURRENT_TAB_STYLE, "fg=#282a36,bg=#bd93f9,bold")
         self.assertEqual(tmuxctl.PREFIX_NAME_STYLE, "fg=#282a36 bg=#ff79c6 bold")
-        self.assertEqual(tmuxctl.HINT_KEY_STYLE, "underscore bold")
+        self.assertEqual(render(tmuxctl.HINT_KEY_STYLE, False), "underscore")
+        self.assertEqual(render(tmuxctl.HINT_KEY_STYLE, True), "underscore bold")
         self.assertFalse(hasattr(tmuxctl, "PREFIX_KEY_STYLE"))
         self.assertEqual(tmuxctl.TAB_SEPARATOR, "#[fg=#44475a]\u2502#[default]")
         self.assertFalse(hasattr(tmuxctl, "COLLAPSED_TAB_STYLE"))

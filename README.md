@@ -186,8 +186,8 @@ Keys inside the tmux session are pressed after the prefix. `none` disables a
 key. The status line shows the keys as one short line,
 `Ctrl+b: pause goto interrupt help menu quit`, plus `zoom` in `split` and
 `shell` with `shell = on` and `mouse = off` (with the mouse on a click reaches
-the shell tab; the key stays bound). The first letter of each word (bold
-and underlined) is the key; a key that is not that letter shows as
+the shell tab; the key stays bound). The first letter of each word
+(underlined, bold while the prefix is held) is the key; a key that is not that letter shows as
 `x:pause`, and chords follow after `|` (`F6:menu`). After the keys an
 `auto` indicator (bold dark text on orange `#ffb86c`) lights up while
 auto-start or auto-end is on
@@ -244,9 +244,8 @@ tabs, so tabs sharing one background still read apart.
 In `tabs` the current window is the active tab and every other window is
 collapsed, so tabs read `agent │ ▁ run`.
 While the prefix is held the prefix name turns into a bold dark label on pink
-(`#ff79c6`) without its colon and the whole bar turns to `#6272a4`; the
-keys that can be pressed next (the bold, underlined first letters) look the
-same as without the prefix, and tabs keep their colors. With the mouse on,
+(`#ff79c6`) without its colon and the keys that can be pressed next (the
+underlined first letters) turn bold; the bar and tabs keep their colors. With the mouse on,
 terminal text selection needs Shift+drag.
 Shift+Enter inserts a new line; use Ctrl+J if the terminal cannot report
 modifiers.

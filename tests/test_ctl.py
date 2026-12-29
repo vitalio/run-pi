@@ -266,12 +266,11 @@ class TmuxUiTest(unittest.TestCase):
     def test_look_bar_and_tab_styles_differ(self):
         cmds = [c[3:] for c in self.look(False)]
         opts = dict(c[-2:] for c in cmds)
-        self.assertIn("bg=#{?client_prefix,%s,%s}" % (tmuxctl.PREFIX_BAR_BG, tmuxctl.BAR_BG),
-                      opts["status-style"])
+        self.assertIn("bg=%s" % tmuxctl.BAR_BG, opts["status-style"])
         tabs = [dict(kv.split("=") for kv in opts[n].split(",") if "=" in kv)["bg"]
                 for n in ("window-status-style", "window-status-current-style")]
-        bgs = [tmuxctl.BAR_BG, tmuxctl.PREFIX_BAR_BG] + tabs
-        self.assertEqual(len(set(bgs)), 4)
+        bgs = [tmuxctl.BAR_BG] + tabs
+        self.assertEqual(len(set(bgs)), 3)
         self.assertTrue(opts["window-status-current-style"].endswith(",bold"))
 
     def test_look_xclip_binds_drag_copy(self):

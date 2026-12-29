@@ -201,8 +201,8 @@ def ctl_help_text(settings):
               "window or pane while a card needs input and the agent afterwards, "
               "leaving copy mode there; "
               "default on in both layouts.",
-              "While the prefix is held the prefix name and the whole status bar "
-              "are highlighted."]
+              "While the prefix is held the prefix name is highlighted and the keys "
+              "turn bold."]
     return "\n".join(lines) + "\n"
 
 
