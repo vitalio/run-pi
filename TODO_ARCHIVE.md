@@ -1,3 +1,23 @@
+### ✅ [DONE] F77: Return the focus to the agent as the run card needs no action
+
+> - **Note:** 2026-12-30, Review passed: waiting fronts run, confirmation returns to the agent only when the card took the focus, auto-confirmed/fallback/lock/manual never switch; tests, README and help agree; stale help sentence already tracked as B26
+
+Today the run window keeps the focus after its card is confirmed and after the call returns (`CardPhase`, `Broker._focus` in `src/broker.py`; `docs/adr/0003-card-phase.md`), so the operator watches `run` while nothing needs action.
+
+Agreed behavior: the focus moves agent -> run only on a `waiting` card (an action is required); it moves run -> agent right on the `running` phase, when the card is confirmed. A step that runs without a waiting card (auto_start/auto_end) never moves the focus away from the agent. `focus = manual` and the focus lock keep disabling every switch.
+
+Affected: `src/broker.py` (`CardPhase.report`, `_wait`, `_focus`), `docs/adr/0003-card-phase.md` (the focus rule), README and `--help` text of `--focus` and the focus paragraph in `src/cli.py`; tests in `tests/test_broker.py`.
+
+Acceptance criteria:
+- `waiting` selects the run window; `running` after a `waiting` selects the agent window again; a later `waiting` (end card) selects run again.
+- An auto-confirmed step (no `waiting`, also the grace-period fallback) makes no window switch.
+- With the focus lock on or `focus = manual`, no switch happens in either direction.
+- Tests cover these cases; README and `--help` rows agree.
+
+- Bump: PATCH
+
+---
+
 ### ✅ [DONE] B24: Pause marker rewrite can be read half-written by ctl hold
 
 > - **Note:** 2026-12-30, Review passed: the served swap and ctl hold share an exclusive flock on the hold dir, so a canceled marker is never recreated and readers never see a truncated marker; regression tests in tests/test_broker.py and tests/test_runcli.py, ADR note; all checks pass
@@ -436,22 +456,7 @@ Outcome: an ADR in `docs/adr/` with the agreed interface and follow-up implement
 
 ---
 
-### ✅ [DONE] L1: Review AGENTS.md: remove implementation details
-
-> - **Depends on:** `L2`
-> - **Note:** 2026-12-29, Pass: AGENTS.md holds only invariants and verification commands; socket rationale is in docs/adr/0001-architecture.md; tests, build check and todo --check pass. No release: documentation-only change
-
-Problem: AGENTS.md of this repository contains implementation details (source files, modules, functions, step-by-step behavior) that go stale on refactors and duplicate code, README and help text.
-
-Outcome: AGENTS.md holds only what belongs in project agent guidance under the current authoring rules for such files: philosophy, invariants, negative constraints, boundaries and verification. Rationale that is removed stays available elsewhere in the repository in the form the project planner chooses, and no invariant is lost.
-
-Acceptance criteria:
-- AGENTS.md has no implementation inventories or walk-throughs.
-- Nothing needed to work correctly on the project is lost.
-- The repository verification commands and todo --check pass.
-
----
-
+- ✅ [DONE] L1: Review AGENTS.md: remove implementation details — *2026-12-29, Pass: AGENTS.md holds only invariants and verification commands; socket rationale is in docs/adr/0001-architecture.md; tests, build check and todo --check pass. No release: documentation-only change* · depends: `L2`
 - ✅ [DONE] F60: Show the time since the last model response in the status line — *2026-12-29, Review passed: wait clock shown in status line, no protocol/config change; 409 tests pass; release MINOR* · depends: `F57`
 - ✅ [DONE] F64: Move the focus lock flag with the active window or pane — *2026-12-29, review passed: lock icon (U+26BF) follows the active window or pane in tabs and split; tests, build check pass*
 - ✅ [DONE] F59: Lock the focus on the current window or pane with its own key — *2026-12-29, review passed: lock key, chord, menu entry and ctl set lock verified; tests pass; shared icon format marks tab and pane title* · depends: `F57`, `F58`

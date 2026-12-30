@@ -1,23 +1,3 @@
-### 🔎 [REVIEW] F77: Return the focus to the agent as the run card needs no action
-
-> - **Note:** Confirmation returns the focus to the agent; auto-confirmed steps, lock and manual focus never switch
-
-Today the run window keeps the focus after its card is confirmed and after the call returns (`CardPhase`, `Broker._focus` in `src/broker.py`; `docs/adr/0003-card-phase.md`), so the operator watches `run` while nothing needs action.
-
-Agreed behavior: the focus moves agent -> run only on a `waiting` card (an action is required); it moves run -> agent right on the `running` phase, when the card is confirmed. A step that runs without a waiting card (auto_start/auto_end) never moves the focus away from the agent. `focus = manual` and the focus lock keep disabling every switch.
-
-Affected: `src/broker.py` (`CardPhase.report`, `_wait`, `_focus`), `docs/adr/0003-card-phase.md` (the focus rule), README and `--help` text of `--focus` and the focus paragraph in `src/cli.py`; tests in `tests/test_broker.py`.
-
-Acceptance criteria:
-- `waiting` selects the run window; `running` after a `waiting` selects the agent window again; a later `waiting` (end card) selects run again.
-- An auto-confirmed step (no `waiting`, also the grace-period fallback) makes no window switch.
-- With the focus lock on or `focus = manual`, no switch happens in either direction.
-- Tests cover these cases; README and `--help` rows agree.
-
-- Bump: PATCH
-
----
-
 ### 🎯 [NEXT] F78: Add a repeatable --prompt/-p flag passed to run
 
 Add `-p, --prompt TEXT` to run-pi as `run-block` has it: repeatable, each text goes to `run --start` as `--prompt` and `run` embeds it in the started session bundle (`===== Prompt =====`). run-pi only passes the texts through, interprets nothing, and adds no preset or role name. Flag only, no config key (the text belongs to one launch). It applies where a session is started: `launch` without a name and `start-only` (`docs/adr/0004-start-only.md`); with an existing session (`-s`) it is a usage error.
