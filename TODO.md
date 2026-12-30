@@ -50,6 +50,42 @@ Outcome: an ADR in `docs/adr/` with the agreed design and follow-up implementati
 
 ---
 
+### 🎯 [NEXT] B26: Drop the stale confirm-flash sentence from the window states help
+
+> - **Depends on:** `F78`
+
+The window states paragraph of `--help` in `src/cli.py` still says the broker cannot tell an interactive card from an auto-confirmed one, so confirm may flash; since the phase channel (`docs/adr/0003-card-phase.md`) this is only true for a `run` without `RUN_BLOCK_PHASE_FD`. Impact: help contradicts README and actual behavior.
+
+Affected: the window states help paragraph in `src/cli.py`; README only if it carries the same claim (`tests/test_readme.py` keeps help rows and README in sync).
+
+Acceptance criteria:
+- The help no longer states unconditionally that confirm may flash; either the sentence is dropped or it is limited to a `run` without the phase channel, in line with `docs/adr/0003-card-phase.md`.
+- Help and README agree; the unit tests pass.
+
+Ordered after F78, which edits the same help text in `src/cli.py`.
+
+- Bump: PATCH
+
+---
+
+### 🎯 [NEXT] B25: Pause hint mark can be applied out of order with the marker
+
+> - **Depends on:** `B26`
+
+set_hold (`src/ctl.py`) calls `tmux.mark_pause` after releasing `pause_lock`, and `Broker._pause_served` (`src/broker.py`) unlinks the marker and clears the hint without the lock. A press that creates the marker, followed by the end card unlinking it before the press applies its mark, leaves `@runpi_pause` on while no request marker exists; two quick presses can likewise apply their marks in reverse order. Impact: the hint highlight can disagree with the pause request state until the next transition. Low severity, pre-existing ordering not introduced by B24.
+
+Fix: change the marker and apply its hint in one critical section. `set_hold` calls `tmux.mark_pause(state)` while it still holds `pause_lock`; `_pause_served` unlinks the marker and calls `self.mark_pause(False)` under `pause_lock`, as `_pause_started` already does. `mark_pause` is a short tmux `set-option` that ignores failures, so holding the lock around it is acceptable.
+
+Affected: `set_hold` in `src/ctl.py`, `Broker._pause_served` in `src/broker.py`, the `pause_lock` docstring in `src/runcli.py` if it lists what runs under the lock; tests in `tests/test_broker.py` (pause request and hint cases).
+
+Acceptance criteria:
+- In `set_hold` and `_pause_served` the marker change and the matching `mark_pause` call run under `pause_lock`; a test shows the lock is held during the `mark_pause` call (for example a non-blocking `flock` attempt on the hold dir fails inside the stub).
+- A missing marker in `_pause_served` still returns without touching the hint; existing pause and hint tests pass.
+
+- Bump: PATCH
+
+---
+
 ### ⚪ [NEW] F47: Make the active pane title more noticeable in the split layout
 
 > - **Depends on:** `F27`, `F54`
@@ -114,15 +150,3 @@ Outcome: an ADR in `docs/adr/` with the agreed contract and follow-up tasks.
 ### ⚪ [NEW] F74: Live-check the popup hint bar colors
 
 Problem: the review of F73 could not view the popup in a live terminal. Check the hint bar (light text on gray) in the help and Settings popups on a dark and a light terminal theme and record the result; fix only if unreadable.
-
----
-
-### ⚪ [NEW] B25: Pause hint mark can be applied out of order with the marker
-
-set_hold (`src/ctl.py`) calls `tmux.mark_pause` after releasing `pause_lock`, and `Broker._pause_served` (`src/broker.py`) unlinks the marker and clears the hint without the lock. A press that creates the marker, followed by the end card unlinking it before the press applies its mark, leaves `@runpi_pause` on while no request marker exists; two quick presses can likewise apply their marks in reverse order. Impact: the hint highlight can disagree with the pause request state until the next transition. Low severity, pre-existing ordering not introduced by B24.
-
----
-
-### ⚪ [NEW] B26: Drop the stale confirm-flash sentence from the window states help
-
-The window states paragraph of `--help` in `src/cli.py` still says the broker cannot tell an interactive card from an auto-confirmed one, so confirm may flash; since the phase channel (`docs/adr/0003-card-phase.md`) this is only true for a `run` without `RUN_BLOCK_PHASE_FD`. Impact: help contradicts README and actual behavior.
