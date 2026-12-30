@@ -1,3 +1,22 @@
+### ✅ [DONE] B25: Pause hint mark can be applied out of order with the marker
+
+> - **Depends on:** `B26`
+> - **Note:** 2026-12-30, review pass: set_hold and _pause_served change the marker and apply the hint under pause_lock; lock-held and missing-marker cases covered in test_broker; checks and 521 tests pass
+
+set_hold (`src/ctl.py`) calls `tmux.mark_pause` after releasing `pause_lock`, and `Broker._pause_served` (`src/broker.py`) unlinks the marker and clears the hint without the lock. A press that creates the marker, followed by the end card unlinking it before the press applies its mark, leaves `@runpi_pause` on while no request marker exists; two quick presses can likewise apply their marks in reverse order. Impact: the hint highlight can disagree with the pause request state until the next transition. Low severity, pre-existing ordering not introduced by B24.
+
+Fix: change the marker and apply its hint in one critical section. `set_hold` calls `tmux.mark_pause(state)` while it still holds `pause_lock`; `_pause_served` unlinks the marker and calls `self.mark_pause(False)` under `pause_lock`, as `_pause_started` already does. `mark_pause` is a short tmux `set-option` that ignores failures, so holding the lock around it is acceptable.
+
+Affected: `set_hold` in `src/ctl.py`, `Broker._pause_served` in `src/broker.py`, the `pause_lock` docstring in `src/runcli.py` if it lists what runs under the lock; tests in `tests/test_broker.py` (pause request and hint cases).
+
+Acceptance criteria:
+- In `set_hold` and `_pause_served` the marker change and the matching `mark_pause` call run under `pause_lock`; a test shows the lock is held during the `mark_pause` call (for example a non-blocking `flock` attempt on the hold dir fails inside the stub).
+- A missing marker in `_pause_served` still returns without touching the hint; existing pause and hint tests pass.
+
+- Bump: PATCH
+
+---
+
 ### ❌ [CANCELED] F74: Live-check the popup hint bar colors
 
 > - **Note:** 2026-12-30, Merged into B15
@@ -398,34 +417,7 @@ Acceptance criteria:
 
 ---
 
-### ✅ [DONE] B19: A click on a pane title in split does not select the pane
-
-> - **Note:** 2026-12-29, review passed: operator decision applied, README documents the tmux 3.4 limitation; tests and build check pass; docs-only, no release
-
-Problem: in `split` a click on the title of a pane (its top border line) does not move the focus to that pane. `src/tmuxctl.py` binds the tab click (`MouseDown1Status`) and `MouseDragEnd1Pane` only; no binding exists for a click on the pane border (`MouseDown1Border`). Whether tmux has a default action for that click is not verified.
-
-Required: a click on the title or border of a pane selects that pane, like a click inside it.
-
-Check live in tmux first: which area of the title line tmux reports as the border; the click must not break dragging a border to resize; the result with the focus lock (F59) on and with an open shell (see `F65`; both touch the click handling in `split`).
-
-Affected: the mouse bindings in `src/tmuxctl.py`, the README paragraph on panes and tabs, tests in `tests/test_tmuxctl.py`.
-
-Acceptance criteria:
-- In `split` a click on a pane title selects that pane; a click on the already active pane changes nothing.
-- Dragging a border still resizes; copy-mode selection with the mouse still works.
-- README describes the click; the repository verification commands and the test suite pass.
-
-Live findings (tmux 3.4, side-by-side split, `pane-border-status top`, mouse on):
-- No default `MouseDown1Border` binding exists; only `MouseDrag1Border resize-pane -M`.
-- A click on the top title line (row 0) fires no key event at all: neither `MouseDown1Border` nor `MouseDown1Pane` nor `MouseDown1Status` bindings run, so no binding can select the pane there.
-- Only the vertical divider column fires `MouseDown1Border`, with `mouse_pane` (`=`) set to the left pane.
-- With `pane-border-status bottom` a click on a title line fires `MouseDown1Border` with `mouse_pane` set to the pane owning that title, so `select-pane -t =` would work there.
-- Open question: move titles to the bottom, or keep them on top and record the tmux limitation.
-
-Decision (operator): keep the pane titles on top and document the tmux limitation in the README paragraph on panes and tabs; no new mouse binding, because a top title click reaches no binding in tmux 3.4.
-
----
-
+- ✅ [DONE] B19: A click on a pane title in split does not select the pane — *2026-12-29, review passed: operator decision applied, README documents the tmux 3.4 limitation; tests and build check pass; docs-only, no release*
 - ✅ [DONE] F65: Show the shell tab only while the shell is open — *2026-12-29, review passed: tests, build check, live tmux tab check ok*
 - ✅ [DONE] F66: Add --start-only to start a session and print its id as JSON — *2026-12-29, review passed: shared start step, JSON result, help/README parity, 425 tests, build check*
 - ✅ [DONE] D9: Design: a supported way to get the session id before the agent starts — *2026-12-29, Interface agreed in docs/adr/0004-start-only.md; implementation in F66*

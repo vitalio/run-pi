@@ -1,22 +1,3 @@
-### 🔎 [REVIEW] B25: Pause hint mark can be applied out of order with the marker
-
-> - **Depends on:** `B26`
-> - **Note:** set_hold and _pause_served apply the pause hint under pause_lock together with the marker change; lock-held test added
-
-set_hold (`src/ctl.py`) calls `tmux.mark_pause` after releasing `pause_lock`, and `Broker._pause_served` (`src/broker.py`) unlinks the marker and clears the hint without the lock. A press that creates the marker, followed by the end card unlinking it before the press applies its mark, leaves `@runpi_pause` on while no request marker exists; two quick presses can likewise apply their marks in reverse order. Impact: the hint highlight can disagree with the pause request state until the next transition. Low severity, pre-existing ordering not introduced by B24.
-
-Fix: change the marker and apply its hint in one critical section. `set_hold` calls `tmux.mark_pause(state)` while it still holds `pause_lock`; `_pause_served` unlinks the marker and calls `self.mark_pause(False)` under `pause_lock`, as `_pause_started` already does. `mark_pause` is a short tmux `set-option` that ignores failures, so holding the lock around it is acceptable.
-
-Affected: `set_hold` in `src/ctl.py`, `Broker._pause_served` in `src/broker.py`, the `pause_lock` docstring in `src/runcli.py` if it lists what runs under the lock; tests in `tests/test_broker.py` (pause request and hint cases).
-
-Acceptance criteria:
-- In `set_hold` and `_pause_served` the marker change and the matching `mark_pause` call run under `pause_lock`; a test shows the lock is held during the `mark_pause` call (for example a non-blocking `flock` attempt on the hold dir fails inside the stub).
-- A missing marker in `_pause_served` still returns without touching the hint; existing pause and hint tests pass.
-
-- Bump: PATCH
-
----
-
 ### 🎯 [NEXT] B27: Keep the run pane open with its exit status when the broker exits
 
 > - **Depends on:** `B25`
