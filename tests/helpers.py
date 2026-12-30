@@ -196,6 +196,44 @@ def resolve_conditions(text, conditions, truth):
     return text
 
 
+COMPACT_STATUS_RE = re.compile(r"#\{\?#\{e\|<:#\{client_width\},(\d+)\},")
+
+
+def status_branches(text):
+    """(threshold, narrow text, wide text) of a compact status line, else None.
+
+    The branches of the client width conditional are split at top-level commas
+    and unescaped (`#,` is a comma), each kept between the surrounding text.
+    """
+    match = COMPACT_STATUS_RE.search(text)
+    if not match:
+        return None
+    parts, depth, start, i = [], 0, match.end(), match.end()
+    while True:
+        if text.startswith("#{", i) or text.startswith("#,", i):
+            depth += text[i + 1] == "{"
+            i += 2
+            continue
+        if text[i] == "}":
+            if not depth:
+                parts.append(text[start:i])
+                break
+            depth -= 1
+        elif text[i] == "," and not depth:
+            parts.append(text[start:i])
+            start = i + 1
+        i += 1
+    head, tail = text[:match.start()], text[i + 1:]
+    narrow, wide = (head + p.replace("#,", ",") + tail for p in parts)
+    return int(match.group(1)), narrow, wide
+
+
+def wide_status(text):
+    """Status line text as a client at least as wide as the compact threshold shows it."""
+    branches = status_branches(text)
+    return text if branches is None else branches[2]
+
+
 def make_stub_tmux(tmp, windows="", tty=""):
     """Executable that appends its argv as a JSON line to `<tmp>/tmux.log`.
 

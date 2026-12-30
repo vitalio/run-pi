@@ -84,7 +84,7 @@ run-pi --update --check
 | `ctl -s S interrupt` | Send SIGINT to the run process of the running step (interrupt key, after a confirmation); prints 'no running step' and sends nothing when none runs. Needs run 0.79.0 or newer to stop the step. |
 | `ctl -s S sticky [on\|off]` | Hold every step on/off; no argument toggles. |
 | `ctl -s S set NAME [on\|off]` | Switch auto_start, auto_end, auto_reopen, focus or lock for this session only; no argument toggles (auto_end uses auto_end_bytes, or 20000 (<20KB) when it is 0; lock icon follows the active window or pane). |
-| `ctl -s S menu` | Open the session menu with live state (menu key); takes the key flags, --help-file, --menu-items, the --auto-* flags and --focus. |
+| `ctl -s S menu` | Open the session menu with live state (menu key); takes the key flags, --help-file, --menu-items, --shell, the --auto-* flags and --focus. |
 | `ctl -s S help` | Print the key help (menu Help entry; takes the key flags and --help-file; a leading --popup shows it in the popup viewer). |
 | `ctl -s S config` | Print the settings like 'config'; a value changed from the menu shows the source session (menu Settings entry; takes --KEY VALUE flags; a leading --popup shows it in the popup viewer). |
 | `--update [--check\|--force]` | Replace this executable with the latest release. --check only reports (exit 10 when an update exists); --force reinstalls. |
@@ -108,7 +108,7 @@ run-pi --update --check
 | `--focus manual\|auto` | manual never switches the visible window or pane; auto shows the run window when a card waits for input (the agent window again once it is confirmed) and the agent window when the model waits for a reply, leaving copy mode there (config: focus; default auto in both layouts; the menu switches it per session). |
 | `--layout tabs\|split\|auto` | tabs: agent and run windows as tabs; split: one window with the agent pane left (split_ratio percent, default 50) and the run pane right; auto: split when the terminal has at least split_min_cols columns (default 160) at launch, else tabs (config: layout; default auto). |
 | `--shell on\|off` | on adds the shell: the operator login shell on the host, started in the session workdir without the RUN_PI_* contract; it is not part of the session steps (config: shell; default on). Its tab stays hidden until shell_key opens the shell with the focus; the same key hides it again and the process keeps running. |
-| `--menu-items LIST` | Comma list of menu entries to show: hold, goto, interrupt, hold_all, auto_start, auto_end, auto_reopen, focus, lock, settings, help, quit (config: menu_items; default all). |
+| `--menu-items LIST` | Comma list of menu entries to show: hold, goto, interrupt, hold_all, auto_start, auto_end, auto_reopen, focus, lock, shell, zoom, settings, help, quit (config: menu_items; default all). |
 | `--label TEXT` | Name shown instead of run-pi in the status line (followed by -SESSION), the menu title, the quit prompt and the agent window exit message; shown literally, 1-32 characters without control characters or line breaks (config: label; default run-pi). |
 | `--help-file PATH` | Text or Markdown file shown in the help popup and 'ctl help' after the built-in key help, read each time the help opens; UTF-8, at most 65536 bytes; a missing or invalid file fails at launch, one that vanishes later shows a one-line notice (config: help_file; default none). |
 | `-n, --dry-run` | Print the env contract, the resolved run and runner paths, the window PATH, and tmux commands; change nothing. |
@@ -159,7 +159,7 @@ auto_allow = docs, tests
 | `large_output_bytes` | `100000` | Output size treated as large by the step runner. |
 | `card_frame` | `full` | Frame of inline cards drawn by `run` in the run pane of the `split` layout: `full` (all sides) or `open`. Exported there as `RUN_BLOCK_CARD_FRAME`; a `RUN_BLOCK_CARD_FRAME` already set in the launch environment wins, then this key, then `full`. Elsewhere (the `START SESSION` card, the `tabs` layout) run-pi exports nothing and the `run` configuration applies as without run-pi. |
 | `tool_result_max_bytes` | `524288` | Cap on a tool result returned to pi. |
-| `menu_items` | all | Menu entries to show (comma list of hold, goto, interrupt, hold_all, auto_start, auto_end, auto_reopen, focus, lock, settings, help, quit). |
+| `menu_items` | all | Menu entries to show (comma list of hold, goto, interrupt, hold_all, auto_start, auto_end, auto_reopen, focus, lock, shell, zoom, settings, help, quit). |
 | `label` | `run-pi` | Name shown in the session: the left part of the status line (`<label>-<session>`, for example `my-agent-s2267`), the menu title, the quit prompt and the agent window exit message. Shown literally (`#`, `%`, spaces and non-ASCII text such as `café` included); 1-32 characters, no control characters or line breaks; an invalid value fails at launch. The tmux session and server name stay `run-pi-<session>`; error messages, `--help` and the tool messages to the agent keep `run-pi`. |
 | `help_file` | `none` | Caller help text (plain text or Markdown) appended after the built-in help in the help popup and `ctl help`; see Help below. |
 | `mouse` | `on` | tmux mouse support (`on`/`off`). |
@@ -206,7 +206,11 @@ pause is requested; the pause holds both cards of the step, and the `pause`
 highlight ends when its end card waits for Enter or the step ends without one,
 or when the hold key, pressed again before the first paused card, cancels the
 request (pressed during the pause it keeps it). The launch hint stays plain
-text. After the keys an `auto` indicator (bold dark text on orange `#ffb86c`)
+text. On a client narrower than the full hints plus the left part and the
+live state (an hour-long wait clock with `auto` and HOLD), the status line
+shows only the menu key (`Ctrl+b: menu`, or its chord) and switches back on
+resize; without a menu key or chord the full hints always show. After the
+keys an `auto` indicator (bold dark text on orange `#ffb86c`)
 lights up while
 auto-start or auto-end is on
 (`auto_start` is not `off` or `auto_end_bytes` is above 0; auto-reopen does
@@ -244,6 +248,11 @@ the config values. Auto-end switched on uses `auto_end_bytes`, or 20000 bytes
 (`run-pi ctl -s SESSION set focus`) switches automatic focus; the broker reads
 it before every window or pane switch. The `lock` entry
 (`run-pi ctl -s SESSION set lock`) locks the focus like the lock key.
+The menu offers every key action: `shell` with `shell = on` and `zoom` in
+`split` run the same commands as their keys. An entry's letter is the prefix
+key of its action when that key is one character (changing `quit_key` to `x`
+makes `x` the Quit letter); menu-only entries and actions bound only by a
+chord or a longer key name have no letter.
 `menu_items` (or `--menu-items`) hides entries; key bindings and `ctl`
 commands are unchanged. Menu actions never write into the agent pane.
 

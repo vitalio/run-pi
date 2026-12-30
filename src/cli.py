@@ -42,7 +42,7 @@ _COMMANDS = [
      "lock for this session only; no argument toggles (auto_end uses auto_end_bytes, or "
      "20000 (<20KB) when it is 0; lock icon follows the active window or pane)."),
     ("ctl -s S menu", "Open the session menu with live state (menu key); takes the key flags, "
-     "--help-file, --menu-items, the --auto-* flags and --focus."),
+     "--help-file, --menu-items, --shell, the --auto-* flags and --focus."),
     ("ctl -s S help", "Print the key help (menu Help entry; takes the key flags and --help-file; "
      "a leading --popup shows it in the popup viewer)."),
     ("ctl -s S config", "Print the settings like 'config'; a value changed from the "
@@ -151,7 +151,9 @@ _NOTES = [
     "until pressed again; help_key "
     "(default h) opens the help popup; menu_key (default m) opens a menu that shows "
     "each setting with a check mark while it is on and changes it for this session only (" + ", ".join(MENU_ITEMS) + "; the settings entry shows every "
-    "setting with its source; menu_items hides entries); quit_key (default q) asks to confirm, "
+    "setting with its source; shell and zoom show under the same conditions as their keys; "
+    "an entry's letter is the prefix key of its action when that key is one character, "
+    "other entries have no letter; menu_items hides entries); quit_key (default q) asks to confirm, "
     "then stops the agent and closes the session; with shell = on shell_key (default s) "
     "opens the shell (its tab shows and gets the focus) and hides it again; "
     "in split zoom_key (default z) zooms the active pane to the whole window and back. "
@@ -160,7 +162,9 @@ _NOTES = [
     "quit_chord, shell_chord, zoom_chord and lock_chord bind the same actions without the prefix "
     "(default none). The status line shows the keys as Ctrl+b: pause goto interrupt lock "
     "help menu quit (zoom in split, shell with shell = on; the "
-    "underlined first letter of each word is the key) "
+    "underlined first letter of each word is the key; a client narrower than these hints "
+    "plus the left part and the live state shows only the menu key, unless the menu has "
+    "no key or chord) "
     "and the effective "
     "auto-start (off|clean) and auto-end "
     "(off or a limit such as <50KB, KB = 1000 bytes) settings; "

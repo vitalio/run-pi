@@ -28,7 +28,7 @@ STATUS_KEYS = AUTO_KEYS + ("auto_max_steps",)
 SWITCH_KEYS = AUTO_KEYS + ("focus",)
 # Settings `ctl help` takes: the keys it lists and the caller help file.
 HELP_KEYS = KEY_NAMES + ("help_file",)
-MENU_KEYS = HELP_KEYS + ("label", "menu_items") + SWITCH_KEYS
+MENU_KEYS = HELP_KEYS + ("label", "menu_items", "shell") + SWITCH_KEYS
 USAGE = ("usage: run-pi ctl -s SESSION hold | goto | interrupt | sticky [on|off|toggle] | "
          "set NAME [on|off|toggle] | menu | help [--popup] [--prefix K ...] | "
          "status | config [--popup] [--KEY VALUE ...]\n")

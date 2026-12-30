@@ -10,7 +10,7 @@ from textdoc import doc_heading, doc_row, doc_text, plain_text  # build: local
 SECTION = "default"
 # Entries of the interactive tmux menu, in menu order.
 MENU_ITEMS = ("hold", "goto", "interrupt", "hold_all", "auto_start", "auto_end",
-              "auto_reopen", "focus", "lock", "settings", "help", "quit")
+              "auto_reopen", "focus", "lock", "shell", "zoom", "settings", "help", "quit")
 # Byte limit used when the menu switches auto-end on and auto_end_bytes is 0.
 DEFAULT_AUTO_END_BYTES = 20000
 # Window layouts: tabs (two windows), split (two panes), auto (split when wide).

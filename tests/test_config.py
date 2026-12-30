@@ -223,6 +223,7 @@ class MenuItemsTest(TmpDirCase):
         self.assertEqual(config.defaults()["menu_items"], list(config.MENU_ITEMS))
         self.assertEqual(config.parse_value("menu_items", "quit, help,quit"), ["quit", "help"])
         self.assertEqual(config.parse_value("menu_items", "interrupt,quit"), ["interrupt", "quit"])
+        self.assertEqual(config.parse_value("menu_items", "zoom,shell"), ["zoom", "shell"])
         self.assertEqual(config.MENU_ITEMS.index("interrupt"), config.MENU_ITEMS.index("goto") + 1)
 
     def test_unknown_or_empty_is_a_usage_error(self):

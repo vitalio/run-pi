@@ -1,6 +1,7 @@
-### 🎯 [NEXT] F79: Show only the menu key hint on a narrow window and make the menu mirror every key
+### 🔎 [REVIEW] F79: Show only the menu key hint on a narrow window and make the menu mirror every key
 
 > - **Depends on:** `B28`
+> - **Note:** Compact status shows only the menu hint below a computed width; menu gains shell and zoom entries; menu letters are the single-character prefix keys
 
 Wish: on a narrow window the status line cannot show every key hint (`status-right-length` is fixed at 200 and the hints are cut). There it shows only the menu hint, and the menu offers every key action, with menu letters equal to the real prefix keys.
 
@@ -22,6 +23,8 @@ Acceptance criteria:
 - Help and README agree; the unit tests, `python3 build.py --check`, and the install script checks from `AGENTS.md` pass.
 
 - Bump: MINOR
+
+Answer (compact status without a menu key or chord): keep the full key hints at every width; the compact mode applies only when the menu has a key or a chord.
 
 ---
 

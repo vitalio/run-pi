@@ -329,7 +329,8 @@ class TmuxUiTest(unittest.TestCase):
             k % "p", k % "g", k % "i", k % "l", k % "h", k % "m", k % "q")
         live = shlex.join(self.CTL + ["status", "--auto-start", "off", "--auto-end-bytes",
                                       "0", "--auto-reopen", "on", "--auto-max-steps", "0"])
-        idle = helpers.resolve_conditions(status[-1], tmuxctl.hint_conditions().values(), False)
+        idle = helpers.resolve_conditions(helpers.wide_status(status[-1]),
+                                          tmuxctl.hint_conditions().values(), False)
         self.assertEqual(idle, tmuxctl.WAITING_CARDS + tmuxctl.PREFIX_NAME_MARK % "Ctrl+b"
                          + " " + hint + " #(%s)" % live)
         options = [c[c.index("set-option") + 1:] for c in self.find(cmds, "set-option")]
@@ -401,7 +402,8 @@ class TmuxUiTest(unittest.TestCase):
     def test_status_text_for_custom_prefix(self):
         cmds = self.cmds(prefix="C-a", hold_key="x", help_key=None, menu_chord="F6")
         (status,) = self.find(cmds, "set-option", "status-right")
-        idle = helpers.resolve_conditions(status[-1], tmuxctl.hint_conditions().values(), False)
+        idle = helpers.resolve_conditions(helpers.wide_status(status[-1]),
+                                          tmuxctl.hint_conditions().values(), False)
         self.assertIn(tmuxctl.PREFIX_NAME_MARK % "Ctrl+a" + " "
                       + tmuxctl.PREFIX_KEY_MARK % "x" + ":pause ", idle)
         self.assertIn(" | F6:menu #(", idle)
@@ -410,7 +412,7 @@ class TmuxUiTest(unittest.TestCase):
         self.assertEqual(prefix[-1], "C-a")
 
     def menu_entries(self, state=None, **over):
-        settings = dict(defaults(), **over)
+        settings = dict(defaults(), **dict({"shell": "off"}, **over))
         argv = tmuxctl.Tmux("S1").menu_command(settings, self.CTL, state)
         items = argv[argv.index("run-pi") + 1:]
         return [items[i:i + 3] for i in range(0, len(items), 3)]
@@ -418,7 +420,7 @@ class TmuxUiTest(unittest.TestCase):
     def test_menu_entries_have_marks_and_explanations(self):
         entries = self.menu_entries({"hold_all": True, "auto_end": True})
         self.assertEqual([e[1] for e in entries],
-                         ["p", "g", "i", "o", "s", "e", "r", "f", "l", "c", "h", "q"])
+                         ["p", "g", "i", "", "", "", "", "", "l", "", "h", "q"])
         for label, _, _ in entries:
             self.assertIn(" - ", label)
         marked = [e[0].startswith("\u2713 ") for e in entries]
@@ -482,7 +484,7 @@ class TmuxUiTest(unittest.TestCase):
         (entry,) = [e for e in self.menu_entries() if "Interrupt" in e[0]]
         self.assertEqual(entry[:2], ["  Interrupt step - stop the running step", "i"])
         self.assert_interrupt(shlex.split(entry[2]))
-        for key, shortcut in (("x", "x"), ("F7", "i"), (None, "i")):
+        for key, shortcut in (("x", "x"), ("F7", ""), (None, "")):
             with self.subTest(key=key):
                 (entry,) = [e for e in self.menu_entries(interrupt_key=key) if "Interrupt" in e[0]]
                 self.assertEqual(entry[1], shortcut)
@@ -497,18 +499,19 @@ class TmuxUiTest(unittest.TestCase):
                 self.assertIn("--auto-end-bytes 0", second)
 
     def test_focus_entry_passes_the_launch_value(self):
-        (entry,) = [e for e in self.menu_entries({"focus": True}, focus="manual") if e[1] == "f"]
+        (entry,) = [e for e in self.menu_entries({"focus": True}, focus="manual")
+                    if "Auto-focus" in e[0]]
         self.assertTrue(entry[0].startswith("\u2713 Auto-focus - "))
         first, second = shlex.split(entry[2])[2].split(" && ")
         self.assertIn(" set focus toggle ", first)
         self.assertEqual((first.count("--focus manual"), second.count("--focus manual")), (1, 1))
-        default = [e for e in self.menu_entries() if e[1] == "f"][0][2]
+        default = [e for e in self.menu_entries() if "Auto-focus" in e[0]][0][2]
         first, second = shlex.split(default)[2].split(" && ")
         self.assertEqual((first.count("--focus auto"), second.count("--focus auto")), (1, 1))
 
     def test_hidden_entries_are_not_in_the_menu(self):
         entries = self.menu_entries(menu_items=["auto_end", "quit"])
-        self.assertEqual([e[1] for e in entries], ["e", "q"])
+        self.assertEqual([e[1] for e in entries], ["", "q"])
         cmds = self.cmds(menu_items=["quit"])
         self.assertEqual(len(self.find(cmds, "bind-key")), 7)
 
@@ -539,6 +542,14 @@ class TmuxUiTest(unittest.TestCase):
         (popup,) = [e[2] for e in self.menu_entries(hold_key="x", menu_key="y", prefix="C-a")
                     if "ctl -s S1 help" in e[2]]
         self.assertIn("--prefix C-a --hold-key x --goto-key g --help-key h --menu-key y", popup)
+
+    def test_menu_flags_carry_the_shell_setting(self):
+        for value in ("on", "off"):
+            with self.subTest(shell=value):
+                settings = dict(defaults(), shell=value)
+                flags = ctl._flags(tmuxctl.Tmux("S1").menu_flags(settings, self.CTL),
+                                   ctl.MENU_KEYS, ("tmux", "ctl_cmd", "panes"))
+                self.assertEqual(flags["shell"], value)
 
     def test_help_file_reaches_help_popup_and_menu(self):
         self.assertEqual(sum(" ".join(c).count("--help-file") for c in self.cmds()), 0)
@@ -660,7 +671,7 @@ class SessionMenuTest(CtlCase):
         self.assertEqual(self.ctl("-s", "S1", "menu", *self.flags)[0], 0)
         self.assertEqual(self.opened()[:3], ["-L", "run-pi-S1", "display-menu"])
         marks = [label.startswith("\u2713") for label in self.labels()]
-        self.assertEqual(marks, [False] * 5 + [True] * 3 + [False] * 4)
+        self.assertEqual(marks, [False] * 5 + [True] * 3 + [False] * 5)
         self.ctl("-s", "S1", "hold")
         self.ctl("-s", "S1", "sticky", "on")
         self.ctl("-s", "S1", "set", "auto_end", "on")
@@ -668,7 +679,7 @@ class SessionMenuTest(CtlCase):
         self.ctl("-s", "S1", "menu", *self.flags)
         marks = [label.startswith("\u2713") for label in self.labels()]
         self.assertEqual(marks, [True, False, False, True, False, True, True, True, False, False,
-                                 False, False])
+                                 False, False, False])
         self.assertIn("is <700B", self.labels()[5])
 
     def test_set_is_per_session_and_never_touches_the_config(self):

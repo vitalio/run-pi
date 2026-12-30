@@ -110,11 +110,6 @@ def _chain(commands, quoted=False, bound=False):
     return out
 
 
-def _shortcut(key, fallback):
-    """display-menu shortcut: a single character, else the fallback."""
-    return key if key and len(key) == 1 else fallback
-
-
 # Status bar look from the Dracula palette; every style below is built from
 # these constants only. Bar, inactive tabs and the active tab differ pairwise;
 # collapsed tabs share the inactive tab style and differ only by their glyph.
@@ -140,7 +135,8 @@ PREFIX_NAME_STYLE = "fg=%s bg=%s bold" % (DRACULA_BACKGROUND, DRACULA_PINK)
 HINT_KEY_STYLE = "underscore#{?client_prefix, bold,}"
 # Status line indicator label while auto-start or auto-end confirms steps by itself.
 AUTO_STYLE = "fg=%s,bg=%s,bold" % (DRACULA_BACKGROUND, DRACULA_ORANGE)
-AUTO_MARK = "#[%s] auto #[default]" % AUTO_STYLE
+AUTO_TEXT = " auto "
+AUTO_MARK = "#[%s]%s#[default]" % (AUTO_STYLE, AUTO_TEXT)
 # Hint word of a switch that is on (lock, zoom, shell, pause): bold dark text on
 # cyan, padded by one space inside its background so neighboring highlights,
 # the auto indicator and the prefix label stay apart. Attributes take spaces:
@@ -268,13 +264,12 @@ MENU_TEXT = {
     "auto_reopen": ("Auto-reopen", "reopen a completed session without asking"),
     "focus": ("Auto-focus", "show the window or pane that needs input"),
     "lock": ("Lock focus", "keep the window or pane in front until unlocked"),
+    "shell": ("Shell", "open the shell or hide it again"),
+    "zoom": ("Zoom pane", "zoom the active pane to the whole window and back"),
     "settings": ("Settings", "effective values and their sources"),
     "help": ("Help", "key bindings and settings"),
     "quit": ("Quit", "stop the agent and close the session"),
 }
-MENU_SHORTCUTS = {"hold_all": "o", "auto_start": "s", "auto_end": "e",
-                  "auto_reopen": "r", "focus": "f", "settings": "c",
-                  "quit": "q"}
 AUTO_FLAGS = (("--auto-start", "auto_start"), ("--auto-end-bytes", "auto_end_bytes"),
               ("--auto-reopen", "auto_reopen"))
 # Launch values of every setting the menu can switch for the session.
@@ -290,6 +285,7 @@ class TmuxError(Exception):
 ACTION_LABELS = {"hold": "pause", "goto": "goto", "interrupt": "interrupt", "help": "help",
                  "menu": "menu", "quit": "quit", "shell": "shell", "zoom": "zoom",
                  "lock": "lock"}
+ZOOM_COMMAND = ("resize-pane", "-Z")
 INTERRUPT_PROMPT = "Interrupt the running step? (y/n)"
 QUIT_PROMPT = "Quit %s and stop the agent? (y/n)"
 
@@ -329,7 +325,18 @@ def active_bindings(settings, split=False):
             if (b[0] != "shell" or settings["shell"] == "on") and (b[0] != "zoom" or split)]
 
 
-def key_hint(settings, key_mark="%s", prefix_mark="%s:", split=False, active=None):
+def menu_letter(settings, name):
+    """display-menu key of entry `name`: the prefix key of its action when one character.
+
+    Menu-only entries and actions bound only by a chord (or by a longer key
+    name) get none; an empty key shows no letter in the menu.
+    """
+    key = next((settings[k] for a, k, _ in BINDINGS if a == name), None)
+    return key if key and len(key) == 1 else ""
+
+
+def key_hint(settings, key_mark="%s", prefix_mark="%s:", split=False, active=None,
+             actions=None):
     """Effective keys, e.g. `Ctrl+b: pause goto interrupt help menu quit`.
 
     `prefix_mark` wraps the prefix name (with its colon) and `key_mark` each
@@ -338,9 +345,11 @@ def key_hint(settings, key_mark="%s", prefix_mark="%s:", split=False, active=Non
     of the split layout; `shell = on` adds the shell key for any mouse value
     (the shell tab is hidden until the key opens it). `active` maps actions
     to the tmux condition that highlights their word (`hint_conditions`).
+    `actions` keeps only the hints of those actions.
     """
     active = active or {}
-    bindings = active_bindings(settings, split)
+    bindings = [b for b in active_bindings(settings, split)
+                if actions is None or b[0] in actions]
     prefixed = [_hint(settings[k], a, key_mark, active.get(a))
                 for a, k, _ in bindings if settings[k]]
     chords = [_hint(settings[c], a, "%s", active.get(a)) for a, _, c in bindings if settings[c]]
@@ -403,7 +412,39 @@ def hint_conditions(split=False):
             "zoom": "#{window_zoomed_flag}", "shell": shell}
 
 
-def status_format(settings, status_cmd, split=False):
+def state_reserve_text():
+    """Live state the compact threshold leaves room for: the auto marker, HOLD, a wait clock."""
+    return "%s HOLD | %s" % (AUTO_TEXT, elapsed_text(59 * 60 + 59))
+
+
+def compact_threshold(settings, left_width, split=False):
+    """Client width below which the status line shows only the menu hint.
+
+    The full plain key hint, the status-left width and the live state
+    reserve, with the space between hints and state.
+    """
+    hints = display_width(key_hint(settings, split=split))
+    return left_width + hints + 1 + display_width(state_reserve_text())
+
+
+def _branch(text):
+    """`text` as a `#{?...}` branch: commas outside nested formats become `#,`."""
+    out, depth, i = [], 0, 0
+    while i < len(text):
+        if text.startswith("#{", i):
+            depth += 1
+            out.append("#{")
+            i += 2
+            continue
+        c = text[i]
+        if c == "}" and depth:
+            depth -= 1
+        out.append("#," if c == "," and not depth else c)
+        i += 1
+    return "".join(out)
+
+
+def status_format(settings, status_cmd, split=False, left_width=0):
     """status-right text: key hints, then the live state printed by `status_cmd`.
 
     The prefix name is highlighted while the prefix is held, and the words
@@ -412,9 +453,17 @@ def status_format(settings, status_cmd, split=False):
     from `status_cmd` on every refresh (status-interval 1), so session
     changes from the menu show up without a restart and the clock ticks; a
     space (not `|`) separates them so an empty state leaves no dangling
-    separator.
+    separator. While the client is narrower than `compact_threshold`
+    (`left_width` is the status-left width) only the menu hint shows, and
+    tmux switches on resize; without a menu key or chord the full hints
+    always show.
     """
-    keys = key_hint(settings, PREFIX_KEY_MARK, PREFIX_NAME_MARK, split, hint_conditions(split))
+    conditions = hint_conditions(split)
+    keys = key_hint(settings, PREFIX_KEY_MARK, PREFIX_NAME_MARK, split, conditions)
+    menu = key_hint(settings, PREFIX_KEY_MARK, PREFIX_NAME_MARK, split, conditions, ("menu",))
+    if menu and menu != keys:
+        keys = "#{?#{e|<:#{client_width},%d},%s,%s}" % (
+            compact_threshold(settings, left_width, split), _branch(menu), _branch(keys))
     return "%s #(%s)" % (keys, status_cmd) if keys else "#(%s)" % status_cmd
 
 
@@ -630,6 +679,10 @@ class Tmux:
             cmds.append(self.argv("set-option", "-s", "extended-keys-format", "csi-u"))
         return cmds
 
+    def status_left(self, settings):
+        """status-left text: ` <label>-<session> | `."""
+        return " %s-%s | " % (settings["label"], self.session)
+
     def look_commands(self, settings, xclip=False):
         """Tabs, pane borders and tab clicks (split), status-line look, mouse, clipboard.
 
@@ -640,7 +693,7 @@ class Tmux:
         """
         tab_format, current_format = ((SPLIT_TAB_FORMAT, SPLIT_TAB_FORMAT) if self.panes
                                       else (TAB_FORMAT, CURRENT_TAB_FORMAT))
-        left = " %s-%s | " % (settings["label"], self.session)
+        left = self.status_left(settings)
         cmds = [
             self.argv("set-option", "mouse", settings["mouse"]),
             self.argv("set-option", "-g", "set-clipboard", "on"),
@@ -693,13 +746,16 @@ class Tmux:
         """Flags that let `ctl menu` rebuild the same menu (host-only, internal)."""
         return (help_flags(settings) + ["--label", settings["label"]]
                 + ["--menu-items", ",".join(settings["menu_items"])]
+                + ["--shell", settings["shell"]]
                 + switch_flags(settings) + self.tmux_flags() + ["--ctl-cmd", shlex.join(ctl)])
 
     def menu_command(self, settings, ctl, state=None):
         """The `display-menu` argv for the entries in `menu_items`.
 
-        `state` maps entry names to on/off for the check marks. Every action
-        runs through `run-shell`; switches rebuild the menu afterwards so it
+        `state` maps entry names to on/off for the check marks. The shell
+        entry shows only with shell = on and zoom only in split, running the
+        commands of their keys; an entry's letter is `menu_letter`. The other
+        actions run through `run-shell`; switches rebuild the menu afterwards so it
         reopens with the new state. tmux expands the menu commands as formats
         (and `run-shell` its command once more), so commands carrying the
         label or setting values are escaped for each expansion.
@@ -731,18 +787,18 @@ class Tmux:
             "help": format_literal(_chain(help_popup(ctl, settings), quoted=True)),
             "quit": format_literal(shlex.join(quit_command(self, settings["label"]))),
         }
-        shortcuts = dict(MENU_SHORTCUTS, hold=_shortcut(settings["hold_key"], "p"),
-                         help=_shortcut(settings["help_key"], "?"),
-                         goto=_shortcut(settings["goto_key"], "g"),
-                         interrupt=_shortcut(settings["interrupt_key"], "i"),
-                         lock=_shortcut(settings["lock_key"], "l"))
+        if settings["shell"] == "on":
+            commands["shell"] = format_literal(shlex.join(self.shell_command()))
+        if self.panes:
+            commands["zoom"] = shlex.join(ZOOM_COMMAND)
         menu = ["display-menu", "-T", format_literal(settings["label"])]
-        for name in settings["menu_items"]:
+        for name in (n for n in settings["menu_items"] if n in commands):
             label, why = MENU_TEXT[name]
             if name == "auto_end":
                 why %= size_limit(settings["auto_end_bytes"] or DEFAULT_AUTO_END_BYTES)
             mark = CHECK_MARK if state.get(name) else NO_MARK
-            menu += ["%s%s - %s" % (mark, label, why), shortcuts[name], commands[name]]
+            menu += ["%s%s - %s" % (mark, label, why), menu_letter(settings, name),
+                     commands[name]]
         return self.argv(*menu)
 
     def ui_commands(self, settings, ctl):
@@ -757,7 +813,8 @@ class Tmux:
             self.argv("set-option", "status-right",
                       (PANE_WAITING_CARDS if self.panes else WAITING_CARDS)
                       + status_format(settings, sh("status", *status_flags(settings)),
-                                      bool(self.panes))),
+                                      bool(self.panes),
+                                      display_width(self.status_left(settings)))),
         ]
         if settings["prefix"]:
             cmds.append(self.argv("set-option", "prefix", settings["prefix"]))
@@ -773,7 +830,7 @@ class Tmux:
         if settings["shell"] == "on":
             actions["shell"] = list(self.shell_command())
         if self.panes:
-            actions["zoom"] = ["resize-pane", "-Z"]
+            actions["zoom"] = list(ZOOM_COMMAND)
         for action, key_name, chord_name in active_bindings(settings, bool(self.panes)):
             if settings[key_name]:
                 cmds.append(self.argv("bind-key", settings[key_name], *actions[action]))
