@@ -470,10 +470,12 @@ WAIT_NAME = "wait-since"
 OPTION_PREFIX = "opt-"
 # Focus lock: an `opt-` file (cleared at launch) set while the focus lock is on.
 LOCK_NAME = "lock"
-# Pause request of the hold key, pending until a card waits or the step ends;
-# PAUSE_OWN as content means the request created the one-shot hold file.
+# Pause request of the hold key, kept until the end card of the paused step
+# waits or that step ends; PAUSE_OWN as content means the request created the
+# one-shot hold file, PAUSE_SERVED that an earlier card of the step paused.
 PAUSE_NAME = "pause-request"
 PAUSE_OWN = "own"
+PAUSE_SERVED = "served"
 # Settings the session menu may change for the running session only.
 SESSION_OPTIONS = ("auto_start", "auto_end_bytes", "auto_reopen", "focus")
 # `run --show` scopes: session scopes, then the parts of one step block.
@@ -1298,7 +1300,7 @@ class CardPhase:
         with self._lock:
             self._seen = True
             if phase == "waiting":
-                self._wait(focus=True)
+                self._wait(focus=True, card=card)
             elif phase == "running":
                 self._broker._mark(WINDOW_RUN, "running")
 
@@ -1307,8 +1309,11 @@ class CardPhase:
             if not self._seen:
                 self._wait(focus=False)
 
-    def _wait(self, focus):
-        self._broker._pause_served()
+    def _wait(self, focus, card=None):
+        if card == "end":
+            self._broker._pause_served()
+        else:
+            self._broker._pause_started()
         if focus:
             self._broker._focus(WINDOW_RUN)
         self._broker._mark(WINDOW_RUN, "confirm")
@@ -1565,8 +1570,22 @@ class Broker:
             os.unlink(self.cli.hold_file)
         self._pause_served()
 
+    def _pause_started(self):
+        """A card before the end card waits: mark a pending request as served.
+
+        The request and its hint stay for the end card of the same step; a
+        `ctl hold` from now on no longer cancels it. A marker already removed
+        (a cancel raced the card) is not recreated.
+        """
+        try:
+            fd = os.open(pause_path(self._hold_dir()), os.O_WRONLY | os.O_TRUNC)
+        except FileNotFoundError:
+            return
+        with os.fdopen(fd, "w", encoding="ascii") as handle:
+            handle.write(PAUSE_SERVED)
+
     def _pause_served(self):
-        """A requested pause happened (a card waits) or its step ended: drop the request.
+        """The end card of a paused step waits or the step ended: drop the request.
 
         Only the request marker and the hint highlight go; the hold file
         stays until `_hold_release`, so the rest of the step is held as before.
@@ -1759,8 +1778,8 @@ LOCK_OPTION = "@runpi_lock"
 # Lock icon: a squared key (U+26BF), one cell wide in a live tmux; wide emoji
 # such as the padlock (U+1F512) take two cells.
 LOCK_GLYPH = "\u26bf"
-# Pause request: session option set by `ctl hold` while a requested pause has
-# not happened yet; the broker clears it once a card waits or the step ends.
+# Pause request: session option set by `ctl hold` while a requested pause
+# applies; the broker clears it once the end card waits or the step ends.
 PAUSE_OPTION = "@runpi_pause"
 # Open help popup and open menu: session options set while the window is
 # open, by the help chain (`help_popup`) and by `ctl menu` around display-menu.
@@ -3299,17 +3318,23 @@ def set_hold(hold_dir, tmux):
     """Request a pause, or cancel a request still pending; return the new state.
 
     A request creates the one-shot hold file and the request marker the hint
-    highlight follows; the broker drops the marker once a card waits or the
-    step ends. The marker records whether the request created the hold file,
-    so a cancel keeps a hold that sticky or an earlier, served request owns.
+    highlight follows; the broker marks it served at the start card and drops
+    it once the end card waits or the step ends. A served request is kept:
+    the pause applies until then. The marker records whether the request
+    created the hold file, so a cancel keeps a hold that sticky or an
+    earlier, served request owns.
     """
     marker = pause_path(hold_dir)
     try:
         with open(marker, encoding="ascii") as handle:
-            own = handle.read() == PAUSE_OWN
+            content = handle.read()
     except FileNotFoundError:
-        own = None
-    if own is not None:
+        content = None
+    if content == PAUSE_SERVED:
+        tmux.mark_pause(True)
+        return True
+    if content is not None:
+        own = content == PAUSE_OWN
         _unlink(marker)
         if own and not os.path.exists(sticky_path(hold_dir)):
             _unlink(hold_path(hold_dir))

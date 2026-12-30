@@ -1,4 +1,6 @@
-### 🎯 [NEXT] B23: Keep the pause hint lit until the end card of the paused step
+### 🔎 [REVIEW] B23: Keep the pause hint lit until the end card of the paused step
+
+> - **Note:** Pause request stays served from the start card until the end card or step end; hold during the pause keeps it
 
 A requested pause (`ctl hold`) holds the whole step, both the start and the end card, but `Broker._pause_served` (`src/broker.py`) clears the request marker and the `pause` hint on the first waiting card, so the hint disappears while the pause still applies to the end card.
 

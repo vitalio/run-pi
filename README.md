@@ -201,10 +201,12 @@ its background so neighboring highlights stay apart: `lock` while the focus
 lock is on, `zoom` while the active pane is zoomed, `shell` while the shell is
 open, `help` while the help popup is open (from the key or the menu), `menu`
 while the menu is open (also when a switch reopens it), and `pause` while a
-pause is requested; the `pause` highlight ends when the pause happens (a card
-waits for Enter) or when the hold key, pressed again before that, cancels the
-request. The launch hint stays plain text. After the keys an `auto` indicator
-(bold dark text on orange `#ffb86c`) lights up while
+pause is requested; the pause holds both cards of the step, and the `pause`
+highlight ends when its end card waits for Enter or the step ends without one,
+or when the hold key, pressed again before the first paused card, cancels the
+request (pressed during the pause it keeps it). The launch hint stays plain
+text. After the keys an `auto` indicator (bold dark text on orange `#ffb86c`)
+lights up while
 auto-start or auto-end is on
 (`auto_start` is not `off` or `auto_end_bytes` is above 0; auto-reopen does
 not count); with both off no indicator is shown.

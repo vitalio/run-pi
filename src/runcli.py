@@ -19,10 +19,12 @@ WAIT_NAME = "wait-since"
 OPTION_PREFIX = "opt-"
 # Focus lock: an `opt-` file (cleared at launch) set while the focus lock is on.
 LOCK_NAME = "lock"
-# Pause request of the hold key, pending until a card waits or the step ends;
-# PAUSE_OWN as content means the request created the one-shot hold file.
+# Pause request of the hold key, kept until the end card of the paused step
+# waits or that step ends; PAUSE_OWN as content means the request created the
+# one-shot hold file, PAUSE_SERVED that an earlier card of the step paused.
 PAUSE_NAME = "pause-request"
 PAUSE_OWN = "own"
+PAUSE_SERVED = "served"
 # Settings the session menu may change for the running session only.
 SESSION_OPTIONS = ("auto_start", "auto_end_bytes", "auto_reopen", "focus")
 # `run --show` scopes: session scopes, then the parts of one step block.

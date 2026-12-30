@@ -12,7 +12,7 @@ import time
 from protocol import MAX_REQUEST_BYTES, ProtocolError  # build: local
 from protocol import cap_text, parse_request  # build: local
 from runcli import ReopenDeclined, RunError, done_path, sticky_path  # build: local
-from runcli import pause_path  # build: local
+from runcli import PAUSE_SERVED, pause_path  # build: local
 from runcli import effective_settings, read_lock  # build: local
 from runcli import clear_step_pid, write_step_pid  # build: local
 from runcli import clear_wait, write_wait  # build: local
@@ -92,7 +92,7 @@ class CardPhase:
         with self._lock:
             self._seen = True
             if phase == "waiting":
-                self._wait(focus=True)
+                self._wait(focus=True, card=card)
             elif phase == "running":
                 self._broker._mark(WINDOW_RUN, "running")
 
@@ -101,8 +101,11 @@ class CardPhase:
             if not self._seen:
                 self._wait(focus=False)
 
-    def _wait(self, focus):
-        self._broker._pause_served()
+    def _wait(self, focus, card=None):
+        if card == "end":
+            self._broker._pause_served()
+        else:
+            self._broker._pause_started()
         if focus:
             self._broker._focus(WINDOW_RUN)
         self._broker._mark(WINDOW_RUN, "confirm")
@@ -359,8 +362,22 @@ class Broker:
             os.unlink(self.cli.hold_file)
         self._pause_served()
 
+    def _pause_started(self):
+        """A card before the end card waits: mark a pending request as served.
+
+        The request and its hint stay for the end card of the same step; a
+        `ctl hold` from now on no longer cancels it. A marker already removed
+        (a cancel raced the card) is not recreated.
+        """
+        try:
+            fd = os.open(pause_path(self._hold_dir()), os.O_WRONLY | os.O_TRUNC)
+        except FileNotFoundError:
+            return
+        with os.fdopen(fd, "w", encoding="ascii") as handle:
+            handle.write(PAUSE_SERVED)
+
     def _pause_served(self):
-        """A requested pause happened (a card waits) or its step ended: drop the request.
+        """The end card of a paused step waits or the step ended: drop the request.
 
         Only the request marker and the hint highlight go; the hold file
         stays until `_hold_release`, so the rest of the step is held as before.

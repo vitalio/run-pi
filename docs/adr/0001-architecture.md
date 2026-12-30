@@ -350,10 +350,12 @@ Starting a session with a card and a machine-readable result needs
   held). `ctl hold` writes the request marker `pause-request` in
   the host state directory and sets `@runpi_pause`; pressed again while the
   marker exists it cancels the request, removing the hold file only when the
-  request created it, so sticky or a served hold stays. The broker removes
-  the marker and the option when a card waits (the pause happened), when the
-  `run` call ends, and at bind. The help key and the menu entry run the
-  chain `set-option @runpi_help 1 ; display-popup -E ... ; set-option -u
+  request created it, so sticky or a served hold stays. When an earlier
+  card waits (the pause happened) the broker marks the request `served`, so
+  the hint stays and `ctl hold` keeps it; it removes the marker and the
+  option when the end card waits, when the `run` call ends, and at bind.
+  The help key and the menu entry run the chain
+  `set-option @runpi_help 1 ; display-popup -E ... ; set-option -u
   @runpi_help`, whose tail tmux runs only after the popup closes; `ctl menu`
   sets `@runpi_menu` around its `display-menu` call, which returns once the
   menu closes, so a switch that reopens the menu sets it again. Both writes

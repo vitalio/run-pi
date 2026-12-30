@@ -31,8 +31,8 @@ LOCK_OPTION = "@runpi_lock"
 # Lock icon: a squared key (U+26BF), one cell wide in a live tmux; wide emoji
 # such as the padlock (U+1F512) take two cells.
 LOCK_GLYPH = "\u26bf"
-# Pause request: session option set by `ctl hold` while a requested pause has
-# not happened yet; the broker clears it once a card waits or the step ends.
+# Pause request: session option set by `ctl hold` while a requested pause
+# applies; the broker clears it once the end card waits or the step ends.
 PAUSE_OPTION = "@runpi_pause"
 # Open help popup and open menu: session options set while the window is
 # open, by the help chain (`help_popup`) and by `ctl menu` around display-menu.

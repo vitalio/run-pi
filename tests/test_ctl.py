@@ -153,6 +153,17 @@ class CtlStateTest(CtlCase):
         self.assertEqual(self.press_hold(), (0, "HOLD canceled\n"))
         self.assertTrue(os.path.exists(self.hold))
 
+    def test_hold_during_the_pause_keeps_it(self):
+        open(self.hold, "w").close()
+        with open(runcli.pause_path(self.hold_dir), "w") as handle:
+            handle.write(runcli.PAUSE_SERVED)
+        self.assertEqual(self.press_hold(), (0, "HOLD\n"))
+        self.assertTrue(os.path.exists(self.hold))
+        with open(runcli.pause_path(self.hold_dir)) as handle:
+            self.assertEqual(handle.read(), runcli.PAUSE_SERVED)
+        self.assertEqual(self.tmux_calls(), [["-L", "run-pi-S1", "set-option", "-t",
+                                              "run-pi-S1", "@runpi_pause", "1"]])
+
     def test_hold_rejects_other_flags(self):
         with contextlib.redirect_stderr(io.StringIO()) as err:
             self.assertEqual(self.ctl("-s", "S1", "hold", "--focus", "auto")[0], 2)

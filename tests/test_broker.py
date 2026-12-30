@@ -394,24 +394,46 @@ class HoldLifecycleTest(BrokerCase):
         with open(runcli.pause_path(self.hold_dir), "w") as handle:
             handle.write(runcli.PAUSE_OWN)
 
-    def test_pause_request_is_served_when_a_card_waits(self):
+    def pause_marker(self):
+        with open(runcli.pause_path(self.hold_dir)) as handle:
+            return handle.read()
+
+    def test_pause_request_stays_from_start_card_to_end_card(self):
         self.start()
         self.request_pause()
-        broker.CardPhase(self.broker)._wait(focus=False)
+        for card in ("start", None):
+            with self.subTest(card=card):
+                broker.CardPhase(self.broker)._wait(focus=False, card=card)
+                self.assertEqual(self.pause_marker(), runcli.PAUSE_SERVED)
+                self.assertTrue(os.path.exists(self.hold_file()))
+                self.assertEqual(self.pauses, [])
+        broker.CardPhase(self.broker)._wait(focus=False, card="end")
         self.assertFalse(os.path.exists(runcli.pause_path(self.hold_dir)))
         self.assertTrue(os.path.exists(self.hold_file()))
         self.assertEqual(self.pauses, [False])
-        broker.CardPhase(self.broker)._wait(focus=False)
+        broker.CardPhase(self.broker)._wait(focus=False, card="end")
         self.assertEqual(self.pauses, [False])
+
+    def test_start_card_does_not_recreate_a_canceled_request(self):
+        self.start()
+        broker.CardPhase(self.broker)._wait(focus=False, card="start")
+        self.assertFalse(os.path.exists(runcli.pause_path(self.hold_dir)))
+        self.assertEqual(self.pauses, [])
 
     def test_pause_request_ends_with_its_step(self):
         self.start("missing")
         self.call()
         self.assertEqual(self.pauses, [])
-        self.request_pause()
-        self.call()
-        self.assertFalse(os.path.exists(runcli.pause_path(self.hold_dir)))
-        self.assertEqual(self.pauses, [False])
+        for served in (False, True):
+            with self.subTest(served=served):
+                self.request_pause()
+                if served:
+                    broker.CardPhase(self.broker)._wait(focus=False, card="start")
+                self.call()
+                self.assertFalse(os.path.exists(runcli.pause_path(self.hold_dir)))
+                self.assertFalse(os.path.exists(self.hold_file()))
+                self.assertEqual(self.pauses[-1], False)
+        self.assertEqual(self.pauses, [False, False])
 
     def test_hold_removed_when_run_dies(self):
         self.start("missing")
