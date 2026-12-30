@@ -74,8 +74,14 @@ def _waiting_card(name):
 
     Empty unless the state is a card state (`CARD_STATES`).
     """
-    return "#{?%s,#[%s] %s: #{%s} #[default] ,}" % (
-        _any_state(CARD_STATES), CARD_STYLE, name, STATE_OPTION)
+    return "#{?%s,#[%s]%s#[default]%s,}" % (
+        _any_state(CARD_STATES), CARD_STYLE, CARD_TEXT % (name, "#{%s}" % STATE_OPTION),
+        CARD_GAP)
+
+
+def card_badge(name, state):
+    """Plain text of the waiting card for `name` in `state`, with its trailing space."""
+    return CARD_TEXT % (name, state) + CARD_GAP
 
 
 # Split layout: pane option naming the pane (agent, run, shell); the pane border
@@ -148,6 +154,9 @@ HINT_ACTIVE_STYLE = "fg=%s bg=%s bold" % (DRACULA_BACKGROUND, DRACULA_CYAN)
 # Tab and pane title state labels carry no style of their own. Attributes take
 # spaces: the card sits inside `#{?...}`.
 CARD_STYLE = "fg=%s bg=%s bold" % (DRACULA_BACKGROUND, DRACULA_YELLOW)
+# Card text inside the card style (name, state), and the space after the card.
+CARD_TEXT = " %s: %s "
+CARD_GAP = " "
 
 
 def _any_state(states):
@@ -387,6 +396,26 @@ def elapsed_text(seconds):
     return "%d:%02d" % (minutes, secs)
 
 
+# Hold state texts on the status line (`hold_label`), joined by `STATE_SEPARATOR`.
+HOLD_TEXT = "HOLD"
+HOLD_ALL_TEXT = "HOLD all"
+HOLD_LIMIT_TEXT = "HOLD all (auto limit reached)"
+AUTO_LEFT_TEXT = "auto %d left"
+STATE_SEPARATOR = " | "
+# Wait clock the compact threshold leaves room for: just under one hour.
+RESERVE_WAIT_SECONDS = 59 * 60 + 59
+
+
+def hold_label(sticky, limit_reached, held, auto_left):
+    """Hold state text: the sticky hold, or HOLD and the auto steps left (None: no counter)."""
+    if sticky:
+        return HOLD_LIMIT_TEXT if limit_reached else HOLD_ALL_TEXT
+    parts = [HOLD_TEXT] if held else []
+    if auto_left is not None:
+        parts.append(AUTO_LEFT_TEXT % auto_left)
+    return STATE_SEPARATOR.join(parts)
+
+
 def state_text(settings):
     """Approval settings in words, e.g. `auto-start: off | auto-end: <20KB`."""
     parts = ["auto-start: %s" % settings["auto_start"],
@@ -418,19 +447,30 @@ def hint_conditions(split=False):
             "zoom": "#{window_zoomed_flag}", "shell": shell}
 
 
-def state_reserve_text():
-    """Live state the compact threshold leaves room for: the auto marker, HOLD, a wait clock."""
-    return "%s HOLD | %s" % (AUTO_TEXT, elapsed_text(59 * 60 + 59))
+def state_reserve_text(settings):
+    """Widest waiting card and live state the compact threshold leaves room for.
+
+    The card of the longest name in a card state, then the auto marker, the
+    longest hold text (the most auto steps left are `auto_max_steps`) and
+    an hour-long wait clock, spaced as status-right draws them.
+    """
+    card = max((card_badge(n, s) for n in SPLIT_TABS for s in CARD_STATES), key=display_width)
+    holds = [hold_label(True, True, False, None)]
+    if settings["auto_max_steps"]:
+        holds.append(hold_label(False, False, True, settings["auto_max_steps"]))
+    hold = max(holds, key=display_width)
+    return "%s%s %s%s%s" % (card, AUTO_TEXT, hold, STATE_SEPARATOR,
+                            elapsed_text(RESERVE_WAIT_SECONDS))
 
 
 def compact_threshold(settings, left_width, split=False):
     """Client width below which the status line shows only the menu hint.
 
-    The full plain key hint, the status-left width and the live state
-    reserve, with the space between hints and state.
+    The full plain key hint, the status-left width and the card and live
+    state reserve, with the space between hints and state.
     """
     hints = display_width(key_hint(settings, split=split))
-    return left_width + hints + 1 + display_width(state_reserve_text())
+    return left_width + hints + 1 + display_width(state_reserve_text(settings))
 
 
 def _branch(text):

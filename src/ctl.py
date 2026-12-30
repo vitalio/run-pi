@@ -10,7 +10,7 @@ from config import DEFAULT_AUTO_END_BYTES, KEY_NAMES  # build: local
 from config import SCHEMA, read_help_file, settings_doc  # build: local
 from textdoc import doc_heading, doc_row, doc_text, markdown_doc, plain_text  # build: local
 from tmuxctl import AUTO_MARK, Tmux, TmuxError, parse_panes, readable_key  # build: local
-from tmuxctl import elapsed_text, platform_bindings  # build: local
+from tmuxctl import STATE_SEPARATOR, elapsed_text, hold_label, platform_bindings  # build: local
 from launcher import Layout, LauncherError  # build: local
 from runcli import hold_path, limit_path, sticky_path  # build: local
 from runcli import PAUSE_OWN, PAUSE_SERVED, pause_lock, pause_path  # build: local
@@ -193,15 +193,12 @@ def show_menu(session, settings, hold_dir, tmux_bin, ctl, env, panes=None):
 
 
 def hold_text(hold_dir):
-    if os.path.exists(sticky_path(hold_dir)):
-        if os.path.exists(limit_path(hold_dir)):
-            return "HOLD all (auto limit reached)"
-        return "HOLD all"
-    text = "HOLD" if os.path.exists(hold_path(hold_dir)) else ""
+    """Hold state from the hold files (`hold_label`)."""
     auto = read_auto(hold_dir)
-    if auto:
-        text = ("%s | " % text if text else "") + "auto %d left" % max(auto[1] - auto[0], 0)
-    return text
+    return hold_label(os.path.exists(sticky_path(hold_dir)),
+                      os.path.exists(limit_path(hold_dir)),
+                      os.path.exists(hold_path(hold_dir)),
+                      None if auto is None else max(auto[1] - auto[0], 0))
 
 
 def wait_text(hold_dir):
@@ -212,7 +209,7 @@ def wait_text(hold_dir):
 
 def status_text(hold_dir):
     """Hold state, then the wait clock, joined by ` | `."""
-    return " | ".join(t for t in (hold_text(hold_dir), wait_text(hold_dir)) if t)
+    return STATE_SEPARATOR.join(t for t in (hold_text(hold_dir), wait_text(hold_dir)) if t)
 
 
 def live_status_text(hold_dir, settings):

@@ -206,10 +206,11 @@ pause is requested; the pause holds both cards of the step, and the `pause`
 highlight ends when its end card waits for Enter or the step ends without one,
 or when the hold key, pressed again before the first paused card, cancels the
 request (pressed during the pause it keeps it). The launch hint stays plain
-text. On a client narrower than the full hints plus the left part and the
-live state (an hour-long wait clock with `auto` and HOLD), the status line
-shows only the menu key (`Ctrl+b: menu`, or its chord) and switches back on
-resize; without a menu key or chord the full hints always show. After the
+text. On a client narrower than the full hints plus the left part, a waiting
+card and the live state (an hour-long wait clock with `auto` and the longest
+HOLD text), the status line shows only the menu key (`Ctrl+b: menu`, or its
+chord) and switches back on resize; without a menu key or chord the full hints
+always show. After the
 keys an `auto` indicator (bold dark text on orange `#ffb86c`)
 lights up while
 auto-start or auto-end is on

@@ -1028,8 +1028,9 @@ class CompactStatusTest(unittest.TestCase):
 
     def test_threshold_is_derived_from_hints_left_part_and_state(self):
         s = self.SETTINGS
-        reserve = tmuxctl.display_width(tmuxctl.state_reserve_text())
-        self.assertEqual(reserve, len(tmuxctl.AUTO_TEXT) + len(" HOLD | 59:59"))
+        reserve = tmuxctl.display_width(tmuxctl.state_reserve_text(s))
+        self.assertEqual(reserve, len(" agent: confirm  ") + len(tmuxctl.AUTO_TEXT)
+                         + len(" HOLD all (auto limit reached) | 59:59"))
         for split, left in ((False, 0), (False, 20), (True, 20)):
             with self.subTest(split=split, left=left):
                 hints = tmuxctl.display_width(tmuxctl.key_hint(s, split=split))
@@ -1039,6 +1040,39 @@ class CompactStatusTest(unittest.TestCase):
                 self.assertEqual(helpers.status_branches(text)[0], want)
         self.assertEqual(tmuxctl.compact_threshold(s, 0, True)
                          - tmuxctl.compact_threshold(s, 0, False), len(" zoom"))
+
+    def test_threshold_covers_the_widest_card_and_state(self):
+        hint_sep = 1
+        for steps, hold in ((0, "HOLD all (auto limit reached)"),
+                            (12345678901234, "HOLD | auto 12345678901234 left")):
+            s = dict(self.SETTINGS, auto_max_steps=steps)
+            state = " auto  %s | 59:59" % hold
+            for split in (False, True):
+                with self.subTest(steps=steps, split=split):
+                    hints = tmuxctl.display_width(tmuxctl.key_hint(s, split=split))
+                    for name in tmuxctl.SPLIT_TABS:
+                        card = " %s: confirm  " % name
+                        self.assertGreaterEqual(tmuxctl.compact_threshold(s, 20, split),
+                                                20 + len(card) + hints + hint_sep + len(state))
+                    self.assertEqual(tmuxctl.display_width(tmuxctl.state_reserve_text(s)),
+                                     len(" agent: confirm  ") + len(state))
+
+    def test_waiting_card_renders_the_card_badge(self):
+        text = tmuxctl._waiting_card("run")
+        self.assertEqual(text.count("#[%s]" % tmuxctl.CARD_STYLE), 1)
+        card = text.split("#[%s]" % tmuxctl.CARD_STYLE, 1)[1].rsplit(",", 1)[0]
+        self.assertEqual(plain(card.replace("#{%s}" % tmuxctl.STATE_OPTION, "confirm")),
+                         tmuxctl.card_badge("run", "confirm"))
+
+    def test_hold_label_variants(self):
+        for args, want in (((True, True, True, 3), "HOLD all (auto limit reached)"),
+                           ((True, False, False, None), "HOLD all"),
+                           ((False, True, True, None), "HOLD"),
+                           ((False, False, True, 3), "HOLD | auto 3 left"),
+                           ((False, False, False, 0), "auto 0 left"),
+                           ((False, False, False, None), "")):
+            with self.subTest(args=args):
+                self.assertEqual(tmuxctl.hold_label(*args), want)
 
     def test_menu_chord_and_key_both_show_when_narrow(self):
         for over, want in (({"menu_key": None, "menu_chord": "F6"}, "F6:menu #(x)"),
