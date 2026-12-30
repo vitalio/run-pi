@@ -23,6 +23,24 @@ Acceptance criteria:
 
 ---
 
+### 🎯 [NEXT] B30: Count the waiting-card badge and longer hold texts in the compact status threshold
+
+> - **Depends on:** `B29`
+
+Problem: compact_threshold in src/tmuxctl.py reserves only state_reserve_text (auto, HOLD and an hour-long wait clock), while status-right also draws the waiting-card badge (_waiting_card, such as ' run: confirm ') before the hints, and hold_text can print longer states ('HOLD all (auto limit reached)', 'HOLD | auto N left'). Evidence: the reserve string in state_reserve_text against _waiting_card and hold_text in src/ctl.py. Impact: on a client slightly wider than the threshold, while a card waits or a long hold state shows, the full key hints are still cut, the case the compact mode exists to avoid.
+
+- Files: `src/tmuxctl.py` (`state_reserve_text`, `compact_threshold`), `src/ctl.py` (`hold_text`, `status_text`), `tests/test_tmuxctl.py`, built `run-pi`.
+
+Acceptance criteria:
+- The reserve covers the widest live state status-right can show: the longest `hold_text` variant (`HOLD all (auto limit reached)` or `HOLD | auto N left` at the widest count the settings allow) joined with the hour-long wait clock, and the auto marker.
+- The reserve also covers the waiting-card badge at its widest card state and card name, with its trailing space.
+- The reserve is derived from the same definitions that render these texts (card states and style text, hold texts), not from a hand-copied string.
+- `tests/test_tmuxctl.py` asserts that the threshold is at least the status-left width plus the full key hint, the separator, and the widest state with the card badge, for both the plain and the split layout.
+- The verification commands from `AGENTS.md` pass.
+- Bump: PATCH
+
+---
+
 ### 🎯 [NEXT] F80: Describe the content of the run tool parameters in the tool schema
 
 > - **Depends on:** `B29`
@@ -152,12 +170,3 @@ Open questions to settle:
 - How it relates to the dashboard idea and to the `ALLOWED_KEYS` rules in `src/protocol.py`.
 
 Outcome: an ADR in `docs/adr/` with the agreed contract and follow-up tasks.
-
----
-
-### ⚪ [NEW] B30: Count the waiting-card badge and longer hold texts in the compact status threshold
-
-> - **Depends on:** `B29`
-
-Problem: compact_threshold in src/tmuxctl.py reserves only state_reserve_text (auto, HOLD and an hour-long wait clock), while status-right also draws the waiting-card badge (_waiting_card, such as ' run: confirm ') before the hints, and hold_text can print longer states ('HOLD all (auto limit reached)', 'HOLD | auto N left'). Evidence: the reserve string in state_reserve_text against _waiting_card and hold_text in src/ctl.py. Impact: on a client slightly wider than the threshold, while a card waits or a long hold state shows, the full key hints are still cut, the case the compact mode exists to avoid.
-- Bump: PATCH
