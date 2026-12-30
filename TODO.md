@@ -1,23 +1,3 @@
-### 🔎 [REVIEW] B27: Keep the run pane open with its exit status when the broker exits
-
-> - **Depends on:** `B25`
-> - **Note:** Run pane wraps the broker: non-zero exit prints the status and waits for Enter; zero exit closes the pane
-
-The run window (tabs) and the run pane (split) start the broker with the bare `shlex.join(serve)` command in `Tmux.start_commands` (`src/tmuxctl.py`), without a wrapper like `pane_shell` of the agent window and without `remain-on-exit`. When the broker exits with an error (a traceback, `cannot read launch state`, `cannot start broker`), tmux closes the pane at once and its stderr is lost, so the run window vanishes with no diagnostics. Seen on macOS, where the broker crashes on the first request (see the dependent task).
-
-Fix: wrap the run pane command so a non-zero exit prints the exit status and waits for Enter before the pane closes, in line with `pane_shell`; a zero exit (normal shutdown on SIGHUP/SIGTERM) closes the pane as before.
-
-Affected: `Tmux.start_commands` and a run pane wrapper next to `Tmux.pane_shell` in `src/tmuxctl.py`; tests in `tests/test_tmuxctl.py` and the dry-run plan expectations in `tests/test_launcher.py`; README only if it describes the run window lifecycle.
-
-Acceptance criteria:
-- In tabs and split, a broker exit with a non-zero status leaves its output on screen with a line naming the status until Enter is pressed.
-- A zero exit closes the run pane without a prompt; split still receives the run pane id from `-P -F '#{pane_id}'`.
-- The unit tests, `python3 build.py --check`, and the install script checks from `AGENTS.md` pass.
-
-- Bump: PATCH
-
----
-
 ### 🎯 [NEXT] B28: Check the socket peer UID on macOS instead of crashing the broker
 
 > - **Depends on:** `B27`

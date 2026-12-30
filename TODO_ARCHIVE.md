@@ -1,3 +1,23 @@
+### ✅ [DONE] B27: Keep the run pane open with its exit status when the broker exits
+
+> - **Depends on:** `B25`
+> - **Note:** 2026-12-30, Review passed: run pane wraps the broker via the shared exit-report helper; non-zero exit shows the status until Enter, zero exit closes silently; Ctrl+C keeps the pane under bash, dash and zsh; split pane id preserved; all checks pass
+
+The run window (tabs) and the run pane (split) start the broker with the bare `shlex.join(serve)` command in `Tmux.start_commands` (`src/tmuxctl.py`), without a wrapper like `pane_shell` of the agent window and without `remain-on-exit`. When the broker exits with an error (a traceback, `cannot read launch state`, `cannot start broker`), tmux closes the pane at once and its stderr is lost, so the run window vanishes with no diagnostics. Seen on macOS, where the broker crashes on the first request (see the dependent task).
+
+Fix: wrap the run pane command so a non-zero exit prints the exit status and waits for Enter before the pane closes, in line with `pane_shell`; a zero exit (normal shutdown on SIGHUP/SIGTERM) closes the pane as before.
+
+Affected: `Tmux.start_commands` and a run pane wrapper next to `Tmux.pane_shell` in `src/tmuxctl.py`; tests in `tests/test_tmuxctl.py` and the dry-run plan expectations in `tests/test_launcher.py`; README only if it describes the run window lifecycle.
+
+Acceptance criteria:
+- In tabs and split, a broker exit with a non-zero status leaves its output on screen with a line naming the status until Enter is pressed.
+- A zero exit closes the run pane without a prompt; split still receives the run pane id from `-P -F '#{pane_id}'`.
+- The unit tests, `python3 build.py --check`, and the install script checks from `AGENTS.md` pass.
+
+- Bump: PATCH
+
+---
+
 ### ✅ [DONE] B25: Pause hint mark can be applied out of order with the marker
 
 > - **Depends on:** `B26`
@@ -392,31 +412,7 @@ Acceptance criteria:
 
 ---
 
-### ✅ [DONE] F67: Highlight active lock, zoom, shell and pause words in the key hint
-
-> - **Depends on:** `F65`
-> - **Note:** 2026-12-29, Review passed: all words highlight while their state holds, padding keeps highlights apart, launch hint unchanged, socket protocol unchanged, tests pass; released v0.37.0
-
-Wish: the key hint in the status line shows which switches are on by highlighting their own word, so the state is visible where the key is written.
-
-Agreed:
-- Words: `lock` while the focus lock is on, `zoom` while the active pane is zoomed (`split`), `shell` while the shell is open (see `F65`), `pause` while a pause is requested. The `pause` highlight clears when the pause happens or when the operator cancels the request by pressing the pause key again.
-- Style: dark text on cyan `#8be9fd` (bold, like the `auto` indicator); the color is a new palette constant next to the other Dracula constants in `src/tmuxctl.py`, the existing colors stay (purple active tab, pink prefix name, orange `auto`).
-- Padding: a highlighted word carries one space of padding inside its background on both sides, so neighboring highlights, the `auto` indicator and the prefix label never merge into one block; unhighlighted words keep their current look (underlined, bold while the prefix is held).
-- Not in this task: `help` and `menu` (see the follow-up task).
-
-Check first: where each state comes from for the tmux format (a tmux flag such as `window_zoomed_flag` for zoom; a window or session option written by the host side for lock, shell and pause, as `@runpi_state` is) and that the hint refreshes within the status interval. The source of the "pause requested" state is not verified: look at the hold flow in `src/ctl.py` and `src/broker.py` first.
-
-Affected: the palette constants, `PREFIX_KEY_MARK`, `key_hint`, `_hint` and `status_format` in `src/tmuxctl.py`, the host-side state writer in `src/ctl.py` and `src/broker.py`, the README paragraph on the key hint, `docs/adr/0001-architecture.md`, tests.
-
-Acceptance criteria:
-- Each word is highlighted exactly while its state holds and loses the highlight when it ends; the container socket protocol gains no settings action.
-- Padding keeps adjacent highlighted words visibly separate.
-- The plain-text hint printed at launch (`hint_line`) stays unchanged.
-- README describes the highlight and the color; the repository verification commands and the test suite pass.
-
----
-
+- ✅ [DONE] F67: Highlight active lock, zoom, shell and pause words in the key hint — *2026-12-29, Review passed: all words highlight while their state holds, padding keeps highlights apart, launch hint unchanged, socket protocol unchanged, tests pass; released v0.37.0* · depends: `F65`
 - ✅ [DONE] B19: A click on a pane title in split does not select the pane — *2026-12-29, review passed: operator decision applied, README documents the tmux 3.4 limitation; tests and build check pass; docs-only, no release*
 - ✅ [DONE] F65: Show the shell tab only while the shell is open — *2026-12-29, review passed: tests, build check, live tmux tab check ok*
 - ✅ [DONE] F66: Add --start-only to start a session and print its id as JSON — *2026-12-29, review passed: shared start step, JSON result, help/README parity, 425 tests, build check*
