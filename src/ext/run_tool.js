@@ -168,8 +168,8 @@ function register(pi, env, dir, opts) {
       properties: {
         script: {
           type: "string",
-          description: "Raw bash script without Markdown fences or RUN_BLOCK/RUN_FIX heredoc " +
-            "wrappers; with fix_target, a Python patch on `text` instead.",
+          description: "Raw bash script without Markdown fences or heredoc wrappers; " +
+            "with fix_target, a Python patch on `text`.",
         },
         fix_target: {
           type: "string",

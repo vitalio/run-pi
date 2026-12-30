@@ -108,7 +108,7 @@ class ExtensionTest(unittest.TestCase):
     def test_parameter_descriptions_state_field_content(self):
         descriptions = self.out[0]["tool"]["descriptions"]
         expected = {
-            "script": ("Raw bash", "Markdown fences", "RUN_BLOCK/RUN_FIX heredoc",
+            "script": ("Raw bash", "Markdown fences", "heredoc wrappers",
                        "with fix_target, a Python patch on `text`"),
             "fix_target": ("<session>/<step>", "latest failed step",
                            "latest slot of its fix chain", "omit for normal steps"),
@@ -120,7 +120,8 @@ class ExtensionTest(unittest.TestCase):
 
     def test_parameter_descriptions_carry_no_protocol_rules(self):
         for field, description in self.out[0]["tool"]["descriptions"].items():
-            for word in ("DONE", "one call", "per turn", "increment", "Next-Block"):
+            for word in ("DONE", "one call", "per turn", "increment", "Next-Block",
+                         "RUN_BLOCK", "RUN_FIX"):
                 with self.subTest(field=field, word=word):
                     self.assertNotIn(word, description)
 
