@@ -1,3 +1,22 @@
+### ✅ [DONE] B26: Drop the stale confirm-flash sentence from the window states help
+
+> - **Depends on:** `F78`
+> - **Note:** 2026-12-30, Review pass: help limits the confirm indicator to a run without RUN_BLOCK_PHASE_FD, matching README and ADR 0003; 520 tests, shellcheck and build check pass
+
+The window states paragraph of `--help` in `src/cli.py` still says the broker cannot tell an interactive card from an auto-confirmed one, so confirm may flash; since the phase channel (`docs/adr/0003-card-phase.md`) this is only true for a `run` without `RUN_BLOCK_PHASE_FD`. Impact: help contradicts README and actual behavior.
+
+Affected: the window states help paragraph in `src/cli.py`; README only if it carries the same claim (`tests/test_readme.py` keeps help rows and README in sync).
+
+Acceptance criteria:
+- The help no longer states unconditionally that confirm may flash; either the sentence is dropped or it is limited to a `run` without the phase channel, in line with `docs/adr/0003-card-phase.md`.
+- Help and README agree; the unit tests pass.
+
+Ordered after F78, which edits the same help text in `src/cli.py`.
+
+- Bump: PATCH
+
+---
+
 ### ✅ [DONE] F78: Add a repeatable --prompt/-p flag passed to run
 
 > - **Note:** 2026-12-30, Review pass: -p/--prompt passed in order to run --start for launch and --start-only, usage error with -s or empty text; help, README and ADR 0004 agree; tests and build checks pass
@@ -426,28 +445,7 @@ Acceptance criteria:
 
 ---
 
-### ✅ [DONE] F66: Add --start-only to start a session and print its id as JSON
-
-> - **Note:** 2026-12-29, review passed: shared start step, JSON result, help/README parity, 425 tests, build check
-
-Implement the `--start-only` option agreed in `docs/adr/0004-start-only.md`: start a new session with the same start path as a launch without `-s`, print one JSON result on stdout and exit without opening tmux.
-
-Affected: `src/launcher.py` (extract the start step from `launch` into one function used by both paths), `src/runcli.py` (route the `run` child stdout to stderr in this mode), `src/cli.py` (option, incompatibility checks, JSON output, help row next to `-s`), README (Options row, Exit codes table), `docs/adr/0001-architecture.md` where it describes the start contract (reference ADR 0004), tests.
-
-Acceptance criteria:
-- Without `--start-only`, behavior is unchanged and the existing tests pass.
-- `launch` and `--start-only` share one start function; a test shows the environment passed to `run --start --confirm --json-out` is identical for both with the same settings and flags.
-- Each of `-s`, `-n/--dry-run`, `-- CMD...`, `--update` and `--uninstall` combined with `--start-only` exits 2 with a message on stderr and nothing on stdout, each tested separately.
-- Setting flags and `RUN_PI_CONFIG` are accepted and applied to the start environment.
-- Success exits 0 with exactly one stdout line `{"schema": 1, "ok": true, "session": "S"}`; no tmux command runs.
-- Cancel exits 130 with one JSON line, `error.code` `cancelled`; failure exits 1 with one JSON line, `error.code` `failed`; with 130 and 1 the line contains `session` whenever `run` returned it (tested for both codes).
-- A stub `run` that writes to its stdout leaves only the JSON line on run-pi stdout; its output appears on stderr.
-- A terminal on stdin starts a rule-only session; an empty piped bundle fails as in a normal launch.
-- `--help` and README agree: an Options row for `--start-only`, and one Exit codes table that lists 0, 1, 2, 10 and 130 together with whether `--start-only` prints JSON for each; the README parity tests pass.
-- `python3 build.py`, `python3 build.py --check`, `sh install.sh --yes >/dev/null` and the test suite pass.
-
----
-
+- ✅ [DONE] F66: Add --start-only to start a session and print its id as JSON — *2026-12-29, review passed: shared start step, JSON result, help/README parity, 425 tests, build check*
 - ✅ [DONE] D9: Design: a supported way to get the session id before the agent starts — *2026-12-29, Interface agreed in docs/adr/0004-start-only.md; implementation in F66*
 - ✅ [DONE] L1: Review AGENTS.md: remove implementation details — *2026-12-29, Pass: AGENTS.md holds only invariants and verification commands; socket rationale is in docs/adr/0001-architecture.md; tests, build check and todo --check pass. No release: documentation-only change* · depends: `L2`
 - ✅ [DONE] F60: Show the time since the last model response in the status line — *2026-12-29, Review passed: wait clock shown in status line, no protocol/config change; 409 tests pass; release MINOR* · depends: `F57`

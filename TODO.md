@@ -1,22 +1,3 @@
-### 🔎 [REVIEW] B26: Drop the stale confirm-flash sentence from the window states help
-
-> - **Depends on:** `F78`
-> - **Note:** Help now limits the confirm indicator without phase reports to a run lacking RUN_BLOCK_PHASE_FD, matching README and ADR 0003
-
-The window states paragraph of `--help` in `src/cli.py` still says the broker cannot tell an interactive card from an auto-confirmed one, so confirm may flash; since the phase channel (`docs/adr/0003-card-phase.md`) this is only true for a `run` without `RUN_BLOCK_PHASE_FD`. Impact: help contradicts README and actual behavior.
-
-Affected: the window states help paragraph in `src/cli.py`; README only if it carries the same claim (`tests/test_readme.py` keeps help rows and README in sync).
-
-Acceptance criteria:
-- The help no longer states unconditionally that confirm may flash; either the sentence is dropped or it is limited to a `run` without the phase channel, in line with `docs/adr/0003-card-phase.md`.
-- Help and README agree; the unit tests pass.
-
-Ordered after F78, which edits the same help text in `src/cli.py`.
-
-- Bump: PATCH
-
----
-
 ### 🎯 [NEXT] D10: Design: attention notifications that work for every terminal and OS
 
 Wish: when the agent needs the operator (the run window waits for a decision, or the model waits for a reply) the operator is told outside the tmux window: by the title or bell state of the terminal tab, and by an OS notification. The solution must not depend on one terminal, one OS or a local session, so it works for all users, including a session reached over ssh.
