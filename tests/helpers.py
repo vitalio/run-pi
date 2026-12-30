@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 import unittest.util
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 for path in (ROOT, os.path.join(ROOT, "src")):
@@ -15,10 +16,21 @@ for path in (ROOT, os.path.join(ROOT, "src")):
 unittest.case.safe_repr = lambda obj, short=True: unittest.util.safe_repr(obj, short=short)
 
 import cli  # noqa: E402
+import runcli  # noqa: E402
 
 # The step start time (step-pid, ctl interrupt) is read from Linux /proc.
 requires_proc = unittest.skipUnless(os.path.isdir("/proc/self"),
                                     "needs the Linux /proc process stat")
+# Step interrupt is available by default on every system (macOS has no /proc);
+# `interrupt_capability` switches it for one test.
+runcli.PROC_STAT_PROBE = os.path.abspath(__file__)
+
+
+def interrupt_capability(available):
+    """Patch the probe of `runcli.step_interrupt_available` to a readable or missing file."""
+    probe = (os.path.abspath(__file__) if available
+             else os.path.join(ROOT, "missing-proc", "self", "stat"))
+    return mock.patch.object(runcli, "PROC_STAT_PROBE", probe)
 
 
 def run_cli(argv, env=None, stdin=None):

@@ -36,7 +36,9 @@ _COMMANDS = [
      "nothing happens when none waits (goto key)."),
     ("ctl -s S interrupt", "Send SIGINT to the run process of the running step "
      "(interrupt key, after a confirmation); prints 'no running step' and sends nothing "
-     "when none runs. Needs run 0.79.0 or newer to stop the step."),
+     "when none runs. Needs run 0.79.0 or newer to stop the step. On systems without /proc "
+     "(such as macOS) it sends nothing and exits 2; Ctrl+C in the run pane stops the step "
+     "there."),
     ("ctl -s S sticky [on|off]", "Hold every step on/off; no argument toggles."),
     ("ctl -s S set NAME [on|off]", "Switch auto_start, auto_end, auto_reopen, focus or "
      "lock for this session only; no argument toggles (auto_end uses auto_end_bytes, or "
@@ -147,7 +149,9 @@ _NOTES = [
     "g) selects the window that needs attention (confirm first, then reply); "
     "interrupt_key (default i) asks to confirm, then sends SIGINT to the running step so "
     "run stops it and shows END STEP (Ctrl+C in the run pane does the same and no longer "
-    "closes the pane); lock_key (default l) locks the focus on the current window or pane "
+    "closes the pane; on systems without /proc, such as macOS, the interrupt key, chord, "
+    "menu entry and hint are hidden even when configured, and Ctrl+C there stops the "
+    "step); lock_key (default l) locks the focus on the current window or pane "
     "until pressed again; help_key "
     "(default h) opens the help popup; menu_key (default m) opens a menu that shows "
     "each setting with a check mark while it is on and changes it for this session only (" + ", ".join(MENU_ITEMS) + "; the settings entry shows every "

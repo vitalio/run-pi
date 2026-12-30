@@ -1,6 +1,7 @@
-### 🔵 [WIP] B29: Hide step interrupt where process start times are unavailable and fail ctl interrupt explicitly
+### 🔎 [REVIEW] B29: Hide step interrupt where process start times are unavailable and fail ctl interrupt explicitly
 
 > - **Depends on:** `F79`
+> - **Note:** Interrupt key, chord, menu entry and hint hidden without readable /proc process stat; ctl interrupt exits 2 with an explicit error; docs and ADR updated
 
 `process_start_time` in `src/runcli.py` reads only `/proc/<pid>/stat`, so on systems without `/proc` (macOS) `write_step_pid` (called from `src/broker.py`) records nothing and `interrupt_step` in `src/ctl.py` always reports "no running step": the interrupt key, chord, menu entry and `run-pi ctl interrupt` silently do nothing. Ctrl+C in the run pane already stops the step there (the broker keeps a no-op SIGINT handler in `src/launcher.py`), so the interrupt controls are hidden instead of ported.
 

@@ -81,7 +81,7 @@ run-pi --update --check
 | `config [options]` | Print the config file path, then every config key with its value and source (flag, config or default); takes the setting flags of a launch (-m, -t, -e, --auto-*, --focus, --layout, --shell, --menu-items). |
 | `ctl -s S hold` | Hold the next step; a second call before the pause cancels it (host only; also the hold key). |
 | `ctl -s S goto` | Select the window that needs attention: confirm first, then reply; nothing happens when none waits (goto key). |
-| `ctl -s S interrupt` | Send SIGINT to the run process of the running step (interrupt key, after a confirmation); prints 'no running step' and sends nothing when none runs. Needs run 0.79.0 or newer to stop the step. |
+| `ctl -s S interrupt` | Send SIGINT to the run process of the running step (interrupt key, after a confirmation); prints 'no running step' and sends nothing when none runs. Needs run 0.79.0 or newer to stop the step. On systems without /proc (such as macOS) it sends nothing and exits 2; Ctrl+C in the run pane stops the step there. |
 | `ctl -s S sticky [on\|off]` | Hold every step on/off; no argument toggles. |
 | `ctl -s S set NAME [on\|off]` | Switch auto_start, auto_end, auto_reopen, focus or lock for this session only; no argument toggles (auto_end uses auto_end_bytes, or 20000 (<20KB) when it is 0; lock icon follows the active window or pane). |
 | `ctl -s S menu` | Open the session menu with live state (menu key); takes the key flags, --help-file, --menu-items, --shell, the --auto-* flags and --focus. |
@@ -177,7 +177,7 @@ auto_allow = docs, tests
 | `menu_key` | `m` | Key after the prefix: menu. |
 | `quit_key` | `q` | Key after the prefix: confirm, then stop the agent and close the session. |
 | `shell_key` | `s` | Key after the prefix with `shell = on`: open the shell (its tab shows and gets the focus) or hide it again; the process keeps running. |
-| `interrupt_key` | `i` | Key after the prefix: confirm, then stop the running step (SIGINT to its `run` process). |
+| `interrupt_key` | `i` | Key after the prefix: confirm, then stop the running step (SIGINT to its `run` process). Hidden on systems without `/proc` (such as macOS), where Ctrl+C in the run pane stops the step. |
 | `zoom_key` | `z` | Key after the prefix in `split`: zoom the active pane (agent, run or the open shell) to the whole window and back. |
 | `lock_key` | `l` | Key after the prefix: lock the focus on the current window or pane until pressed again (see Window states). |
 | `hold_chord` | `none` | Prefix-less binding for hold. |
@@ -237,6 +237,11 @@ and shows END STEP with the output captured so far; the model gets the
 recorded outcome (`interrupted`) and output unchanged. Without a running step
 it shows `no running step` and sends nothing. Ctrl+C in the run pane reaches
 `run` and the step the same way and no longer closes the pane (quit does).
+On systems without `/proc` (such as macOS) the start time of the step process
+is unavailable: the interrupt key, chord, menu entry and status-line word are
+not shown, also when set in the config or `--menu-items`, and
+`run-pi ctl -s SESSION interrupt` sends nothing, prints an error and exits 2.
+Ctrl+C in the run pane stops the step there.
 
 The menu (`menu_key`) is built when it opens from the live state: an on/off
 entry carries a check mark while it is on, every entry has a short

@@ -270,6 +270,15 @@ class CtlStateTest(CtlCase):
                     self.assertEqual(self.ctl("-s", "S1", "interrupt"), (0, "no running step\n"))
                 kill.assert_not_called()
 
+    def test_interrupt_unavailable_fails_and_sends_nothing(self):
+        with open(runcli.step_pid_path(self.hold_dir), "w") as handle:
+            handle.write("%d 1" % os.getpid())
+        with mock.patch.object(ctl.os, "kill") as kill, helpers.interrupt_capability(False):
+            result = run_cli(["ctl", "-s", "S1", "interrupt"], self.env)
+        self.assertEqual(result, (2, "", "run-pi: error: step interrupt is unavailable on "
+                                         "this platform; press Ctrl+C in the run pane\n"))
+        kill.assert_not_called()
+
     def test_interrupt_race_with_an_ending_step(self):
         runcli.write_step_pid(self.hold_dir, os.getpid())
         with mock.patch.object(ctl.os, "kill", side_effect=ProcessLookupError):
@@ -479,6 +488,15 @@ class TmuxUiTest(unittest.TestCase):
         self.assertEqual(chord[4], "-n")
         self.assert_interrupt(chord[6:])
         self.assertEqual(self.find(self.cmds(interrupt_key=None), "bind-key", "i"), [])
+
+    def test_interrupt_bindings_follow_the_capability(self):
+        for available in (True, False):
+            with self.subTest(available=available), helpers.interrupt_capability(available):
+                cmds = self.cmds(interrupt_key="i", interrupt_chord="M-i")
+                self.assertEqual(len(self.find(cmds, "bind-key", "i")), int(available))
+                self.assertEqual(len(self.find(cmds, "bind-key", "M-i")), int(available))
+                (status,) = self.find(cmds, "set-option", "status-right")
+                self.assertEqual(status[5].count("nterrupt") > 0, available)
 
     def test_interrupt_menu_entry_confirms_first(self):
         (entry,) = [e for e in self.menu_entries() if "Interrupt" in e[0]]
@@ -799,6 +817,13 @@ class CtlHelpTest(unittest.TestCase):
                 key = tmuxctl.readable_key(settings[key_name])
                 row = "  %s %s:" % (key, ctl.HELP_DESCR[action].split(":")[0])
                 self.assertEqual(sum(line.startswith(row) for line in lines), 1)
+
+    def test_help_lists_interrupt_only_when_available(self):
+        settings = dict(defaults(), interrupt_chord="M-i")
+        for available in (True, False):
+            with self.subTest(available=available), helpers.interrupt_capability(available):
+                text = ctl.ctl_help_text(settings)
+                self.assertEqual(text.count(" interrupt: "), 2 if available else 0)
 
     def test_help_drops_reference_text(self):
         text = ctl.ctl_help_text(defaults())

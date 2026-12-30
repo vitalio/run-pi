@@ -627,6 +627,19 @@ def step_pid_path(hold_dir):
     return os.path.join(hold_dir, STEP_PID_NAME)
 
 
+# Process stat probed by `step_interrupt_available`; tests point it elsewhere.
+PROC_STAT_PROBE = "/proc/self/stat"
+
+
+def step_interrupt_available():
+    """True when process start times are readable (Linux /proc), so a step can be interrupted.
+
+    Without them `write_step_pid` records nothing and `ctl interrupt` could never
+    find the step; the interrupt key, chord, menu entry and hint are hidden then.
+    """
+    return os.access(PROC_STAT_PROBE, os.R_OK)
+
+
 def process_start_time(pid):
     """Start time of a process (field 22 of /proc/<pid>/stat), or None when gone."""
     try:
@@ -2155,9 +2168,14 @@ def _hint(key, action, mark, active=None):
         active, HINT_ACTIVE_STYLE, mark % key_text, style, rest, active)
 
 
+def platform_bindings():
+    """BINDINGS this system supports: interrupt only with `step_interrupt_available`."""
+    return [b for b in BINDINGS if b[0] != "interrupt" or step_interrupt_available()]
+
+
 def active_bindings(settings, split=False):
-    """BINDINGS bound for these settings: shell only with shell = on, zoom only in split."""
-    return [b for b in BINDINGS
+    """`platform_bindings` bound here: shell only with shell = on, zoom only in split."""
+    return [b for b in platform_bindings()
             if (b[0] != "shell" or settings["shell"] == "on") and (b[0] != "zoom" or split)]
 
 
@@ -2612,7 +2630,6 @@ class Tmux:
         commands = {
             "hold": _chain(hold, quoted=True),
             "goto": shlex.join(["run-shell", "-b", self._quiet([goto])]),
-            "interrupt": shlex.join(self.interrupt_command(sh("interrupt"))),
             "hold_all": switch("sticky", "toggle"),
             "auto_start": switch("set", "auto_start", "toggle", *launch),
             "auto_end": switch("set", "auto_end", "toggle", *launch),
@@ -2623,6 +2640,8 @@ class Tmux:
             "help": format_literal(_chain(help_popup(ctl, settings), quoted=True)),
             "quit": format_literal(shlex.join(quit_command(self, settings["label"]))),
         }
+        if step_interrupt_available():
+            commands["interrupt"] = shlex.join(self.interrupt_command(sh("interrupt")))
         if settings["shell"] == "on":
             commands["shell"] = format_literal(shlex.join(self.shell_command()))
         if self.panes:
@@ -2656,13 +2675,14 @@ class Tmux:
             cmds.append(self.argv("set-option", "prefix", settings["prefix"]))
         actions = {"hold": _chain(hold, bound=True),
                    "goto": ["run-shell", "-b", self._quiet([sh("goto", *self.tmux_flags())])],
-                   "interrupt": self.interrupt_command(sh("interrupt")),
                    "lock": ["run-shell", "-b",
                             self._quiet([sh("set", "lock", "toggle", *self.tmux_flags())])],
                    "help": _chain(help_popup(ctl, settings), bound=True),
                    "menu": ["run-shell", "-b", format_literal(
                        self._quiet([sh("menu", *self.menu_flags(settings, ctl))]))],
                    "quit": quit_command(self, settings["label"])}
+        if step_interrupt_available():
+            actions["interrupt"] = self.interrupt_command(sh("interrupt"))
         if settings["shell"] == "on":
             actions["shell"] = list(self.shell_command())
         if self.panes:
@@ -3464,6 +3484,8 @@ MENU_KEYS = HELP_KEYS + ("label", "menu_items", "shell") + SWITCH_KEYS
 USAGE = ("usage: run-pi ctl -s SESSION hold | goto | interrupt | sticky [on|off|toggle] | "
          "set NAME [on|off|toggle] | menu | help [--popup] [--prefix K ...] | "
          "status | config [--popup] [--KEY VALUE ...]\n")
+INTERRUPT_UNAVAILABLE = ("step interrupt is unavailable on this platform; "
+                         "press Ctrl+C in the run pane")
 
 
 class CtlError(Exception):
@@ -3683,10 +3705,11 @@ def ctl_help_doc(settings):
     """
     prefix = readable_key(settings["prefix"]) if settings["prefix"] else "none"
     doc = [doc_heading("Keys: press the prefix (%s), release, then the key" % prefix)]
-    for action, key_name, _ in BINDINGS:
+    bindings = platform_bindings()
+    for action, key_name, _ in bindings:
         key = settings[key_name]
         doc.append(_binding_row(readable_key(key) if key else "disabled", action))
-    chords = [_binding_row(readable_key(settings[c]), a) for a, _, c in BINDINGS if settings[c]]
+    chords = [_binding_row(readable_key(settings[c]), a) for a, _, c in bindings if settings[c]]
     if chords:
         doc += [doc_text(), doc_heading("Chords (no prefix)")] + chords
     sections = (("States", ("[working] model works, [running] step runs",
@@ -3817,6 +3840,8 @@ def ctl_main(argv, env, out=None):
             return 0
         if cmd == "sticky" and len(rest) > 1 or cmd != "sticky" and rest:
             raise CtlError("unexpected argument: %s" % (rest[-1] if rest else ""))
+        if cmd == "interrupt" and not step_interrupt_available():
+            raise CtlError(INTERRUPT_UNAVAILABLE)
         hold_dir = _hold_dir(env, session)
         if cmd == "interrupt":
             if not interrupt_step(hold_dir):
@@ -4007,7 +4032,9 @@ _COMMANDS = [
      "nothing happens when none waits (goto key)."),
     ("ctl -s S interrupt", "Send SIGINT to the run process of the running step "
      "(interrupt key, after a confirmation); prints 'no running step' and sends nothing "
-     "when none runs. Needs run 0.79.0 or newer to stop the step."),
+     "when none runs. Needs run 0.79.0 or newer to stop the step. On systems without /proc "
+     "(such as macOS) it sends nothing and exits 2; Ctrl+C in the run pane stops the step "
+     "there."),
     ("ctl -s S sticky [on|off]", "Hold every step on/off; no argument toggles."),
     ("ctl -s S set NAME [on|off]", "Switch auto_start, auto_end, auto_reopen, focus or "
      "lock for this session only; no argument toggles (auto_end uses auto_end_bytes, or "
@@ -4118,7 +4145,9 @@ _NOTES = [
     "g) selects the window that needs attention (confirm first, then reply); "
     "interrupt_key (default i) asks to confirm, then sends SIGINT to the running step so "
     "run stops it and shows END STEP (Ctrl+C in the run pane does the same and no longer "
-    "closes the pane); lock_key (default l) locks the focus on the current window or pane "
+    "closes the pane; on systems without /proc, such as macOS, the interrupt key, chord, "
+    "menu entry and hint are hidden even when configured, and Ctrl+C there stops the "
+    "step); lock_key (default l) locks the focus on the current window or pane "
     "until pressed again; help_key "
     "(default h) opens the help popup; menu_key (default m) opens a menu that shows "
     "each setting with a check mark while it is on and changes it for this session only (" + ", ".join(MENU_ITEMS) + "; the settings entry shows every "

@@ -176,6 +176,19 @@ def step_pid_path(hold_dir):
     return os.path.join(hold_dir, STEP_PID_NAME)
 
 
+# Process stat probed by `step_interrupt_available`; tests point it elsewhere.
+PROC_STAT_PROBE = "/proc/self/stat"
+
+
+def step_interrupt_available():
+    """True when process start times are readable (Linux /proc), so a step can be interrupted.
+
+    Without them `write_step_pid` records nothing and `ctl interrupt` could never
+    find the step; the interrupt key, chord, menu entry and hint are hidden then.
+    """
+    return os.access(PROC_STAT_PROBE, os.R_OK)
+
+
 def process_start_time(pid):
     """Start time of a process (field 22 of /proc/<pid>/stat), or None when gone."""
     try:

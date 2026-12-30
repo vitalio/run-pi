@@ -388,6 +388,21 @@ class RunCliTest(helpers.TmpDirCase):
             cli.show("S", "other")
 
 
+class StepInterruptAvailableTest(helpers.TmpDirCase):
+    def test_follows_a_readable_process_stat(self):
+        probe = os.path.join(self.tmp, "stat")
+        with mock.patch.object(runcli, "PROC_STAT_PROBE", probe):
+            self.assertFalse(runcli.step_interrupt_available())
+            with open(probe, "w") as handle:
+                handle.write("1 (x) S")
+            self.assertTrue(runcli.step_interrupt_available())
+
+    def test_linux_process_stat_probe(self):
+        with mock.patch.object(runcli, "PROC_STAT_PROBE", "/proc/self/stat"):
+            self.assertEqual(runcli.step_interrupt_available(),
+                             os.access("/proc/self/stat", os.R_OK))
+
+
 class PauseLockTest(helpers.TmpDirCase):
     def test_pause_lock_is_exclusive_and_leaves_no_file(self):
         entered = []

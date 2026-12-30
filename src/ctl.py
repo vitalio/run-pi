@@ -6,18 +6,18 @@ import sys
 import time
 
 from config import ConfigError, load_settings, state_dir  # build: local
-from config import BINDINGS, DEFAULT_AUTO_END_BYTES, KEY_NAMES  # build: local
+from config import DEFAULT_AUTO_END_BYTES, KEY_NAMES  # build: local
 from config import SCHEMA, read_help_file, settings_doc  # build: local
 from textdoc import doc_heading, doc_row, doc_text, markdown_doc, plain_text  # build: local
 from tmuxctl import AUTO_MARK, Tmux, TmuxError, parse_panes, readable_key  # build: local
-from tmuxctl import elapsed_text  # build: local
+from tmuxctl import elapsed_text, platform_bindings  # build: local
 from launcher import Layout, LauncherError  # build: local
 from runcli import hold_path, limit_path, sticky_path  # build: local
 from runcli import PAUSE_OWN, PAUSE_SERVED, pause_lock, pause_path  # build: local
 from runcli import LOCK_NAME, clear_lock, read_lock  # build: local
 from runcli import read_auto, read_wait, touch, write_auto  # build: local
 from runcli import effective_settings, write_option  # build: local
-from runcli import process_start_time, read_step_pid  # build: local
+from runcli import process_start_time, read_step_pid, step_interrupt_available  # build: local
 from viewer import show_popup  # build: local
 
 COMMANDS = ("hold", "goto", "interrupt", "sticky", "set", "menu", "help", "status", "config")
@@ -32,6 +32,8 @@ MENU_KEYS = HELP_KEYS + ("label", "menu_items", "shell") + SWITCH_KEYS
 USAGE = ("usage: run-pi ctl -s SESSION hold | goto | interrupt | sticky [on|off|toggle] | "
          "set NAME [on|off|toggle] | menu | help [--popup] [--prefix K ...] | "
          "status | config [--popup] [--KEY VALUE ...]\n")
+INTERRUPT_UNAVAILABLE = ("step interrupt is unavailable on this platform; "
+                         "press Ctrl+C in the run pane")
 
 
 class CtlError(Exception):
@@ -251,10 +253,11 @@ def ctl_help_doc(settings):
     """
     prefix = readable_key(settings["prefix"]) if settings["prefix"] else "none"
     doc = [doc_heading("Keys: press the prefix (%s), release, then the key" % prefix)]
-    for action, key_name, _ in BINDINGS:
+    bindings = platform_bindings()
+    for action, key_name, _ in bindings:
         key = settings[key_name]
         doc.append(_binding_row(readable_key(key) if key else "disabled", action))
-    chords = [_binding_row(readable_key(settings[c]), a) for a, _, c in BINDINGS if settings[c]]
+    chords = [_binding_row(readable_key(settings[c]), a) for a, _, c in bindings if settings[c]]
     if chords:
         doc += [doc_text(), doc_heading("Chords (no prefix)")] + chords
     sections = (("States", ("[working] model works, [running] step runs",
@@ -385,6 +388,8 @@ def ctl_main(argv, env, out=None):
             return 0
         if cmd == "sticky" and len(rest) > 1 or cmd != "sticky" and rest:
             raise CtlError("unexpected argument: %s" % (rest[-1] if rest else ""))
+        if cmd == "interrupt" and not step_interrupt_available():
+            raise CtlError(INTERRUPT_UNAVAILABLE)
         hold_dir = _hold_dir(env, session)
         if cmd == "interrupt":
             if not interrupt_step(hold_dir):

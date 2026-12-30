@@ -7,6 +7,7 @@ import unicodedata
 from config import BINDINGS, DEFAULT_AUTO_END_BYTES, KEY_NAMES  # build: local
 from config import DEFAULT_LABEL  # build: local
 from config import SCHEMA, raw_value  # build: local
+from runcli import step_interrupt_available  # build: local
 
 WINDOW_PI = "agent"
 WINDOW_RUN = "run"
@@ -319,9 +320,14 @@ def _hint(key, action, mark, active=None):
         active, HINT_ACTIVE_STYLE, mark % key_text, style, rest, active)
 
 
+def platform_bindings():
+    """BINDINGS this system supports: interrupt only with `step_interrupt_available`."""
+    return [b for b in BINDINGS if b[0] != "interrupt" or step_interrupt_available()]
+
+
 def active_bindings(settings, split=False):
-    """BINDINGS bound for these settings: shell only with shell = on, zoom only in split."""
-    return [b for b in BINDINGS
+    """`platform_bindings` bound here: shell only with shell = on, zoom only in split."""
+    return [b for b in platform_bindings()
             if (b[0] != "shell" or settings["shell"] == "on") and (b[0] != "zoom" or split)]
 
 
@@ -776,7 +782,6 @@ class Tmux:
         commands = {
             "hold": _chain(hold, quoted=True),
             "goto": shlex.join(["run-shell", "-b", self._quiet([goto])]),
-            "interrupt": shlex.join(self.interrupt_command(sh("interrupt"))),
             "hold_all": switch("sticky", "toggle"),
             "auto_start": switch("set", "auto_start", "toggle", *launch),
             "auto_end": switch("set", "auto_end", "toggle", *launch),
@@ -787,6 +792,8 @@ class Tmux:
             "help": format_literal(_chain(help_popup(ctl, settings), quoted=True)),
             "quit": format_literal(shlex.join(quit_command(self, settings["label"]))),
         }
+        if step_interrupt_available():
+            commands["interrupt"] = shlex.join(self.interrupt_command(sh("interrupt")))
         if settings["shell"] == "on":
             commands["shell"] = format_literal(shlex.join(self.shell_command()))
         if self.panes:
@@ -820,13 +827,14 @@ class Tmux:
             cmds.append(self.argv("set-option", "prefix", settings["prefix"]))
         actions = {"hold": _chain(hold, bound=True),
                    "goto": ["run-shell", "-b", self._quiet([sh("goto", *self.tmux_flags())])],
-                   "interrupt": self.interrupt_command(sh("interrupt")),
                    "lock": ["run-shell", "-b",
                             self._quiet([sh("set", "lock", "toggle", *self.tmux_flags())])],
                    "help": _chain(help_popup(ctl, settings), bound=True),
                    "menu": ["run-shell", "-b", format_literal(
                        self._quiet([sh("menu", *self.menu_flags(settings, ctl))]))],
                    "quit": quit_command(self, settings["label"])}
+        if step_interrupt_available():
+            actions["interrupt"] = self.interrupt_command(sh("interrupt"))
         if settings["shell"] == "on":
             actions["shell"] = list(self.shell_command())
         if self.panes:

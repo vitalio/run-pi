@@ -120,3 +120,7 @@ key. With an older `run` run-pi still passes through whatever `run` records.
   the broker; ctl only reads it.
 - Full effect needs `run` 0.79.0 or newer; with an older `run` the key still
   delivers SIGINT, but the step may keep running.
+- The pid check needs process start times from `/proc/<pid>/stat`. Where they
+  cannot be read (macOS) the interrupt key, chord, menu entry and hint word are
+  hidden (decided by that capability, not by OS name) and `ctl interrupt`
+  exits 2 with an error; Ctrl+C in the run pane stops the step there.

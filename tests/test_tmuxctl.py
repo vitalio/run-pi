@@ -75,6 +75,23 @@ class LabelTextTest(unittest.TestCase):
         self.assertEqual(tmuxctl.display_width("caf\u00e9 \u65e5\u672c e\u0301"), 11)
 
 
+class StepInterruptAvailabilityTest(unittest.TestCase):
+    SETTINGS = dict(defaults(), shell="off", interrupt_key="i", interrupt_chord="F8",
+                    menu_items=["interrupt", "quit"])
+
+    def test_hint_and_menu_follow_the_capability(self):
+        for available in (True, False):
+            with self.subTest(available=available), helpers.interrupt_capability(available):
+                hint = tmuxctl.key_hint(self.SETTINGS)
+                menu = tmuxctl.Tmux("S1").menu_command(self.SETTINGS, ["run-pi", "ctl"])
+                self.assertEqual(hint.count("interrupt"), 2 if available else 0)
+                self.assertEqual(sum("Interrupt step" in a for a in menu), int(available))
+                self.assertEqual(sum("Quit - " in a for a in menu), 1)
+        with helpers.interrupt_capability(False):
+            self.assertEqual(tmuxctl.key_hint(self.SETTINGS),
+                             "Ctrl+b: pause goto lock help menu quit")
+
+
 class HintLineTest(unittest.TestCase):
     def test_hint_line_keeps_detailed_settings(self):
         s = dict(defaults(), auto_start="clean", auto_reopen="on")
