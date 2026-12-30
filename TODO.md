@@ -1,20 +1,3 @@
-### 🔎 [REVIEW] F78: Add a repeatable --prompt/-p flag passed to run
-
-> - **Note:** Repeatable -p/--prompt passed to run --start for launch without -s and --start-only; usage error with -s or empty text
-
-Add `-p, --prompt TEXT` to run-pi as `run-block` has it: repeatable, each text goes to `run --start` as `--prompt` and `run` embeds it in the started session bundle (`===== Prompt =====`). run-pi only passes the texts through, interprets nothing, and adds no preset or role name. Flag only, no config key (the text belongs to one launch). It applies where a session is started: `launch` without a name and `start-only` (`docs/adr/0004-start-only.md`); with an existing session (`-s`) it is a usage error.
-
-Affected: `src/cli.py` (argument parsing, help rows), `src/launcher.py` (`start_session`, `start_only`, `launch`), `src/runcli.py` (`RunCli.start` argv), tests in `tests/test_cli.py`, `tests/test_runcli.py`, `tests/test_launcher.py`; README options table (checked against `--help` by `tests/test_readme.py`).
-
-Acceptance criteria:
-- `run-pi -p A -p B ...` calls `run --start --confirm --json-out ... --prompt A --prompt B` in that order; no `-p` leaves the call unchanged.
-- `--prompt` with `-s <session>` fails with a clear error and non-zero status; an empty text is rejected.
-- Works for `launch` and `start-only`; README and `--help` rows agree.
-
-- Bump: MINOR
-
----
-
 ### 🎯 [NEXT] D10: Design: attention notifications that work for every terminal and OS
 
 Wish: when the agent needs the operator (the run window waits for a decision, or the model waits for a reply) the operator is told outside the tmux window: by the title or bell state of the terminal tab, and by an OS notification. The solution must not depend on one terminal, one OS or a local session, so it works for all users, including a session reached over ssh.

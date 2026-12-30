@@ -1,3 +1,20 @@
+### ✅ [DONE] F78: Add a repeatable --prompt/-p flag passed to run
+
+> - **Note:** 2026-12-30, Review pass: -p/--prompt passed in order to run --start for launch and --start-only, usage error with -s or empty text; help, README and ADR 0004 agree; tests and build checks pass
+
+Add `-p, --prompt TEXT` to run-pi as `run-block` has it: repeatable, each text goes to `run --start` as `--prompt` and `run` embeds it in the started session bundle (`===== Prompt =====`). run-pi only passes the texts through, interprets nothing, and adds no preset or role name. Flag only, no config key (the text belongs to one launch). It applies where a session is started: `launch` without a name and `start-only` (`docs/adr/0004-start-only.md`); with an existing session (`-s`) it is a usage error.
+
+Affected: `src/cli.py` (argument parsing, help rows), `src/launcher.py` (`start_session`, `start_only`, `launch`), `src/runcli.py` (`RunCli.start` argv), tests in `tests/test_cli.py`, `tests/test_runcli.py`, `tests/test_launcher.py`; README options table (checked against `--help` by `tests/test_readme.py`).
+
+Acceptance criteria:
+- `run-pi -p A -p B ...` calls `run --start --confirm --json-out ... --prompt A --prompt B` in that order; no `-p` leaves the call unchanged.
+- `--prompt` with `-s <session>` fails with a clear error and non-zero status; an empty text is rejected.
+- Works for `launch` and `start-only`; README and `--help` rows agree.
+
+- Bump: MINOR
+
+---
+
 ### ✅ [DONE] F77: Return the focus to the agent as the run card needs no action
 
 > - **Note:** 2026-12-30, Review passed: waiting fronts run, confirmation returns to the agent only when the card took the focus, auto-confirmed/fallback/lock/manual never switch; tests, README and help agree; stale help sentence already tracked as B26
@@ -431,31 +448,7 @@ Acceptance criteria:
 
 ---
 
-### ✅ [DONE] D9: Design: a supported way to get the session id before the agent starts
-
-> - **Note:** 2026-12-29, Interface agreed in docs/adr/0004-start-only.md; implementation in F66
-
-Problem: a wrapper that launches run-pi with a bundle on stdin cannot learn the id of the new session before the agent starts. run-pi creates the session internally (`RunCli.start` in `src/runcli.py` runs `run --start --confirm --json-out`, called from `src/launcher.py`) and opens the tmux windows in the same call, so the id is known only inside run-pi.
-
-Context: the wrapper must write a per-session record keyed by the session id before the agent first step. Today it repeats the internal start step: it calls `run --start --confirm --json-out PATH` itself with the environment run-pi builds for its own `run` calls (currently `RUN_BLOCK_HANDOFF=tool`, set in `src/runcli.py`), reads `session` from the result and then launches `run-pi -s SESSION`. That start call and its environment are internal details of run-pi, not a documented interface.
-
-Impact: any change to how run-pi starts a session (flags, environment, confirm behavior, result format) silently breaks the wrapper or makes it start sessions that differ from what run-pi would create. The wrapper tests stub the tools, so they do not catch this; it shows up only at a manual launch after a toolchain refresh.
-
-Requested capability: a supported, documented way to get the session id before the agent starts, with the same start semantics run-pi uses itself. Candidate shapes:
-- A mode that starts a new session from the stdin bundle (start card and confirm included), prints one JSON result on stdout (`{"ok": true, "session": "..."}`, or `ok: false` with an `error.code` that tells a cancel from a failure) and exits without opening tmux, so the caller can then run `run-pi -s SESSION`.
-- A start hook that runs with the session id before the agent window opens and can abort the launch on failure.
-
-Constraints:
-- No change to the current behavior of run-pi without the new option.
-- The result is machine-readable and stable across versions; the exit codes for cancel and failure are documented.
-- run-pi stays independent of any container runtime, checkout layout and VCS (`AGENTS.md`); the new interface must not carry a settings action in the container socket protocol.
-
-Open questions to settle: which shape (mode or hook, or both); the flag name and where it sits next to `-s` in `src/cli.py`; the exact JSON fields and `error.code` values; exit codes for ok, cancel and failure; whether the same environment and start card as the normal launch are guaranteed by sharing one code path with `launcher`; how the bundle on stdin and a later `-s SESSION` launch fit together (the session left unattended between the two calls).
-
-Outcome: an ADR in `docs/adr/` with the agreed interface and follow-up implementation tasks (code, tests, README and `--help` rows together).
-
----
-
+- ✅ [DONE] D9: Design: a supported way to get the session id before the agent starts — *2026-12-29, Interface agreed in docs/adr/0004-start-only.md; implementation in F66*
 - ✅ [DONE] L1: Review AGENTS.md: remove implementation details — *2026-12-29, Pass: AGENTS.md holds only invariants and verification commands; socket rationale is in docs/adr/0001-architecture.md; tests, build check and todo --check pass. No release: documentation-only change* · depends: `L2`
 - ✅ [DONE] F60: Show the time since the last model response in the status line — *2026-12-29, Review passed: wait clock shown in status line, no protocol/config change; 409 tests pass; release MINOR* · depends: `F57`
 - ✅ [DONE] F64: Move the focus lock flag with the active window or pane — *2026-12-29, review passed: lock icon (U+26BF) follows the active window or pane in tabs and split; tests, build check pass*
