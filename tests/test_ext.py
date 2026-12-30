@@ -110,8 +110,8 @@ class ExtensionTest(unittest.TestCase):
         expected = {
             "script": ("Bash script text", "executed exactly as given",
                        "with fix_target, a Python patch on `text`"),
-            "fix_target": ("<session>/<step>", "latest failed step",
-                           "latest slot of its fix chain", "omit for normal steps"),
+            "fix_target": ("<session>/<step>", "failed step to repair",
+                           "omit for normal steps"),
         }
         for field, phrases in expected.items():
             for phrase in phrases:
@@ -121,7 +121,7 @@ class ExtensionTest(unittest.TestCase):
     def test_parameter_descriptions_carry_no_protocol_rules(self):
         for field, description in self.out[0]["tool"]["descriptions"].items():
             for word in ("DONE", "one call", "per turn", "increment", "Next-Block",
-                         "RUN_BLOCK", "RUN_FIX"):
+                         "RUN_BLOCK", "RUN_FIX", "slot", "fix chain"):
                 with self.subTest(field=field, word=word):
                     self.assertNotIn(word, description)
 

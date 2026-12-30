@@ -1,7 +1,27 @@
+### 🔎 [REVIEW] B31: Return the focus to the agent on confirmation only while the run pane stays visible
+
+> - **Note:** Confirmation returns the focus only while the run pane stays on screen (split, shell hidden, no zoom), checked by tmux when running arrives
+
+Problem: with `focus = auto` the confirmation of START STEP fronts the agent (`CardPhase.report`, `running` -> `Broker._focus(WINDOW_PI)` in `src/broker.py`). Wherever agent and run share one place on screen, this hides the step output for the whole step: `tabs`, `split` with the shell open (agent and run share the left place) and a zoomed `split` window.
+
+Agreed rule: auto-focus never hides a running step. On `running` after a waiting card that took the focus, the focus returns to the agent only when the run pane stays on screen (`split` with the shell hidden and the window not zoomed); otherwise the run window or pane keeps the focus and the next `[reply]` fronts the agent as today. No new config key.
+
+Affected: `src/broker.py` (`CardPhase.report`, `Broker._focus`), `src/tmuxctl.py` (likely approach, not verified: the return command checks the visibility on the tmux side when it runs, via `window_zoomed_flag` and the open-shell condition), `docs/adr/0003-card-phase.md` (Focus section), the focus text in `README.md` "Window states" and the `src/cli.py` help; tests in `tests/test_broker.py` and `tests/test_tmuxctl.py`.
+
+Acceptance criteria:
+- `split`, shell hidden, not zoomed: the confirmation returns the focus to the agent as before.
+- `tabs`, `split` with the shell open and a zoomed `split`: the confirmation leaves the focus and the view on run; `[reply]` then fronts the agent.
+- The visibility is evaluated when `running` arrives, so the view the operator has at that moment decides.
+- The focus lock, `focus = manual`, auto-confirmed steps and the grace fallback keep their behavior (no switch).
+- `README.md`, `--help` and ADR 0003 match the behavior; the README/help test passes.
+- Bump: PATCH
+
+---
+
 ### 🔎 [REVIEW] F80: Describe the content of the run tool parameters in the tool schema
 
 > - **Depends on:** `B29`
-> - **Note:** script description states its content positively per user decision
+> - **Note:** fix_target description states only the ref format per user decision
 
 The `run` tool schema registered in `src/ext/run_tool.js` (`pi.registerTool`) describes its parameters only as "Script to run" and "Failed step to repair (optional)". The model reads these descriptions while filling the arguments, yet they do not say that `script` is raw bash without Markdown fences or heredoc wrappers, or a Python patch on `text` when `fix_target` is set.
 
@@ -23,25 +43,7 @@ Acceptance criteria:
 
 - Decision (user, after review): the `script` description states the content positively ("Bash script text, executed exactly as given") instead of listing forbidden wrappers, so heredocs inside the script stay clearly allowed; the earlier wording bullets of this card no longer bind.
 
----
-
-### 🔎 [REVIEW] B31: Return the focus to the agent on confirmation only while the run pane stays visible
-
-> - **Note:** Confirmation returns the focus only while the run pane stays on screen (split, shell hidden, no zoom), checked by tmux when running arrives
-
-Problem: with `focus = auto` the confirmation of START STEP fronts the agent (`CardPhase.report`, `running` -> `Broker._focus(WINDOW_PI)` in `src/broker.py`). Wherever agent and run share one place on screen, this hides the step output for the whole step: `tabs`, `split` with the shell open (agent and run share the left place) and a zoomed `split` window.
-
-Agreed rule: auto-focus never hides a running step. On `running` after a waiting card that took the focus, the focus returns to the agent only when the run pane stays on screen (`split` with the shell hidden and the window not zoomed); otherwise the run window or pane keeps the focus and the next `[reply]` fronts the agent as today. No new config key.
-
-Affected: `src/broker.py` (`CardPhase.report`, `Broker._focus`), `src/tmuxctl.py` (likely approach, not verified: the return command checks the visibility on the tmux side when it runs, via `window_zoomed_flag` and the open-shell condition), `docs/adr/0003-card-phase.md` (Focus section), the focus text in `README.md` "Window states" and the `src/cli.py` help; tests in `tests/test_broker.py` and `tests/test_tmuxctl.py`.
-
-Acceptance criteria:
-- `split`, shell hidden, not zoomed: the confirmation returns the focus to the agent as before.
-- `tabs`, `split` with the shell open and a zoomed `split`: the confirmation leaves the focus and the view on run; `[reply]` then fronts the agent.
-- The visibility is evaluated when `running` arrives, so the view the operator has at that moment decides.
-- The focus lock, `focus = manual`, auto-confirmed steps and the grace fallback keep their behavior (no switch).
-- `README.md`, `--help` and ADR 0003 match the behavior; the README/help test passes.
-- Bump: PATCH
+- Decision (user, after review): the `fix_target` description states only the ref format and when to omit it ("<session>/<step> ref of the failed step to repair"); which fix-chain slot to target stays in the run-block rule.
 
 ---
 

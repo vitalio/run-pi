@@ -173,8 +173,7 @@ function register(pi, env, dir, opts) {
         },
         fix_target: {
           type: "string",
-          description: "<session>/<step> ref of the step to repair, usually the latest failed " +
-            "step or the latest slot of its fix chain; omit for normal steps.",
+          description: "<session>/<step> ref of the failed step to repair; omit for normal steps.",
         },
       },
       required: ["script"],
