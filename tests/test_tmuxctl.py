@@ -813,6 +813,7 @@ class PaneModel:
         self.windows = {"agent": [panes["agent"], panes["run"]], "collapsed": [panes["shell"]]}
         self.active = {"agent": 0, "collapsed": 0}
         self.copy = set()
+        self.zoomed = False
 
     def window_of(self, pane):
         (window,) = [w for w, panes in self.windows.items() if pane in panes]
@@ -842,7 +843,9 @@ class PaneModel:
             window = self.window_of(args[2])
             held = window == tmuxctl.WINDOW_HOLD
             truth = {tmuxctl.HELD_CONDITION: held,
-                     tmuxctl.COPY_MODE_CONDITION: args[2] in self.copy}[args[3]]
+                     tmuxctl.COPY_MODE_CONDITION: args[2] in self.copy,
+                     tmuxctl.NOT_ZOOMED_CONDITION: not (window == "agent" and self.zoomed)
+                     }[args[3]]
             chosen = args[4] if truth else (args[5:] or [None])[0]
             if chosen:
                 self.run_text(chosen)
@@ -875,12 +878,12 @@ class ShellPaneTest(helpers.TmpDirCase):
         """Shell key; the shell tab is drawn (and clickable) only once it is open."""
         self.model.run(self.tmux.shell_command())
 
-    def focus(self, window):
-        """Broker focus call: run what `Tmux.select` sent to the stub tmux."""
+    def focus(self, window, send=None):
+        """Broker focus call: run what `Tmux.select` (or `send`) sent to the stub tmux."""
         log = os.path.join(self.tmp, "tmux.log")
         if os.path.exists(log):
             os.unlink(log)
-        self.tmux.select(window)
+        (send or self.tmux.select)(window)
         with open(log) as handle:
             (argv,) = [json.loads(line)[2:] for line in handle]
         self.model.run_chain(argv)
@@ -952,6 +955,37 @@ class ShellPaneTest(helpers.TmpDirCase):
         self.assertEqual(list(tmux.front_command("run")),
                          ["select-window", "-t", "run-pi-S1:run", ";"]
                          + leave_copy("run-pi-S1:run"))
+
+    def test_confirmation_returns_to_the_agent_only_while_run_shows(self):
+        """Shell hidden and no zoom: agent; open shell or zoom: run keeps focus and view."""
+        def confirm(zoomed=False, shell=False):
+            self.model = PaneModel(self.PANES)
+            self.model.zoomed = zoomed
+            if shell:
+                self.open_shell()
+            self.focus("run")
+            before = self.model.place()
+            self.focus("agent", self.tmux.return_focus)
+            return before, self.model.place()
+        self.assertEqual(confirm(), (("%3", "%4", "%5", "%4"), ("%3", "%4", "%5", "%3")))
+        for zoomed, shell in ((True, False), (False, True), (True, True)):
+            with self.subTest(zoomed=zoomed, shell=shell):
+                before, after = confirm(zoomed, shell)
+                self.assertEqual(after, before)
+                self.assertEqual(after[3], "%4")
+
+    def test_confirmation_return_checks_the_view_when_it_runs(self):
+        self.assertEqual(self.tmux.return_command("agent")[:5],
+                         ("if-shell", "-F", "-t", "%5", tmuxctl.HELD_CONDITION))
+        two = tmuxctl.Tmux("S1", panes={"agent": "%3", "run": "%4"}).return_command("agent")
+        self.assertEqual(two[:5], ("if-shell", "-F", "-t", "%4",
+                                   tmuxctl.NOT_ZOOMED_CONDITION))
+        self.assertEqual(shlex.split(two[5]), list(
+            tmuxctl.Tmux("S1", panes={"agent": "%3", "run": "%4"}).front_command("agent")))
+        tabs = tmuxctl.Tmux("S1", helpers.make_stub_tmux(self.tmp))
+        self.assertIsNone(tabs.return_command("agent"))
+        tabs.return_focus("agent")
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, "tmux.log")))
 
     def test_focus_with_collapsed_shell_selects_the_pane(self):
         self.focus("run")

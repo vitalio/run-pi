@@ -29,7 +29,7 @@ CARD_START = json.dumps([{"phase": "waiting", "card": "start"}, {"phase": "runni
 
 class BrokerCase(helpers.TmpDirCase):
     def start(self, mode="accept", allowed_uid=None, env=None, startup=False, select=None,
-              **settings):
+              return_focus=None, **settings):
         for name in ("rw", "hold", "work"):
             os.mkdir(os.path.join(self.tmp, name), 0o700)
         self.log = os.path.join(self.tmp, "log")
@@ -50,7 +50,8 @@ class BrokerCase(helpers.TmpDirCase):
                                     select or self.windows.append, allowed_uid,
                                     set_state=lambda w, s: self.states.append((w, s)),
                                     ring=self.bells.append, startup_attention=startup,
-                                    mark_pause=self.pauses.append)
+                                    mark_pause=self.pauses.append,
+                                    return_focus=return_focus or self.windows.append)
         self.shown = []
         patcher = mock.patch.object(broker, "print_script", new=self.record_script)
         patcher.start()
@@ -90,10 +91,10 @@ class BrokerCase(helpers.TmpDirCase):
                 buf += chunk
         return json.loads(buf)
 
-    def phases(self, *items, grace=60, select=None):
+    def phases(self, *items, grace=60, select=None, return_focus=None):
         self.start(env={"FAKE_RUN_PHASES": json.dumps(list(items)),
                         "FAKE_RUN_SLEEP": str(PHASE_DELAY)},
-                   focus="auto", bell_confirm="on", select=select)
+                   focus="auto", bell_confirm="on", select=select, return_focus=return_focus)
         with mock.patch.object(broker, "PHASE_GRACE", grace):
             self.assertEqual(self.call()["outcome"], "ok")
 
@@ -813,7 +814,8 @@ class BrokerAttentionTest(BrokerCase):
 
 class BrokerTmuxFocusTest(BrokerCase):
     """Broker focus through `Tmux.select`: a waiting card, its confirmation or a reply."""
-    LAYOUTS = (("tabs", None), ("split", {"agent": "%3", "run": "%4"}))
+    LAYOUTS = (("tabs", None), ("split", {"agent": "%3", "run": "%4"}),
+               ("split-shell", {"agent": "%3", "run": "%4", "shell": "%5"}))
 
     def tmux_calls(self):
         log = os.path.join(self.tmp, "tmux.log")
@@ -829,12 +831,14 @@ class BrokerTmuxFocusTest(BrokerCase):
                 tmux = tmuxctl.Tmux("S", helpers.make_stub_tmux(self.tmp), panes)
                 check(tmux)
 
-    def test_waiting_card_fronts_run_and_confirmation_fronts_the_agent(self):
+    def test_waiting_card_fronts_run_and_confirmation_returns_while_run_shows(self):
+        """The confirmation sends the visibility-checked return; tabs keep run in front."""
         def check(tmux):
             self.phases({"phase": "waiting", "card": "start"}, {"phase": "running"},
-                        {"phase": "done"}, select=tmux.select)
-            self.assertEqual(self.tmux_calls(), [list(tmux.front_command("run")),
-                                                 list(tmux.front_command("agent"))])
+                        {"phase": "done"}, select=tmux.select, return_focus=tmux.return_focus)
+            back = tmux.return_command("agent")
+            self.assertEqual(self.tmux_calls(), [list(tmux.front_command("run"))]
+                             + ([list(back)] if back else []))
         self.each_layout(check)
 
     def test_reply_fronts_the_agent(self):
@@ -848,7 +852,7 @@ class BrokerTmuxFocusTest(BrokerCase):
         for grace in (60, 0.05):
             def check(tmux):
                 self.phases({"phase": "running"}, {"phase": "done"}, grace=grace,
-                            select=tmux.select)
+                            select=tmux.select, return_focus=tmux.return_focus)
                 self.assertEqual(self.tmux_calls(), [])
             with self.subTest(grace=grace):
                 self.each_layout(check)

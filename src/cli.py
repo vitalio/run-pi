@@ -84,7 +84,8 @@ _OPTIONS = [
     ("--auto-max-steps N", "After N auto-confirmed steps in a row, hold every step until "
      "'ctl sticky off' (config: auto_max_steps; default 0 = no limit)."),
     ("--focus manual|auto", "manual never switches the visible window or pane; auto shows the run "
-     "window when a card waits for input (the agent window again once it is confirmed) "
+     "window when a card waits for input (the agent pane again once it is confirmed, "
+     "only in split with the shell hidden and no zoom) "
      "and the agent window when the model waits for a reply, leaving copy mode there "
      "(config: focus; "
      "default auto in both layouts; the menu switches it per session)."),

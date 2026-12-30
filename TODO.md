@@ -25,7 +25,9 @@ Acceptance criteria:
 
 ---
 
-### 🎯 [NEXT] B31: Return the focus to the agent on confirmation only while the run pane stays visible
+### 🔎 [REVIEW] B31: Return the focus to the agent on confirmation only while the run pane stays visible
+
+> - **Note:** Confirmation returns the focus only while the run pane stays on screen (split, shell hidden, no zoom), checked by tmux when running arrives
 
 Problem: with `focus = auto` the confirmation of START STEP fronts the agent (`CardPhase.report`, `running` -> `Broker._focus(WINDOW_PI)` in `src/broker.py`). Wherever agent and run share one place on screen, this hides the step output for the whole step: `tabs`, `split` with the shell open (agent and run share the left place) and a zoomed `split` window.
 

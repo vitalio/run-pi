@@ -98,8 +98,10 @@ class CardPhase:
 
     `waiting` shows `confirm` (with its bell) and brings the run window to the
     front (`Broker._focus`); `running` shows `running` and, when that
-    `waiting` took the focus, gives it back to the agent: a confirmed card
-    needs no action. Without any event within PHASE_GRACE the call is labelled
+    `waiting` took the focus, gives it back to the agent through
+    `Broker.return_focus`, which acts only while the run pane stays on screen:
+    a confirmed card needs no action, and auto-focus never hides a running
+    step. Without any event within PHASE_GRACE the call is labelled
     `confirm` with its bell but takes no focus: an auto-confirmed step reports
     `running` only once `run` has started, which a heavily loaded host can
     still delay past the grace period. The focus never moves when the call
@@ -132,7 +134,7 @@ class CardPhase:
                 self._broker._mark(WINDOW_RUN, "running")
                 if self._fronted:
                     self._fronted = False
-                    self._broker._focus(WINDOW_PI)
+                    self._broker._focus(WINDOW_PI, self._broker.return_focus)
 
     def _fallback(self):
         with self._lock:
@@ -152,7 +154,7 @@ class CardPhase:
 class Broker:
     def __init__(self, session, token, sock_path, runcli, settings, work_dir,
                  select_window=None, allowed_uid=None, set_state=None, ring=None,
-                 startup_attention=False, mark_pause=None):
+                 startup_attention=False, mark_pause=None, return_focus=None):
         self.session = session
         self.token = token
         self.sock_path = sock_path
@@ -160,6 +162,7 @@ class Broker:
         self.settings = settings
         self.work_dir = work_dir
         self.select_window = select_window or (lambda name: None)
+        self.return_focus = return_focus or (lambda name: None)
         self.set_state = set_state or (lambda window, state: None)
         self.ring = ring or (lambda window: None)
         self.mark_pause = mark_pause or (lambda on: None)
@@ -301,18 +304,19 @@ class Broker:
         if key and self.settings[key] == "on":
             self.ring(window)
 
-    def _focus(self, window):
+    def _focus(self, window, select=None):
         """Bring the window or pane to the front, scrolled to the bottom, while focus is auto.
 
         Called only when the side that has to act changes: a waiting card
         (run), its confirmation (agent) or a reply (agent). A focus lock
         (`ctl set lock`) keeps the operator's view: no switch, no scroll.
-        Return whether the window was selected.
+        `select` replaces `select_window` (the confirmation uses
+        `return_focus`). Return whether the switch was sent.
         """
         hold_dir = self._hold_dir()
         if (effective_settings(self.settings, hold_dir)["focus"] == "auto"
                 and read_lock(hold_dir) is None):
-            self.select_window(window)
+            (select or self.select_window)(window)
             return True
         return False
 

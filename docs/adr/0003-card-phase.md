@@ -60,9 +60,15 @@ A step with manual START and END rings twice, once per card. goto and
 
 - With `focus = auto`, `waiting` selects the run window or pane.
 - `running` after a `waiting` that selected the run window selects the agent
-  window or pane again: the confirmed card needs no action, and the step
-  output stays in the run window or pane. A later `waiting` (the END card or
-  an interrupt) selects run again.
+  pane again only while the run pane stays on screen: `split` with the shell
+  hidden and the window not zoomed. The confirmed card needs no action, and
+  the step output stays visible in the run pane. tmux checks both conditions
+  when the command runs (`Tmux.return_command`), so the view the operator has
+  when `running` arrives decides.
+- Auto-focus never hides a running step: in `tabs`, with the shell open
+  (agent and run share the left place) or in a zoomed window, run keeps the
+  focus and the next `reply` fronts the agent. A later `waiting` (the END
+  card or an interrupt) selects run again.
 - A call without `waiting` (auto-confirmed cards, also the grace-period
   fallback) never moves the focus.
 - When the call returns, focus stays where it is; with `focus = auto` the
@@ -94,8 +100,16 @@ update the label.
 - Detecting support by a version number or the `--help` text: a release
   version must not be hardcoded ahead of release, and parsing help text is
   as fragile as parsing output; the absence of events is enough.
-- Keeping the focus on the run window during `running`: the operator watches
-  `run` although nothing needs an action.
+- Keeping the focus on the run pane during `running` while the agent pane
+  shows beside it: the operator watches `run` although nothing needs an
+  action.
+- Returning the focus to the agent in every layout: where agent and run share
+  one place, the agent hides the step output for the whole step.
+- Reading the layout in the broker before the return (a tmux query): one more
+  process per step and a gap between the query and the switch, while the
+  tmux condition is evaluated as the command runs.
+- A config key for the return: auto-focus never hides a running step, so no
+  layout needs it.
 - Returning focus to the agent when the call returns: it takes the focus
   and leaves copy mode while the operator reads or types, although nothing
   needs an action.

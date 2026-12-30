@@ -105,7 +105,7 @@ run-pi --update --check
 | `--auto-end-bytes N` | Auto-confirm END STEP up to N bytes (config: auto_end_bytes; default 0). |
 | `--auto-reopen on\|off` | Reopen a completed or archived bound session without asking (config: auto_reopen; default on). |
 | `--auto-max-steps N` | After N auto-confirmed steps in a row, hold every step until 'ctl sticky off' (config: auto_max_steps; default 0 = no limit). |
-| `--focus manual\|auto` | manual never switches the visible window or pane; auto shows the run window when a card waits for input (the agent window again once it is confirmed) and the agent window when the model waits for a reply, leaving copy mode there (config: focus; default auto in both layouts; the menu switches it per session). |
+| `--focus manual\|auto` | manual never switches the visible window or pane; auto shows the run window when a card waits for input (the agent pane again once it is confirmed, only in split with the shell hidden and no zoom) and the agent window when the model waits for a reply, leaving copy mode there (config: focus; default auto in both layouts; the menu switches it per session). |
 | `--layout tabs\|split\|auto` | tabs: agent and run windows as tabs; split: one window with the agent pane left (split_ratio percent, default 50) and the run pane right; auto: split when the terminal has at least split_min_cols columns (default 160) at launch, else tabs (config: layout; default auto). |
 | `--shell on\|off` | on adds the shell: the operator login shell on the host, started in the session workdir without the RUN_PI_* contract; it is not part of the session steps (config: shell; default on). Its tab stays hidden until shell_key opens the shell with the focus; the same key hides it again and the process keeps running. |
 | `--menu-items LIST` | Comma list of menu entries to show: hold, goto, interrupt, hold_all, auto_start, auto_end, auto_reopen, focus, lock, shell, zoom, settings, help, quit (config: menu_items; default all). |
@@ -163,7 +163,7 @@ auto_allow = docs, tests
 | `label` | `run-pi` | Name shown in the session: the left part of the status line (`<label>-<session>`, for example `my-agent-s2267`), the menu title, the quit prompt and the agent window exit message. Shown literally (`#`, `%`, spaces and non-ASCII text such as `café` included); 1-32 characters, no control characters or line breaks; an invalid value fails at launch. The tmux session and server name stay `run-pi-<session>`; error messages, `--help` and the tool messages to the agent keep `run-pi`. |
 | `help_file` | `none` | Caller help text (plain text or Markdown) appended after the built-in help in the help popup and `ctl help`; see Help below. |
 | `mouse` | `on` | tmux mouse support (`on`/`off`). |
-| `focus` | `auto` | `auto` shows the run window when a card waits for input (the agent window again once it is confirmed) and the agent window when the model waits for a reply, leaving copy mode there so the newest output shows; `manual` never switches the visible window or pane. The value applies to both layouts; the menu entry `focus` switches it for the running session. |
+| `focus` | `auto` | `auto` shows the run window when a card waits for input (the agent pane again once it is confirmed, only in split with the shell hidden and no zoom) and the agent window when the model waits for a reply, leaving copy mode there so the newest output shows; `manual` never switches the visible window or pane. The value applies to both layouts; the menu entry `focus` switches it for the running session. |
 | `layout` | `auto` | `tabs`: windows `0:agent` and `1:run`; `split`: one window, agent pane left (focused at start), run pane right; `auto`: `split` when the terminal is at least `split_min_cols` columns wide at launch, else `tabs`. |
 | `split_ratio` | `50` | Percent of the width taken by the agent pane in `split` (10-90), applied once at launch. |
 | `split_min_cols` | `160` | Terminal columns at launch from which `auto` picks `split`. |
@@ -427,7 +427,8 @@ With `focus = auto`, the default in both layouts, the broker switches the
 visible window or pane itself only when you have to act (run when a card waits
 for input, agent when the model waits for a reply), selects it and leaves copy
 mode there, so the newest output shows; a confirmed card gives the focus back
-to the agent while the step runs. Nothing else moves the focus or the scroll.
+to the agent while the step runs only where the run pane stays on screen.
+Nothing else moves the focus or the scroll.
 With `focus = manual` it never does. In every mode tmux shows where attention
 is needed: the tab label carries the state of a window, kept in the window
 option `@runpi_state` (a pane option shown on the pane border with
@@ -492,13 +493,17 @@ named by `RUN_BLOCK_PHASE_FD`, on which `run` writes each card phase
 (`docs/adr/0003-card-phase.md`). An auto-confirmed card therefore shows no
 `[confirm]`, rings no bell and takes no focus, while each waiting card rings
 the bell once (with `bell_confirm = on`). A confirmation gives the focus back
-to the agent window while the step runs, because the card needs no action; the
-next waiting card (END STEP) selects the run window again, and the focus stays
-where it is when the call returns. A step without a waiting card never moves
-the focus. A `run` without the phase channel reports nothing: after a short
-grace period run-pi shows `[confirm]` and rings, but leaves the focus and the
-scroll as they are, because an auto-confirmed step may report its phase only
-after that period.
+to the agent pane while the step runs, because the card needs no action, but
+only while the run pane stays on screen: `layout = split` with the shell hidden
+and the window not zoomed, as tmux shows it at the confirmation. In `tabs`,
+with the shell open (agent and run share the left place) or in a zoomed window,
+the run window or pane keeps the focus and the next `[reply]` fronts the agent.
+The next waiting card (END STEP) selects the run window again, and the focus
+stays where it is when the call returns. A step without a waiting card never
+moves the focus. A `run` without the phase channel reports nothing: after a
+short grace period run-pi shows `[confirm]` and rings, but leaves the focus and
+the scroll as they are, because an auto-confirmed step may report its phase
+only after that period.
 
 A controlling terminal is required, even when the bundle is piped on stdin:
 the tmux attach reads the real device path of that terminal (never the

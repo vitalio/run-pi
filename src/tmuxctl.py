@@ -222,6 +222,8 @@ PANE_BORDER_STYLE = "fg=%s" % DRACULA_CURRENT_LINE
 SPLIT_TABS = (WINDOW_PI, WINDOW_RUN, WINDOW_SHELL)
 HELD_CONDITION = "#{==:#{window_name},%s}" % WINDOW_HOLD
 PANE_ZOOM_SHOWN = "#{?window_zoomed_flag,#{pane_active},1}"
+# True in a pane whose window is not zoomed (`Tmux.return_command`).
+NOT_ZOOMED_CONDITION = "#{?window_zoomed_flag,0,1}"
 PANE_EXPANDED = "#{?%s,0,%s}" % (HELD_CONDITION, PANE_ZOOM_SHOWN)
 PANE_CURRENT = "#{?%s,0,#{pane_active}}" % HELD_CONDITION
 PANE_TAB_STYLE = _active_style(PANE_CURRENT)
@@ -963,10 +965,31 @@ class Tmux:
         A target in copy mode shows old history; `send-keys -X cancel` returns
         it to the bottom, so its newest output is visible.
         """
+        return tuple(_chain(self._front_parts(window)))
+
+    def _front_parts(self, window):
+        """The commands of `front_command`, to chain as argv or as one command string."""
         target = self._target(window)
         leave = ("if-shell", "-F", "-t", target, COPY_MODE_CONDITION,
                  shlex.join(["send-keys", "-t", target, "-X", "cancel"]))
-        return tuple(_chain([self.expand_command(window), leave]))
+        return [self.expand_command(window), leave]
+
+    def return_command(self, window):
+        """Card confirmation: `front_command(window)` only while the run pane stays shown.
+
+        Tabs show one window at a time, so the run window keeps the view (None).
+        In split the run pane stays on screen only with the shell hidden (its
+        pane held) and the window not zoomed; tmux checks both when the command
+        runs, so the view the operator has at that moment decides.
+        """
+        if not self.panes:
+            return None
+        command = ("if-shell", "-F", "-t", self.panes[WINDOW_RUN], NOT_ZOOMED_CONDITION,
+                   _chain(self._front_parts(window), quoted=True))
+        if WINDOW_SHELL not in self.panes:
+            return command
+        return ("if-shell", "-F", "-t", self.panes[WINDOW_SHELL], HELD_CONDITION,
+                shlex.join(command))
 
     def _swap(self, source, target):
         """Swap two named panes keeping the active position (`-d`)."""
@@ -1088,7 +1111,17 @@ class Tmux:
 
     def select(self, window):
         """Broker focus (`front_command`); failures are ignored (display only)."""
+        self._display(self.front_command(window))
+
+    def return_focus(self, window):
+        """Broker focus on a card confirmation (`return_command`); nothing in tabs."""
+        command = self.return_command(window)
+        if command:
+            self._display(command)
+
+    def _display(self, command):
+        """Run a display-only tmux command; failures are ignored."""
         try:
-            subprocess.run(self.argv(*self.front_command(window)), capture_output=True)
+            subprocess.run(self.argv(*command), capture_output=True)
         except OSError:
             pass
