@@ -28,7 +28,7 @@ if "new-session" in cmd:
 entry = {"argv": a, "has_tmux_env": "TMUX" in os.environ,
          "env": {k: v for k, v in os.environ.items() if k.startswith("RUN_PI_")}}
 if cmd[0] in ("new-window", "split-window") and "--serve-pane" in cmd[-1]:
-    path = shlex.split(cmd[-1])[-1]
+    path = shlex.split(cmd[-1].split(";")[0])[-1]
     with open(path) as f:
         entry["handoff"] = json.load(f)
     entry["handoff_mode"] = oct(os.stat(path).st_mode & 0o777)
@@ -245,7 +245,8 @@ class LaunchTest(LauncherCase):
         self.assertEqual(handoff["handoff"]["token"], token)
         self.assertFalse(os.path.exists(self.layout().handoff))
         self.assertNotIn(token, read(self.tmux_log).replace(handoff["handoff"]["token"], ""))
-        self.assertEqual(handoff["argv"][-1].split()[-2:], ["--serve-pane", self.layout().handoff])
+        self.assertEqual(shlex.split(handoff["argv"][-1].split(";")[0])[-2:],
+                         ["--serve-pane", self.layout().handoff])
 
     def test_double_dash_runs_wrapper_with_env_only(self):
         wrapper = make_script(os.path.join(self.tmp, "wrap"), WRAPPER)

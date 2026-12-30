@@ -2343,12 +2343,24 @@ class Tmux:
     def argv(self, *args):
         return [self.binary, "-L", self.name] + list(args)
 
+    @staticmethod
+    def _exit_report(command, label):
+        """Shell text: run `command`; on a non-zero status name it and wait for Enter."""
+        return ("%s; rc=$?; if [ $rc -ne 0 ]; then printf '%%s: exited with "
+                "status %%s; press Enter\\n' %s $rc; read -r _; fi"
+                % (shlex.join(command), shlex.quote(label)))
+
     def pane_shell(self, runner, label=DEFAULT_LABEL):
         """Shell text for window 0: run the command, report failure, end the session."""
         kill = shlex.join(self.argv("kill-session", "-t", self.name))
-        return ("%s; rc=$?; if [ $rc -ne 0 ]; then printf '%%s: exited with "
-                "status %%s; press Enter\\n' %s $rc; read -r _; fi; %s"
-                % (shlex.join(runner), shlex.quote(label), kill))
+        return "%s; %s" % (self._exit_report(runner, label), kill)
+
+    def run_shell(self, serve, label=DEFAULT_LABEL):
+        """Shell text for the run pane: keep a failed broker's output until Enter.
+
+        A zero exit (normal shutdown) closes the pane without a prompt.
+        """
+        return self._exit_report(serve, "%s %s" % (label, WINDOW_RUN))
 
     def start_commands(self, runner, serve, cwd, split_ratio=None, shell=None,
                        label=DEFAULT_LABEL):
@@ -2363,7 +2375,8 @@ class Tmux:
         started in `cwd` comes before the run window or pane: `shell` at index 2
         in tabs, the holding window `collapsed` in split, which prints the
         shell pane id, so that id is known before the broker in the run pane
-        starts. `label` names the agent window exit message.
+        starts. `label` names the exit messages of the agent window and of the
+        run pane, which keeps a failed broker's output on screen until Enter.
         """
         print_id = ["-P", "-F", "#{pane_id}"] if split_ratio else []
         # history-limit must be set before the first pane exists, so it shares
@@ -2377,10 +2390,10 @@ class Tmux:
         if split_ratio:
             run = self.argv("split-window", "-h", "-d", "-l", "%d%%" % (100 - split_ratio),
                             "-t", self._window(WINDOW_PI), "-c", cwd, *print_id,
-                            shlex.join(serve))
+                            self.run_shell(serve, label))
         else:
             run = self.argv("new-window", "-d", "-t", "%s:1" % self.name, "-n", WINDOW_RUN,
-                            "-c", cwd, shlex.join(serve))
+                            "-c", cwd, self.run_shell(serve, label))
         cmds = [self.argv(*first)]
         if shell:
             name, index = (WINDOW_HOLD, 1) if split_ratio else (WINDOW_SHELL, 2)

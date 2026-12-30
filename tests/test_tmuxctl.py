@@ -50,6 +50,25 @@ class LabelTextTest(unittest.TestCase):
         first = tmuxctl.Tmux("S1").start_commands(["r"], ["s"], "/w", label="X")[0]
         self.assertEqual(first[-1].count("press Enter\\n' X $rc"), 1)
 
+    def test_run_pane_keeps_failed_broker_output(self):
+        tmux = tmuxctl.Tmux("S1", binary="true")
+        for code, out in ((0, "boom\n"),
+                          (3, "boom\nmy 'agent' run: exited with status 3; press Enter\n")):
+            with self.subTest(code=code):
+                text = tmux.run_shell(["sh", "-c", "echo boom; exit %d" % code], "my 'agent'")
+                proc = subprocess.run(["sh", "-c", text + "; echo closed"], input="\n",
+                                      capture_output=True, text=True)
+                self.assertEqual(proc.stdout, out + "closed\n", msg=proc.stderr)
+        # Without Enter the failed pane waits; read sees end of input here instead.
+        text = tmux.run_shell(["sh", "-c", "exit 1"])
+        proc = subprocess.run(["sh", "-c", text], input="", capture_output=True, text=True)
+        self.assertEqual(proc.stdout, "run-pi run: exited with status 1; press Enter\n",
+                         msg=proc.stderr)
+        for ratio in (None, 70):
+            with self.subTest(ratio=ratio):
+                run = tmux.start_commands(["r"], ["s", "a b"], "/w", ratio, label="X")[1]
+                self.assertEqual(run[-1], tmux.run_shell(["s", "a b"], "X"))
+
     def test_literal_helpers(self):
         self.assertEqual(tmuxctl.format_literal("a#{b}%c"), "a##{b}%c")
         self.assertEqual(tmuxctl.strftime_literal("a#{b}%c"), "a##{b}%%c")
@@ -546,7 +565,7 @@ class SplitLayoutTest(helpers.TmpDirCase):
         self.assertEqual(first[-4:-1], ["-P", "-F", "#{pane_id}"])
         self.assertEqual(second[3:], ["split-window", "-h", "-d", "-l", "30%", "-t",
                                       "run-pi-S1:agent", "-c", "/w", "-P", "-F", "#{pane_id}",
-                                      "serve"])
+                                      tmuxctl.Tmux("S1").run_shell(["serve"])])
         self.assertEqual(select[3:], ["select-window", "-t", "run-pi-S1:agent"])
         tabs = tmuxctl.Tmux("S1").start_commands(["pi"], ["serve"], "/w")
         self.assertNotIn("-P", tabs[0])

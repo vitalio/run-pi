@@ -1,6 +1,7 @@
-### 🎯 [NEXT] B27: Keep the run pane open with its exit status when the broker exits
+### 🔎 [REVIEW] B27: Keep the run pane open with its exit status when the broker exits
 
 > - **Depends on:** `B25`
+> - **Note:** Run pane wraps the broker: non-zero exit prints the status and waits for Enter; zero exit closes the pane
 
 The run window (tabs) and the run pane (split) start the broker with the bare `shlex.join(serve)` command in `Tmux.start_commands` (`src/tmuxctl.py`), without a wrapper like `pane_shell` of the agent window and without `remain-on-exit`. When the broker exits with an error (a traceback, `cannot read launch state`, `cannot start broker`), tmux closes the pane at once and its stderr is lost, so the run window vanishes with no diagnostics. Seen on macOS, where the broker crashes on the first request (see the dependent task).
 
