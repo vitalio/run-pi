@@ -1,4 +1,4 @@
-### 🎯 [NEXT] B29: Hide step interrupt where process start times are unavailable and fail ctl interrupt explicitly
+### 🔵 [WIP] B29: Hide step interrupt where process start times are unavailable and fail ctl interrupt explicitly
 
 > - **Depends on:** `F79`
 
@@ -17,6 +17,26 @@ Acceptance criteria:
 - `README.md` and the `--help` rows (`ctl -s S interrupt`, `interrupt_key`) state that interrupt is hidden on systems without `/proc` and that Ctrl+C in the run pane stops the step there; `tests/test_readme.py` passes.
 - `docs/adr/0002-step-interrupt.md` Consequences records the platform limitation and the Ctrl+C alternative.
 - Verification commands from `AGENTS.md` pass.
+
+- Bump: PATCH
+
+---
+
+### 🎯 [NEXT] F80: Describe the content of the run tool parameters in the tool schema
+
+The `run` tool schema registered in `src/ext/run_tool.js` (`pi.registerTool`) describes its parameters only as "Script to run" and "Failed step to repair (optional)". The model reads these descriptions while filling the arguments, yet they do not say that `script` is raw bash without Markdown fences or heredoc wrappers, or a Python patch on `text` when `fix_target` is set.
+
+- Describe what each field holds, one line per field:
+  - `script`: raw bash without Markdown fences or `RUN_BLOCK`/`RUN_FIX` heredoc wrappers; with `fix_target`, a Python patch on `text`.
+  - `fix_target`: the `<session>/<step>` ref of the step to repair, usually the latest failed step or the latest slot of its fix chain; omitted for normal steps.
+- Do not restate the tool protocol: the full rule stays in run-block (`agents/run-api.md`, delivered through `run --show --system --transport api_tool`).
+- Files: `src/ext/run_tool.js`, `tests/ext_harness.js`, `tests/test_ext.py`, built `run-pi`.
+
+Acceptance criteria:
+- The `script` and `fix_target` descriptions state the field content: raw bash without fences or heredoc wrappers, a Python patch on `text` with `fix_target`, and the `<session>/<step>` ref format.
+- The descriptions carry no protocol rules (one call per turn, step numbering, `DONE`).
+- `tests/ext_harness.js` reports the parameter descriptions and `tests/test_ext.py` asserts these key elements.
+- The verification commands from `AGENTS.md` pass.
 
 - Bump: PATCH
 
