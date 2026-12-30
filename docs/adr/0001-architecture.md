@@ -447,8 +447,10 @@ collapsed shell tab (the bar shows the shell only while it is in use).
 
 ### Security invariants
 
-Socket `0600` in a `0700` dir; `SO_PEERCRED` UID check plus per-launch token
-via `hmac.compare_digest`; strict `ALLOWED_KEYS` per action (reject
+Socket `0600` in a `0700` dir; peer UID check (`SO_PEERCRED` on Linux,
+`LOCAL_PEERCRED` `struct xucred` on macOS; any other platform fails at `bind`,
+a failed lookup rejects only that connection) plus per-launch token via
+`hmac.compare_digest`; strict `ALLOWED_KEYS` per action (reject
 `sandbox`, `workdir`, `approve_cmd`, `config`, cross-session `fix_target`);
 one session per broker; extension uses `sock.setTimeout(0)` (human review may
 take minutes); errors returned with `isError` carry a short message, never a

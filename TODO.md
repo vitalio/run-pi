@@ -1,6 +1,7 @@
-### 🎯 [NEXT] B28: Check the socket peer UID on macOS instead of crashing the broker
+### 🔎 [REVIEW] B28: Check the socket peer UID on macOS instead of crashing the broker
 
 > - **Depends on:** `B27`
+> - **Note:** Peer UID resolved per platform (SO_PEERCRED on Linux, LOCAL_PEERCRED xucred on macOS); unsupported platform fails at bind; failed lookup rejects only that connection; CI test job runs on Ubuntu and macOS
 
 `_peer_uid` in `src/broker.py` reads `socket.SO_PEERCRED`, which exists only on Linux. On macOS the first request (the pending-step query sent on `session_start` by `src/ext/run_tool.js`) raises `AttributeError` in `Broker._handle`, which catches only `OSError`, so the broker exits and the run window disappears. README states install on Linux or macOS; CI runs only `ubuntu-latest`, so the gap is untested.
 

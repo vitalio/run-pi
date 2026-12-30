@@ -2,6 +2,7 @@ import fcntl
 import json
 import os
 import socket
+import struct
 import threading
 import time
 import unittest
@@ -223,6 +224,20 @@ class BrokerTest(BrokerCase):
                         reply = stream.readline()
                 self.assertEqual(json.loads(reply)["error"], "forbidden peer")
         self.assertEqual(self.rows(), [])
+
+    def test_failed_peer_lookup_rejects_only_that_connection(self):
+        self.start()
+        for error in (OSError("gone"), struct.error("short")):
+            with self.subTest(error=type(error).__name__):
+                with mock.patch.object(self.broker, "_peer_uid", side_effect=error):
+                    self.assertEqual(self.call()["error"], "forbidden peer")
+                self.assertEqual(self.call()["outcome"], "ok")
+
+    def test_unsupported_platform_fails_at_bind(self):
+        with mock.patch.object(broker, "peer_uid_reader", return_value=None):
+            with self.assertRaisesRegex(runcli.RunError, "peer UID check is not supported"):
+                self.start()
+        self.assertFalse(os.path.exists(self.sock))
 
     def test_cross_session_fix_target(self):
         self.start()
@@ -566,14 +581,17 @@ class StepPidTest(BrokerCase):
         self.assertFalse(os.path.exists(self.step_pid()))
         return res
 
+    @helpers.requires_proc
     def test_step_pid_while_a_step_succeeds(self):
         self.assertEqual(self.run_recorded("accept")["outcome"], "ok")
 
+    @helpers.requires_proc
     def test_step_pid_while_a_step_fails_without_a_document(self):
         res = self.run_recorded("missing")
         self.assertEqual(res["outcome"], "not-run")
         self.assertIn("--reject", self.rows()[2]["args"])
 
+    @helpers.requires_proc
     def test_interrupted_result_passes_through_unchanged(self):
         res = self.run_recorded("interrupted")
         self.assertEqual((res["outcome"], res["output"]), ("interrupted", "partial\n"))
@@ -1031,6 +1049,44 @@ class AutoLimitTest(BrokerCase):
         open(runcli.sticky_path(self.hold_dir), "w").close()
         self.broker._reset_auto()
         self.assertTrue(self.sticky())
+
+
+class FakeConn:
+    def __init__(self, raw):
+        self.raw = raw
+        self.calls = []
+
+    def getsockopt(self, level, option, size):
+        self.calls.append((level, option, size))
+        return self.raw
+
+
+class PeerUidTest(unittest.TestCase):
+    def test_reader_per_platform(self):
+        for platform, reader in (("linux", broker._linux_peer_uid),
+                                 ("darwin", broker._darwin_peer_uid),
+                                 ("freebsd14", None), ("win32", None)):
+            with self.subTest(platform=platform):
+                self.assertIs(broker.peer_uid_reader(platform), reader)
+
+    def test_linux_ucred_uid(self):
+        conn = FakeConn(struct.pack("3i", 10, 1234, 20))
+        with mock.patch.object(broker.socket, "SO_PEERCRED", 17, create=True):
+            self.assertEqual(broker._linux_peer_uid(conn), 1234)
+        self.assertEqual(conn.calls, [(socket.SOL_SOCKET, 17, struct.calcsize("3i"))])
+
+    def test_darwin_xucred_uid(self):
+        raw = struct.pack(broker.XUCRED_FORMAT, 0, 501, 1, *([20] * 16))
+        conn = FakeConn(raw)
+        self.assertEqual(broker._darwin_peer_uid(conn), 501)
+        self.assertEqual(conn.calls, [(0, 1, len(raw))])
+
+    def test_darwin_rejects_unknown_or_short_xucred(self):
+        with self.assertRaises(OSError):
+            broker._darwin_peer_uid(FakeConn(struct.pack(broker.XUCRED_FORMAT, 7, 501, 0,
+                                                          *([0] * 16))))
+        with self.assertRaises(struct.error):
+            broker._darwin_peer_uid(FakeConn(b"\0\0"))
 
 
 if __name__ == "__main__":

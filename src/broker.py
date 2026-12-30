@@ -5,6 +5,7 @@ import os
 import shutil
 import socket
 import struct
+import sys
 import tempfile
 import threading
 import time
@@ -30,9 +31,40 @@ NOTHING_PENDING = {"ok": True, "step": ""}
 PHASE_GRACE = 1.5
 
 
-def _peer_uid(conn):
-    raw = conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"))
-    return struct.unpack("3i", raw)[1]
+# Linux `struct ucred`: pid, uid, gid.
+UCRED_FORMAT = "3i"
+# macOS <sys/un.h> and <sys/ucred.h>: `SOL_LOCAL` 0, `LOCAL_PEERCRED` 1 and
+# `struct xucred` (u_int cr_version; uid_t cr_uid; short cr_ngroups;
+# gid_t cr_groups[16]); the socket module may not export the constants.
+DARWIN_SOL_LOCAL = getattr(socket, "SOL_LOCAL", 0)
+DARWIN_LOCAL_PEERCRED = getattr(socket, "LOCAL_PEERCRED", 1)
+XUCRED_FORMAT = "IIh16I"
+XUCRED_VERSION = 0
+
+
+def _linux_peer_uid(conn):
+    raw = conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED,
+                          struct.calcsize(UCRED_FORMAT))
+    return struct.unpack(UCRED_FORMAT, raw)[1]
+
+
+def _darwin_peer_uid(conn):
+    raw = conn.getsockopt(DARWIN_SOL_LOCAL, DARWIN_LOCAL_PEERCRED,
+                          struct.calcsize(XUCRED_FORMAT))
+    version, uid = struct.unpack_from("II", raw)
+    if version != XUCRED_VERSION:
+        raise OSError("unsupported xucred version %d" % version)
+    return uid
+
+
+def peer_uid_reader(platform=None):
+    """Peer UID lookup of a connected Unix socket for the platform, or None."""
+    platform = sys.platform if platform is None else platform
+    if platform.startswith("linux"):
+        return _linux_peer_uid
+    if platform == "darwin":
+        return _darwin_peer_uid
+    return None
 
 
 def _read_line(conn):
@@ -134,6 +166,7 @@ class Broker:
         self.startup_attention = startup_attention
         self._states = {}
         self.allowed_uid = os.getuid() if allowed_uid is None else allowed_uid
+        self._peer_uid = None
         self._sock = None
         self._stop = threading.Event()
         self._reopened = False
@@ -142,6 +175,10 @@ class Broker:
 
     # -- socket lifecycle -------------------------------------------------
     def bind(self):
+        reader = peer_uid_reader()
+        if reader is None:
+            raise RunError("peer UID check is not supported on platform %s" % sys.platform)
+        self._peer_uid = reader
         parent = os.path.dirname(self.sock_path)
         if os.stat(parent).st_mode & 0o077:
             raise RunError("socket directory must be mode 0700")
@@ -198,9 +235,14 @@ class Broker:
         # The request is drained before any reply, even for a forbidden peer:
         # closing first races the client's write (EPIPE) and closing with
         # unread data resets the client, so it could miss the rejection.
-        # A forbidden peer's request is read but never parsed.
+        # A forbidden peer's request is read but never parsed; a failed peer
+        # lookup rejects the connection (fail-closed) and the broker goes on.
         try:
-            forbidden = _peer_uid(conn) != self.allowed_uid
+            uid = self._peer_uid(conn)
+        except (OSError, struct.error):
+            uid = None
+        forbidden = uid != self.allowed_uid
+        try:
             conn.settimeout(READ_TIMEOUT)
             raw = _read_line(conn)
         except OSError:

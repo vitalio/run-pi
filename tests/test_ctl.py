@@ -245,6 +245,7 @@ class CtlStateTest(CtlCase):
                 self.assertNotEqual(code, 0)
         self.assertEqual(os.listdir(self.hold_dir), [])
 
+    @helpers.requires_proc
     def test_interrupt_signals_only_the_recorded_pid(self):
         self.assertTrue(runcli.write_step_pid(self.hold_dir, os.getpid()))
         with mock.patch.object(ctl.os, "kill") as kill:
@@ -252,6 +253,7 @@ class CtlStateTest(CtlCase):
         kill.assert_called_once_with(os.getpid(), signal.SIGINT)
         self.assertTrue(os.path.exists(runcli.step_pid_path(self.hold_dir)))
 
+    @helpers.requires_proc
     def test_interrupt_without_a_running_step_sends_nothing(self):
         start = runcli.process_start_time(os.getpid())
         path = runcli.step_pid_path(self.hold_dir)

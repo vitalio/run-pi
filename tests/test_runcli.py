@@ -258,6 +258,7 @@ class RunCliTest(helpers.TmpDirCase):
         for row in rows:
             self.assertNotIn("--confirm", row["args"])
 
+    @helpers.requires_proc
     def test_step_pid_round_trip(self):
         hold = os.path.join(self.tmp, "hold")
         os.makedirs(hold)

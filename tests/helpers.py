@@ -16,6 +16,10 @@ unittest.case.safe_repr = lambda obj, short=True: unittest.util.safe_repr(obj, s
 
 import cli  # noqa: E402
 
+# The step start time (step-pid, ctl interrupt) is read from Linux /proc.
+requires_proc = unittest.skipUnless(os.path.isdir("/proc/self"),
+                                    "needs the Linux /proc process stat")
+
 
 def run_cli(argv, env=None, stdin=None):
     """Run cli.main in-process; return (code, stdout, stderr)."""
