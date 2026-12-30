@@ -24,6 +24,8 @@ Acceptance criteria:
 
 ### 🎯 [NEXT] F80: Describe the content of the run tool parameters in the tool schema
 
+> - **Depends on:** `B29`
+
 The `run` tool schema registered in `src/ext/run_tool.js` (`pi.registerTool`) describes its parameters only as "Script to run" and "Failed step to repair (optional)". The model reads these descriptions while filling the arguments, yet they do not say that `script` is raw bash without Markdown fences or heredoc wrappers, or a Python patch on `text` when `fix_target` is set.
 
 - Describe what each field holds, one line per field:
@@ -153,6 +155,8 @@ Outcome: an ADR in `docs/adr/` with the agreed contract and follow-up tasks.
 ---
 
 ### ⚪ [NEW] B30: Count the waiting-card badge and longer hold texts in the compact status threshold
+
+> - **Depends on:** `B29`
 
 Problem: compact_threshold in src/tmuxctl.py reserves only state_reserve_text (auto, HOLD and an hour-long wait clock), while status-right also draws the waiting-card badge (_waiting_card, such as ' run: confirm ') before the hints, and hold_text can print longer states ('HOLD all (auto limit reached)', 'HOLD | auto N left'). Evidence: the reserve string in state_reserve_text against _waiting_card and hold_text in src/ctl.py. Impact: on a client slightly wider than the threshold, while a card waits or a long hold state shows, the full key hints are still cut, the case the compact mode exists to avoid.
 - Bump: PATCH
