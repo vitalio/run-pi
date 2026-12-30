@@ -401,12 +401,17 @@ class Broker:
 
         Only the request marker and the hint highlight go; the hold file
         stays until `_hold_release`, so the rest of the step is held as before.
+        The removal and the hint update run under `pause_lock`, so a
+        concurrent `ctl hold` cannot apply its hint out of order with them.
+        A marker already gone leaves the hint untouched.
         """
-        try:
-            os.unlink(pause_path(self._hold_dir()))
-        except FileNotFoundError:
-            return
-        self.mark_pause(False)
+        hold_dir = self._hold_dir()
+        with pause_lock(hold_dir):
+            try:
+                os.unlink(pause_path(hold_dir))
+            except FileNotFoundError:
+                return
+            self.mark_pause(False)
 
     def run_step(self, request):
         tmp = tempfile.mkdtemp(prefix="step-", dir=self.work_dir)

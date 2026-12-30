@@ -520,10 +520,10 @@ def pause_path(hold_dir):
 def pause_lock(hold_dir):
     """Hold the exclusive lock that serializes pause marker updates.
 
-    The broker and `ctl hold` read and rewrite or remove the marker only
-    under this lock, so one never acts on a state the other changed in
-    between. The lock is a `flock` on the hold directory itself and leaves
-    no file behind.
+    The broker and `ctl hold` read and rewrite or remove the marker, and
+    apply the matching hint highlight, only under this lock, so one never
+    acts on a state the other changed in between. The lock is a `flock` on
+    the hold directory itself and leaves no file behind.
     """
     fd = os.open(hold_dir, os.O_RDONLY)
     try:
@@ -1631,12 +1631,17 @@ class Broker:
 
         Only the request marker and the hint highlight go; the hold file
         stays until `_hold_release`, so the rest of the step is held as before.
+        The removal and the hint update run under `pause_lock`, so a
+        concurrent `ctl hold` cannot apply its hint out of order with them.
+        A marker already gone leaves the hint untouched.
         """
-        try:
-            os.unlink(pause_path(self._hold_dir()))
-        except FileNotFoundError:
-            return
-        self.mark_pause(False)
+        hold_dir = self._hold_dir()
+        with pause_lock(hold_dir):
+            try:
+                os.unlink(pause_path(hold_dir))
+            except FileNotFoundError:
+                return
+            self.mark_pause(False)
 
     def run_step(self, request):
         tmp = tempfile.mkdtemp(prefix="step-", dir=self.work_dir)
@@ -3368,11 +3373,12 @@ def set_hold(hold_dir, tmux):
     it once the end card waits or the step ends. A served request is kept:
     the pause applies until then. The marker records whether the request
     created the hold file, so a cancel keeps a hold that sticky or an
-    earlier, served request owns.
+    earlier, served request owns. The hint is marked under `pause_lock`
+    with the marker change, so it never lags behind a later transition.
     """
     with pause_lock(hold_dir):
         state = _toggle_pause(hold_dir)
-    tmux.mark_pause(state)
+        tmux.mark_pause(state)
     return state
 
 

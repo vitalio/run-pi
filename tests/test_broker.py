@@ -1,3 +1,4 @@
+import fcntl
 import json
 import os
 import socket
@@ -398,6 +399,34 @@ class HoldLifecycleTest(BrokerCase):
     def pause_marker(self):
         with open(runcli.pause_path(self.hold_dir)) as handle:
             return handle.read()
+
+    def pause_lock_held(self):
+        fd = os.open(self.hold_dir, os.O_RDONLY)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
+        finally:
+            os.close(fd)
+        return False
+
+    def test_pause_hint_is_marked_under_the_pause_lock(self):
+        self.start()
+        self.assertFalse(self.pause_lock_held())
+        held = []
+        tmux = mock.Mock()
+        tmux.mark_pause.side_effect = lambda on: held.append((on, self.pause_lock_held()))
+        self.assertTrue(ctl.set_hold(self.hold_dir, tmux))
+        self.assertFalse(ctl.set_hold(self.hold_dir, tmux))
+        self.assertEqual(held, [(True, True), (False, True)])
+        self.broker.mark_pause = lambda on: held.append((on, self.pause_lock_held()))
+        self.broker._pause_served()
+        self.assertEqual(len(held), 2)
+        self.request_pause()
+        self.broker._pause_served()
+        self.assertEqual(held[2:], [(False, True)])
+        self.assertFalse(os.path.exists(runcli.pause_path(self.hold_dir)))
+        self.assertFalse(self.pause_lock_held())
 
     def test_pause_request_stays_from_start_card_to_end_card(self):
         self.start()

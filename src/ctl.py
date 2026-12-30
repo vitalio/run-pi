@@ -53,11 +53,12 @@ def set_hold(hold_dir, tmux):
     it once the end card waits or the step ends. A served request is kept:
     the pause applies until then. The marker records whether the request
     created the hold file, so a cancel keeps a hold that sticky or an
-    earlier, served request owns.
+    earlier, served request owns. The hint is marked under `pause_lock`
+    with the marker change, so it never lags behind a later transition.
     """
     with pause_lock(hold_dir):
         state = _toggle_pause(hold_dir)
-    tmux.mark_pause(state)
+        tmux.mark_pause(state)
     return state
 
 

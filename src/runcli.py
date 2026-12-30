@@ -69,10 +69,10 @@ def pause_path(hold_dir):
 def pause_lock(hold_dir):
     """Hold the exclusive lock that serializes pause marker updates.
 
-    The broker and `ctl hold` read and rewrite or remove the marker only
-    under this lock, so one never acts on a state the other changed in
-    between. The lock is a `flock` on the hold directory itself and leaves
-    no file behind.
+    The broker and `ctl hold` read and rewrite or remove the marker, and
+    apply the matching hint highlight, only under this lock, so one never
+    acts on a state the other changed in between. The lock is a `flock` on
+    the hold directory itself and leaves no file behind.
     """
     fd = os.open(hold_dir, os.O_RDONLY)
     try:
