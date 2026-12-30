@@ -1,23 +1,3 @@
-### 🔎 [REVIEW] B28: Check the socket peer UID on macOS instead of crashing the broker
-
-> - **Depends on:** `B27`
-> - **Note:** Peer UID resolved per platform (SO_PEERCRED on Linux, LOCAL_PEERCRED xucred on macOS); unsupported platform fails at bind; failed lookup rejects only that connection; CI test job runs on Ubuntu and macOS
-
-`_peer_uid` in `src/broker.py` reads `socket.SO_PEERCRED`, which exists only on Linux. On macOS the first request (the pending-step query sent on `session_start` by `src/ext/run_tool.js`) raises `AttributeError` in `Broker._handle`, which catches only `OSError`, so the broker exits and the run window disappears. README states install on Linux or macOS; CI runs only `ubuntu-latest`, so the gap is untested.
-
-Fix: resolve the peer UID per platform: `SO_PEERCRED` on Linux, `LOCAL_PEERCRED` at level `SOL_LOCAL` with `struct xucred` on macOS (whether the Python `socket` module exposes these constants on macOS is not verified). The check stays fail-closed per the socket security invariants in `AGENTS.md`: on a platform without a supported method the broker refuses to start with a clear error at `bind`, and a failing peer lookup on one connection rejects that connection without ending the broker. Check that the `/proc` readers (controlling terminal in `src/launcher.py`, process start time in `src/runcli.py`) degrade without errors on macOS.
-
-Affected: `_peer_uid`, `Broker.bind`, `Broker._handle` in `src/broker.py`; the `/proc` readers in `src/launcher.py` and `src/runcli.py` if they fail on macOS; tests in `tests/test_broker.py`; the `test` job of `.github/workflows/ci.yml` (OS matrix `[ubuntu-latest, macos-latest]`); `docs/adr/0001-architecture.md` if it names only `SO_PEERCRED`.
-
-Acceptance criteria:
-- On macOS the broker serves requests from the same UID and rejects other UIDs with `forbidden peer`; on Linux the behavior is unchanged.
-- A peer lookup error rejects the connection and the broker keeps serving; an unsupported platform fails at `bind` with a clear message.
-- The CI `test` job runs on `ubuntu-latest` and `macos-latest`; Linux-only tests are skipped on macOS with a stated reason; the unit tests and checks from `AGENTS.md` pass.
-
-- Bump: PATCH
-
----
-
 ### 🎯 [NEXT] F79: Show only the menu key hint on a narrow window and make the menu mirror every key
 
 > - **Depends on:** `B28`
@@ -152,3 +132,11 @@ Open questions to settle:
 - How it relates to the dashboard idea and to the `ALLOWED_KEYS` rules in `src/protocol.py`.
 
 Outcome: an ADR in `docs/adr/` with the agreed contract and follow-up tasks.
+
+---
+
+### ⚪ [NEW] B29: Report step interrupt as unavailable on macOS instead of silently doing nothing
+
+`process_start_time` in `src/runcli.py` reads only `/proc/<pid>/stat`, so on macOS it returns `None`: `write_step_pid` (called from `src/broker.py`) records nothing and `interrupt_step` in `src/ctl.py` always returns `False`. The interrupt key and `run-pi ctl interrupt` therefore never reach a running step on macOS and look like "no running step" to the user. README states install on Linux or macOS; the related tests are skipped there through `helpers.requires_proc`, so the gap is untested.
+
+- Bump: PATCH

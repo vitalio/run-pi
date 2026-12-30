@@ -1,3 +1,23 @@
+### ✅ [DONE] B28: Check the socket peer UID on macOS instead of crashing the broker
+
+> - **Depends on:** `B27`
+> - **Note:** 2026-12-30, Review pass: per-platform peer UID (SO_PEERCRED / LOCAL_PEERCRED xucred) with fail-closed lookup and bind-time refusal on unsupported platforms; unit tests for readers, lookup errors and bind; CI matrix ubuntu+macos with /proc-only tests skipped; ADR updated; 528 tests, shellcheck, build check pass locally (macOS CI first runs on this push)
+
+`_peer_uid` in `src/broker.py` reads `socket.SO_PEERCRED`, which exists only on Linux. On macOS the first request (the pending-step query sent on `session_start` by `src/ext/run_tool.js`) raises `AttributeError` in `Broker._handle`, which catches only `OSError`, so the broker exits and the run window disappears. README states install on Linux or macOS; CI runs only `ubuntu-latest`, so the gap is untested.
+
+Fix: resolve the peer UID per platform: `SO_PEERCRED` on Linux, `LOCAL_PEERCRED` at level `SOL_LOCAL` with `struct xucred` on macOS (whether the Python `socket` module exposes these constants on macOS is not verified). The check stays fail-closed per the socket security invariants in `AGENTS.md`: on a platform without a supported method the broker refuses to start with a clear error at `bind`, and a failing peer lookup on one connection rejects that connection without ending the broker. Check that the `/proc` readers (controlling terminal in `src/launcher.py`, process start time in `src/runcli.py`) degrade without errors on macOS.
+
+Affected: `_peer_uid`, `Broker.bind`, `Broker._handle` in `src/broker.py`; the `/proc` readers in `src/launcher.py` and `src/runcli.py` if they fail on macOS; tests in `tests/test_broker.py`; the `test` job of `.github/workflows/ci.yml` (OS matrix `[ubuntu-latest, macos-latest]`); `docs/adr/0001-architecture.md` if it names only `SO_PEERCRED`.
+
+Acceptance criteria:
+- On macOS the broker serves requests from the same UID and rejects other UIDs with `forbidden peer`; on Linux the behavior is unchanged.
+- A peer lookup error rejects the connection and the broker keeps serving; an unsupported platform fails at `bind` with a clear message.
+- The CI `test` job runs on `ubuntu-latest` and `macos-latest`; Linux-only tests are skipped on macOS with a stated reason; the unit tests and checks from `AGENTS.md` pass.
+
+- Bump: PATCH
+
+---
+
 ### ✅ [DONE] B27: Keep the run pane open with its exit status when the broker exits
 
 > - **Depends on:** `B25`
@@ -386,32 +406,7 @@ Acceptance criteria:
 
 ---
 
-### ✅ [DONE] F69: Show help and settings in a scrollable, closable, styled popup
-
-> - **Depends on:** `F67`
-> - **Note:** 2026-12-29, review passed: popups page via less -R with margins, palette styles, close hint; Enter fallback; pipe output unchanged; 456 tests pass. Released as MINOR.
-
-Problem: the help and settings popups (`display-popup -E` with `CLOSE_PROMPT` in `src/tmuxctl.py`) print their text once and wait in `read -r _`: typed characters show up, the text does not scroll, only Enter closes the popup, nothing says how to leave, and the text from `ctl_help_text` (`src/ctl.py`) has no margins or formatting.
-
-Agreed:
-- Both popups (help and settings) share one viewer.
-- The text is rendered in a light Markdown style by run-pi itself, without a new dependency: headings in the palette accent, key names in the cyan of the key hint highlight (`F67`), key/description rows aligned, a margin on every side inside the popup. Colors come from the existing palette constants in `src/tmuxctl.py`, none are duplicated.
-- Pager: `less -R`; scrolling by arrows, PgUp/PgDn and the mouse wheel; typed characters are not echoed. The popup closes with `q`; Esc is not required (a live check found no way to bind Esc to quit in `less` 590 without breaking scrolling). The pager must not exit by itself on a short text.
-- The way out is always visible: the bottom line of the pager (the `less` prompt) reads like `q close | arrows, PgUp/PgDn, wheel scroll`, styled with the palette; verify live that the prompt option shows it in the installed `less`.
-- Without `less` in `PATH` the popup falls back to the plain output with a line `Press Enter to close`, as today (the script view treats `pygmentize` as optional the same way).
-
-Check first (live, installed `less` and tmux 3.4): that the mouse wheel scrolls inside the popup and that the custom prompt line shows the close hint.
-
-Affected: `CLOSE_PROMPT` and the help and settings popup commands in `src/tmuxctl.py` (both places that build them), `ctl_help_text` and the `config` output path in `src/ctl.py`, README (help and menu sections), tests in `tests/test_ctl.py` and `tests/test_tmuxctl.py`.
-
-Acceptance criteria:
-- The help and settings popups scroll, close on `q`, show no typed characters and tell how to close and scroll on their bottom line.
-- Text has margins on all sides and Markdown-style headings and key names; with `NO_COLOR` set or without a TTY the plain text stays readable and unchanged in content.
-- Without `less` the popups still open and close with Enter.
-- `ctl help` and `config` keep printing the same content to a pipe; README describes the viewer and the close key; the repository verification commands and the test suite pass.
-
----
-
+- ✅ [DONE] F69: Show help and settings in a scrollable, closable, styled popup — *2026-12-29, review passed: popups page via less -R with margins, palette styles, close hint; Enter fallback; pipe output unchanged; 456 tests pass. Released as MINOR.* · depends: `F67`
 - ✅ [DONE] F67: Highlight active lock, zoom, shell and pause words in the key hint — *2026-12-29, Review passed: all words highlight while their state holds, padding keeps highlights apart, launch hint unchanged, socket protocol unchanged, tests pass; released v0.37.0* · depends: `F65`
 - ✅ [DONE] B19: A click on a pane title in split does not select the pane — *2026-12-29, review passed: operator decision applied, README documents the tmux 3.4 limitation; tests and build check pass; docs-only, no release*
 - ✅ [DONE] F65: Show the shell tab only while the shell is open — *2026-12-29, review passed: tests, build check, live tmux tab check ok*
