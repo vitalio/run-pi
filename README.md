@@ -96,6 +96,7 @@ run-pi --update --check
 | --- | --- |
 | `-s, --session SESSION` | Bind an existing run-block session (active, completed, or archived; the first tool call reopens a completed one, asking first only when auto_reopen is off). Without it, a bundle on stdin starts a new session, and a terminal on stdin starts a rule-only session. |
 | `--start-only` | Start a new session as a launch without -s would, print one JSON line on stdout (see [Exit codes](#exit-codes)) and exit without opening tmux; then launch `run-pi -s SESSION`. Takes the setting flags and RUN_PI_CONFIG; not with -s, -n, -- CMD..., --update or --uninstall (exit 2). The stdout of run goes to stderr. |
+| `-p, --prompt TEXT` | Text passed to 'run --start' as --prompt; run embeds it in the started session bundle (===== Prompt =====). Repeatable, passed in order, must not be empty; only where a session is started (a launch without -s, --start-only), with -s exit 2. No config key. |
 | `-m, --model MODEL` | Model name (config: model). |
 | `-t, --thinking LEVEL` | Thinking level: off, minimal, low, medium, high, xhigh (config: thinking). |
 | `-e, --extension PATH` | Extra pi extension; repeatable. Replaces config 'extensions'. |

@@ -384,21 +384,24 @@ class RunCli:
             raise RunError("run failed: %s" % (_short(proc.stderr) or proc.returncode))
         return proc.stdout
 
-    def start(self, bundle, stdout=None):
+    def start(self, bundle, stdout=None, prompts=()):
         """Start a session: card on the TTY, document via --json-out.
 
         A `bundle` of None leaves stdin inherited (the terminal), so `run`
         starts a rule-only session.
 
         `--confirm` makes the card ask to continue or cancel (cancel: RunCancelled).
+        Each text in `prompts` follows as `--prompt TEXT`, in order.
         `stdout` is the stdout of `run` (None: inherited). A failure carries
         the session name in `session` whenever `run` returned one.
         """
         with tempfile.TemporaryDirectory(prefix="run-pi-start-") as tmp:
             path = os.path.join(tmp, "start.json")
             try:
-                subprocess.run([self.run_bin, "--start", "--confirm", "--json-out", path],
-                               input=bundle, stdout=stdout, env=self.env, text=True)
+                argv = [self.run_bin, "--start", "--confirm", "--json-out", path]
+                for text in prompts:
+                    argv += ["--prompt", text]
+                subprocess.run(argv, input=bundle, stdout=stdout, env=self.env, text=True)
             except OSError:
                 raise RunError("cannot execute run")
             try:

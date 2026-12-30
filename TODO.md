@@ -1,4 +1,6 @@
-### 🎯 [NEXT] F78: Add a repeatable --prompt/-p flag passed to run
+### 🔎 [REVIEW] F78: Add a repeatable --prompt/-p flag passed to run
+
+> - **Note:** Repeatable -p/--prompt passed to run --start for launch without -s and --start-only; usage error with -s or empty text
 
 Add `-p, --prompt TEXT` to run-pi as `run-block` has it: repeatable, each text goes to `run --start` as `--prompt` and `run` embeds it in the started session bundle (`===== Prompt =====`). run-pi only passes the texts through, interprets nothing, and adds no preset or role name. Flag only, no config key (the text belongs to one launch). It applies where a session is started: `launch` without a name and `start-only` (`docs/adr/0004-start-only.md`); with an existing session (`-s`) it is a usage error.
 

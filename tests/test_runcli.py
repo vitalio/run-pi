@@ -189,6 +189,20 @@ class RunCliTest(helpers.TmpDirCase):
             (row,) = [json.loads(line) for line in handle]
         self.assertEqual(row["args"][:3], ["--start", "--confirm", "--json-out"])
 
+    def test_start_passes_prompts_in_order(self):
+        run = helpers.make_fake_run(self.tmp)
+        log = os.path.join(self.tmp, "log")
+        base = {"FAKE_RUN_LOG": log, "FAKE_RUN_START_SESSION": "N1"}
+        cli = runcli.RunCli(self.settings(), base, run_bin=run)
+        self.assertEqual(cli.start("b", prompts=["A", "B c"]), "N1")
+        self.assertEqual(cli.start("b"), "N1")
+        with open(log) as handle:
+            with_prompts, plain = [json.loads(line)["args"] for line in handle]
+        self.assertEqual(with_prompts[:3], ["--start", "--confirm", "--json-out"])
+        self.assertEqual(with_prompts[4:], ["--prompt", "A", "--prompt", "B c"])
+        self.assertEqual(plain[:3], ["--start", "--confirm", "--json-out"])
+        self.assertEqual(len(plain), 4)
+
     def test_start_failures(self):
         run = helpers.make_fake_run(self.tmp)
         log = os.path.join(self.tmp, "log")

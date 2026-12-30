@@ -748,12 +748,35 @@ class SessionFlowTest(LauncherCase):
         self.assertEqual(rows[1]["args"][:2], ["--show", "R1"])
         self.assertTrue(os.path.isdir(os.path.join(self.state, "R1", "ro")))
 
-    def start_only(self, bundle="b"):
+    def test_launch_passes_prompts_to_the_start(self):
+        self.env["FAKE_RUN_START_SESSION"] = "N1"
+        with contextlib.redirect_stdout(io.StringIO()):
+            code = launcher.launch(self.settings, None, None, self.env, run_bin=self.run_bin,
+                                   pi_bin=self.pi, tmux_bin=self.tmux, serve_argv=["serve"],
+                                   bundle="b", prompts=["A", "B"])
+        self.assertEqual(code, 0)
+        rows = self.run_log()
+        self.assertEqual(rows[0]["args"][4:], ["--prompt", "A", "--prompt", "B"])
+        self.assertNotIn("--prompt", rows[1]["args"])
+
+    def test_bound_launch_rejects_prompts(self):
+        with self.assertRaisesRegex(launcher.LauncherError, "--prompt cannot be combined"):
+            launcher.launch(self.settings, "S1", None, self.env, run_bin=self.run_bin,
+                            pi_bin=self.pi, tmux_bin=self.tmux, prompts=["A"])
+        self.assertEqual(self.run_log(), [])
+
+    def test_start_only_passes_prompts_to_the_start(self):
+        self.env["FAKE_RUN_START_SESSION"] = "N1"
+        self.assertEqual(self.start_only(prompts=["A", "B"])[0], "N1")
+        (row,) = self.run_log()
+        self.assertEqual(row["args"][4:], ["--prompt", "A", "--prompt", "B"])
+
+    def start_only(self, bundle="b", prompts=()):
         """Run launcher.start_only with stderr on a real file; return (session, stderr)."""
         with tempfile.TemporaryFile("w+") as err:
             with contextlib.redirect_stderr(err):
                 session = launcher.start_only(self.settings, self.env, bundle,
-                                              run_bin=self.run_bin)
+                                              run_bin=self.run_bin, prompts=prompts)
             err.seek(0)
             return session, err.read()
 

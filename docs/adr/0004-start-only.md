@@ -29,6 +29,10 @@ the ones run-pi creates.
   `--uninstall`: a usage error, exit 2.
 - A bundle on stdin starts a session from the bundle; a terminal on stdin
   starts a rule-only session, as a normal launch does.
+- Repeatable `-p/--prompt TEXT` texts reach `run --start` as `--prompt`
+  in order, as in a launch without `-s`; run-pi interprets none of them.
+  They belong to one start, so they have no config key, and with `-s` they
+  are a usage error (exit 2).
 
 ### One start path
 

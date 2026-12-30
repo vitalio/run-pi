@@ -62,6 +62,10 @@ _OPTIONS = [
      "line on stdout (see Exit codes) and exit without opening tmux; then launch with "
      "-s SESSION. Takes the setting flags and the config file; not with -s, -n, "
      "-- CMD..., --update or --uninstall (exit 2). The stdout of run goes to stderr."),
+    ("-p, --prompt TEXT", "Text passed to 'run --start' as --prompt; run embeds it in "
+     "the started session bundle (===== Prompt =====). Repeatable, passed in order, "
+     "must not be empty; only where a session is started (a launch without -s, "
+     "--start-only), with -s exit 2. No config key."),
     ("-m, --model MODEL", "Model name (config: model)."),
     ("-t, --thinking LEVEL", "Thinking level: off, minimal, low, medium, high, xhigh "
      "(config: thinking)."),
@@ -258,6 +262,7 @@ class _Parser(argparse.ArgumentParser):
 def _build_parser():
     p = _Parser(prog=PROG, add_help=False)
     p.add_argument("-s", "--session")
+    p.add_argument("-p", "--prompt", action="append")
     p.add_argument("-m", "--model")
     p.add_argument("-t", "--thinking")
     p.add_argument("-e", "--extension", action="append")
@@ -297,9 +302,20 @@ def parse_args(argv):
         raise ConfigError("unexpected argument: %s" % extra[0])
     if ns.session is not None and not ns.session.strip():
         raise ConfigError("--session must not be empty")
+    _check_prompts(ns)
     _check_start_only(ns, cmd)
     _check_self_flags(ns, cmd)
     return ns, cmd
+
+
+def _check_prompts(ns):
+    """`-p` texts go only to a session start (docs/adr/0004-start-only.md)."""
+    if not ns.prompt:
+        return
+    if any(not text.strip() for text in ns.prompt):
+        raise ConfigError("--prompt must not be empty")
+    if ns.session is not None:
+        raise ConfigError("--prompt cannot be combined with -s/--session")
 
 
 def _check_start_only(ns, cmd):
@@ -349,8 +365,8 @@ def flag_values(ns):
 
 
 # Parsed options that are not settings; `run-pi config` rejects them.
-_NOT_SETTINGS = ("session", "start_only", "dry_run", "update", "uninstall", "check", "force",
-                 "purge", "version")
+_NOT_SETTINGS = ("session", "prompt", "start_only", "dry_run", "update", "uninstall", "check",
+                 "force", "purge", "version")
 
 
 def _print_config(argv, env):
@@ -426,10 +442,13 @@ def main(argv=None, env=None, stdin=None):
         return 2
     try:
         bundle = None if ns.session is not None else _read_bundle(stdin)
+        prompts = list(ns.prompt or ())
         if ns.start_only:
-            _print_result({"ok": True, "session": start_only(settings, env, bundle)})
+            session = start_only(settings, env, bundle, prompts=prompts)
+            _print_result({"ok": True, "session": session})
             return 0
-        return launch(settings, ns.session, cmd, env, dry_run=ns.dry_run, bundle=bundle)
+        return launch(settings, ns.session, cmd, env, dry_run=ns.dry_run, bundle=bundle,
+                      prompts=prompts)
     except RunCancelled as exc:
         print("%s: session start cancelled" % PROG, file=sys.stderr)
         return _start_failed(ns, 130, "cancelled", exc)

@@ -290,22 +290,23 @@ def _pack_completed(layout, runcli):
               file=sys.stderr)
 
 
-def start_session(runcli, bundle, stdout=None):
+def start_session(runcli, bundle, stdout=None, prompts=()):
     """Start a new run-block session; return (session name, open terminal).
 
     The one start step of `launch` and `start_only`: the terminal is opened
     before `run --start --confirm` shows its card and stays open for the
-    caller; it is closed here when the start fails. `stdout` goes to `run`.
+    caller; it is closed here when the start fails. `stdout` goes to `run`,
+    `prompts` to `run --start` as `--prompt` texts.
     """
     tty = open_tty()
     try:
-        return runcli.start(bundle, stdout=stdout), tty
+        return runcli.start(bundle, stdout=stdout, prompts=prompts), tty
     except BaseException:
         tty.close()
         raise
 
 
-def start_only(settings, env, bundle, run_bin="run"):
+def start_only(settings, env, bundle, run_bin="run", prompts=()):
     """Start a new session as `launch` without a name does; open no tmux.
 
     The stdout of `run` goes to stderr, so the stdout of run-pi carries only
@@ -313,19 +314,22 @@ def start_only(settings, env, bundle, run_bin="run"):
     """
     runcli = RunCli(settings, env, run_bin=resolve_bin(run_bin, env))
     sys.stderr.flush()
-    session, tty = start_session(runcli, bundle, stdout=sys.stderr)
+    session, tty = start_session(runcli, bundle, stdout=sys.stderr, prompts=prompts)
     tty.close()
     return session
 
 
 def launch(settings, session, cmd, env, dry_run=False, run_bin="run", pi_bin="pi",
-           tmux_bin="tmux", serve_argv=None, out=None, bundle=None):
+           tmux_bin="tmux", serve_argv=None, out=None, bundle=None, prompts=()):
     """Start both tmux windows and attach; return the exit code of the attach.
 
     Without a session name, a new run-block session is started first: from
-    `bundle`, or a rule-only one when `bundle` is None (stdin is the terminal).
+    `bundle`, or a rule-only one when `bundle` is None (stdin is the terminal),
+    with `prompts` passed to `run --start`; a bound session takes none.
     """
     out = out or sys.stdout
+    if session is not None and prompts:
+        raise LauncherError("--prompt cannot be combined with -s/--session")
     if session is None and dry_run:
         raise LauncherError("--dry-run needs -s SESSION")
     if not dry_run:
@@ -337,7 +341,7 @@ def launch(settings, session, cmd, env, dry_run=False, run_bin="run", pi_bin="pi
         pi_bin = resolve_bin(pi_bin, env)
     runcli = RunCli(settings, env, run_bin=run_bin)
     if session is None:
-        session, tty = start_session(runcli, bundle)
+        session, tty = start_session(runcli, bundle, prompts=prompts)
     elif not dry_run:
         tty = open_tty()
     else:

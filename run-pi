@@ -835,21 +835,24 @@ class RunCli:
             raise RunError("run failed: %s" % (_short(proc.stderr) or proc.returncode))
         return proc.stdout
 
-    def start(self, bundle, stdout=None):
+    def start(self, bundle, stdout=None, prompts=()):
         """Start a session: card on the TTY, document via --json-out.
 
         A `bundle` of None leaves stdin inherited (the terminal), so `run`
         starts a rule-only session.
 
         `--confirm` makes the card ask to continue or cancel (cancel: RunCancelled).
+        Each text in `prompts` follows as `--prompt TEXT`, in order.
         `stdout` is the stdout of `run` (None: inherited). A failure carries
         the session name in `session` whenever `run` returned one.
         """
         with tempfile.TemporaryDirectory(prefix="run-pi-start-") as tmp:
             path = os.path.join(tmp, "start.json")
             try:
-                subprocess.run([self.run_bin, "--start", "--confirm", "--json-out", path],
-                               input=bundle, stdout=stdout, env=self.env, text=True)
+                argv = [self.run_bin, "--start", "--confirm", "--json-out", path]
+                for text in prompts:
+                    argv += ["--prompt", text]
+                subprocess.run(argv, input=bundle, stdout=stdout, env=self.env, text=True)
             except OSError:
                 raise RunError("cannot execute run")
             try:
@@ -3137,22 +3140,23 @@ def _pack_completed(layout, runcli):
               file=sys.stderr)
 
 
-def start_session(runcli, bundle, stdout=None):
+def start_session(runcli, bundle, stdout=None, prompts=()):
     """Start a new run-block session; return (session name, open terminal).
 
     The one start step of `launch` and `start_only`: the terminal is opened
     before `run --start --confirm` shows its card and stays open for the
-    caller; it is closed here when the start fails. `stdout` goes to `run`.
+    caller; it is closed here when the start fails. `stdout` goes to `run`,
+    `prompts` to `run --start` as `--prompt` texts.
     """
     tty = open_tty()
     try:
-        return runcli.start(bundle, stdout=stdout), tty
+        return runcli.start(bundle, stdout=stdout, prompts=prompts), tty
     except BaseException:
         tty.close()
         raise
 
 
-def start_only(settings, env, bundle, run_bin="run"):
+def start_only(settings, env, bundle, run_bin="run", prompts=()):
     """Start a new session as `launch` without a name does; open no tmux.
 
     The stdout of `run` goes to stderr, so the stdout of run-pi carries only
@@ -3160,19 +3164,22 @@ def start_only(settings, env, bundle, run_bin="run"):
     """
     runcli = RunCli(settings, env, run_bin=resolve_bin(run_bin, env))
     sys.stderr.flush()
-    session, tty = start_session(runcli, bundle, stdout=sys.stderr)
+    session, tty = start_session(runcli, bundle, stdout=sys.stderr, prompts=prompts)
     tty.close()
     return session
 
 
 def launch(settings, session, cmd, env, dry_run=False, run_bin="run", pi_bin="pi",
-           tmux_bin="tmux", serve_argv=None, out=None, bundle=None):
+           tmux_bin="tmux", serve_argv=None, out=None, bundle=None, prompts=()):
     """Start both tmux windows and attach; return the exit code of the attach.
 
     Without a session name, a new run-block session is started first: from
-    `bundle`, or a rule-only one when `bundle` is None (stdin is the terminal).
+    `bundle`, or a rule-only one when `bundle` is None (stdin is the terminal),
+    with `prompts` passed to `run --start`; a bound session takes none.
     """
     out = out or sys.stdout
+    if session is not None and prompts:
+        raise LauncherError("--prompt cannot be combined with -s/--session")
     if session is None and dry_run:
         raise LauncherError("--dry-run needs -s SESSION")
     if not dry_run:
@@ -3184,7 +3191,7 @@ def launch(settings, session, cmd, env, dry_run=False, run_bin="run", pi_bin="pi
         pi_bin = resolve_bin(pi_bin, env)
     runcli = RunCli(settings, env, run_bin=run_bin)
     if session is None:
-        session, tty = start_session(runcli, bundle)
+        session, tty = start_session(runcli, bundle, prompts=prompts)
     elif not dry_run:
         tty = open_tty()
     else:
@@ -3908,6 +3915,10 @@ _OPTIONS = [
      "line on stdout (see Exit codes) and exit without opening tmux; then launch with "
      "-s SESSION. Takes the setting flags and the config file; not with -s, -n, "
      "-- CMD..., --update or --uninstall (exit 2). The stdout of run goes to stderr."),
+    ("-p, --prompt TEXT", "Text passed to 'run --start' as --prompt; run embeds it in "
+     "the started session bundle (===== Prompt =====). Repeatable, passed in order, "
+     "must not be empty; only where a session is started (a launch without -s, "
+     "--start-only), with -s exit 2. No config key."),
     ("-m, --model MODEL", "Model name (config: model)."),
     ("-t, --thinking LEVEL", "Thinking level: off, minimal, low, medium, high, xhigh "
      "(config: thinking)."),
@@ -4104,6 +4115,7 @@ class _Parser(argparse.ArgumentParser):
 def _build_parser():
     p = _Parser(prog=PROG, add_help=False)
     p.add_argument("-s", "--session")
+    p.add_argument("-p", "--prompt", action="append")
     p.add_argument("-m", "--model")
     p.add_argument("-t", "--thinking")
     p.add_argument("-e", "--extension", action="append")
@@ -4143,9 +4155,20 @@ def parse_args(argv):
         raise ConfigError("unexpected argument: %s" % extra[0])
     if ns.session is not None and not ns.session.strip():
         raise ConfigError("--session must not be empty")
+    _check_prompts(ns)
     _check_start_only(ns, cmd)
     _check_self_flags(ns, cmd)
     return ns, cmd
+
+
+def _check_prompts(ns):
+    """`-p` texts go only to a session start (docs/adr/0004-start-only.md)."""
+    if not ns.prompt:
+        return
+    if any(not text.strip() for text in ns.prompt):
+        raise ConfigError("--prompt must not be empty")
+    if ns.session is not None:
+        raise ConfigError("--prompt cannot be combined with -s/--session")
 
 
 def _check_start_only(ns, cmd):
@@ -4195,8 +4218,8 @@ def flag_values(ns):
 
 
 # Parsed options that are not settings; `run-pi config` rejects them.
-_NOT_SETTINGS = ("session", "start_only", "dry_run", "update", "uninstall", "check", "force",
-                 "purge", "version")
+_NOT_SETTINGS = ("session", "prompt", "start_only", "dry_run", "update", "uninstall", "check",
+                 "force", "purge", "version")
 
 
 def _print_config(argv, env):
@@ -4272,10 +4295,13 @@ def main(argv=None, env=None, stdin=None):
         return 2
     try:
         bundle = None if ns.session is not None else _read_bundle(stdin)
+        prompts = list(ns.prompt or ())
         if ns.start_only:
-            _print_result({"ok": True, "session": start_only(settings, env, bundle)})
+            session = start_only(settings, env, bundle, prompts=prompts)
+            _print_result({"ok": True, "session": session})
             return 0
-        return launch(settings, ns.session, cmd, env, dry_run=ns.dry_run, bundle=bundle)
+        return launch(settings, ns.session, cmd, env, dry_run=ns.dry_run, bundle=bundle,
+                      prompts=prompts)
     except RunCancelled as exc:
         print("%s: session start cancelled" % PROG, file=sys.stderr)
         return _start_failed(ns, 130, "cancelled", exc)

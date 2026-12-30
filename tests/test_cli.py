@@ -171,6 +171,29 @@ class MainTest(TmpDirCase):
         self.assertEqual(code, 2)
         self.assertIn("cannot read", err)
 
+    def test_prompts_reach_launch_in_order(self):
+        for argv, prompts in ((["-p", "A", "--prompt", "B c"], ["A", "B c"]), ([], [])):
+            with self.subTest(argv=argv):
+                with mock.patch.object(cli, "launch", return_value=0) as launch:
+                    code, _, err = run_cli(argv, self.env(), io.StringIO("bundle"))
+                self.assertEqual(code, 0, msg=err)
+                self.assertEqual(launch.call_args.kwargs["prompts"], prompts)
+
+    def test_prompt_usage_errors_exit_2(self):
+        for argv, msg in ((["-s", "S1", "-p", "A"], "--prompt cannot be combined with "
+                           "-s/--session"),
+                          (["-p", ""], "--prompt must not be empty"),
+                          (["-p", "A", "-p", " \n"], "--prompt must not be empty"),
+                          (["config", "-p", "A"], "config takes only setting flags"),
+                          (["--update", "-p", "A"], "take no other options")):
+            with self.subTest(argv=argv):
+                with mock.patch.object(cli, "launch") as launch, \
+                        mock.patch.object(cli, "self_main") as self_main:
+                    code, out, err = run_cli(argv, self.env(), io.StringIO("bundle"))
+                self.assertEqual((code, out), (2, ""))
+                self.assertEqual(err.count(msg), 1)
+                self.assertFalse(launch.called or self_main.called)
+
     def test_terminal_stdin_starts_rule_only_session(self):
         with mock.patch.object(cli, "launch", return_value=0) as launch:
             code, out, err = run_cli([], self.env("[default]\nmodel = m\n"), Tty())
@@ -251,6 +274,11 @@ class StartOnlyTest(TmpDirCase):
                 self.assertEqual(err, "run-pi: error: --start-only cannot be combined "
                                       "with %s\n" % flag)
                 self.assertFalse(start.called or self_main.called)
+
+    def test_prompts_reach_the_start(self):
+        code, out, err, start = self.start(["-p", "A", "-p", "B"], return_value="N1")
+        self.assertEqual((code, out), (0, self.OK), msg=err)
+        self.assertEqual(start.call_args.kwargs["prompts"], ["A", "B"])
 
     def test_config_command_rejects_start_only(self):
         code, out, err = run_cli(["config", "--start-only"], self.env())
