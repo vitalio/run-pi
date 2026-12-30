@@ -1,3 +1,25 @@
+### ✅ [DONE] F76: Show a confirm card in the status line and draw state labels in the tab style
+
+> - **Depends on:** `B22`
+> - **Note:** 2026-12-30, review passed: confirm-only status card, state labels in tab style; tests, shellcheck, build check pass; MINOR release
+
+Wish: after F75 the status line prints every state (`agent: working | run: running`) and the label colors are poor: working and running labels are barely visible, while the waiting labels stand out as a patch inside tabs. Only a state that needs a decision from the operator should draw attention, and a state that resolves itself should not flash.
+
+Behavior:
+- The status line no longer prints the state of the windows or panes (`STATE_LINE`, `PANE_STATE_LINE` in `src/tmuxctl.py` leave the status text); the states stay visible only in tabs, pane titles and window titles.
+- While the run window or pane waits for a decision (`confirm`), the status line shows the card `run: confirm` to the left of the prefix key hint: the whole card in yellow with a padding on both sides, drawn like the prefix mark (`PREFIX_NAME_MARK`). `reply`, `working` and `running` show no card; no card when nothing waits for a decision.
+- Tab and pane title labels of every state (`working`, `running`, `confirm`, `reply`) carry no colors of their own: they are drawn in the text style of their tab or title. Yellow appears only in the confirm card.
+- A `confirm` that resolves by itself is not a card: this relies on the longer phase grace of `B22`, nothing else changes there.
+
+Acceptance criteria:
+- Tests in `tests/test_tmuxctl.py` cover: no state text in the status line, the card for `confirm`, no card for `reply`, `working` and `running`, and state labels in tabs and pane titles drawn in the tab or title style without own colors.
+- README state list, colors and `--help` rows change together; `tests/test_readme.py` passes.
+- `python3 -m unittest discover -s tests` passes.
+
+- Bump: MINOR
+
+---
+
 ### ✅ [DONE] B22: Phase grace is shorter than run start-up
 
 > - **Note:** 2026-12-30, review passed: grace 1.5 s above measured start-up, ADR updated, test covers event within shipped grace; 500 tests pass
@@ -426,29 +448,7 @@ Additional acceptance criteria:
 
 ---
 
-### ✅ [DONE] F59: Lock the focus on the current window or pane with its own key
-
-> - **Depends on:** `F57`, `F58`
-> - **Note:** 2026-12-29, review passed: lock key, chord, menu entry and ctl set lock verified; tests pass; shared icon format marks tab and pane title
-
-Wish: while `focus = auto` the operator can lock the focus on the current window or pane, so the broker stops switching until the lock is removed; the lock is clearly marked.
-
-Design (agreed):
-- Name `lock`: config keys `lock_key` (default `l`, pressed after the prefix) and `lock_chord` (default none), hint word `lock`, a menu entry `lock` with a check mark (after `focus`) and `run-pi ctl set lock [on|off|toggle]`. Same duplicate-key checks and README table as the other bindings.
-- A live host-side switch stored like the other menu switches (cleared at launch); the container socket protocol carries no settings action.
-- The lock binds to the window (`tabs`) or pane (`split`) that is active when it is set; it stays until it is turned off with the same key, also after the operator switches by hand. `focus` itself keeps only `manual` and `auto`.
-- A lock icon marks the locked window or pane in its tab and in the pane title (`PANE_BORDER_FORMAT`); tab and title read icons from one shared format so later icons are added in one place. The icon is a single-cell character chosen by a live check in tmux (candidates: a flag, a diamond, a circled dot); wide emoji are not used.
-
-Affected: `src/config.py` (`SCHEMA`, `KEY_NAMES`, `BINDINGS`, `MENU_ITEMS`), `src/ctl.py` (`SWITCHES`, switch keys, help text), `src/tmuxctl.py` (`MENU_TEXT`, `MENU_SHORTCUTS`, `ACTION_LABELS`, tab and title formats), `_focus` in `src/broker.py`, `src/cli.py` help rows, README tables, `docs/adr/0001-architecture.md`, tests.
-
-Acceptance criteria:
-- With the lock on the broker does not switch windows or panes and does not scroll; with it off auto-focus works as before.
-- The key, the chord, the menu entry and `ctl set lock` work and show the state; the hint, help, `--help` and README agree and the README parity tests pass.
-- The locked window or pane shows the icon in its tab and, in `split`, in its pane title.
-- The repository verification commands and the test suite pass.
-
----
-
+- ✅ [DONE] F59: Lock the focus on the current window or pane with its own key — *2026-12-29, review passed: lock key, chord, menu entry and ctl set lock verified; tests pass; shared icon format marks tab and pane title* · depends: `F57`, `F58`
 - ✅ [DONE] F63: Follow the run card phase for the run tab label and focus — *2026-12-29, review passed: phase channel, broker mapping, fallback, docs and tests verified; released v0.31.0* · depends: `F41`
 - ✅ [DONE] D3: Design: report the run card phase (confirm vs running) to run-pi — *2026-12-29, ADR 0003 records the phase channel mapping; follow-up F63*
 - ✅ [DONE] F53: Start a rule-only session when run-pi runs on a TTY without a bundle — *2026-12-29, review passed: rule-only start on a terminal works, piped and empty bundle paths kept, help/README/ADR consistent, tests and build check pass*
