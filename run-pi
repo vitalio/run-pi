@@ -1292,17 +1292,20 @@ class CardPhase:
     """Map the card phases of one `run` call to the run tab, bell and focus.
 
     `waiting` shows `confirm` (with its bell) and brings the run window to the
-    front (`Broker._focus`); `running` shows `running` and keeps focus. Without
-    any event within PHASE_GRACE the call is labelled `confirm` with its bell
-    but takes no focus: an auto-confirmed step reports `running` only once
-    `run` has started, which a heavily loaded host can still delay past the
-    grace period. The focus never moves when the call returns.
+    front (`Broker._focus`); `running` shows `running` and, when that
+    `waiting` took the focus, gives it back to the agent: a confirmed card
+    needs no action. Without any event within PHASE_GRACE the call is labelled
+    `confirm` with its bell but takes no focus: an auto-confirmed step reports
+    `running` only once `run` has started, which a heavily loaded host can
+    still delay past the grace period. The focus never moves when the call
+    returns.
     """
 
     def __init__(self, broker):
         self._broker = broker
         self._lock = threading.Lock()
         self._seen = False
+        self._fronted = False
         self._timer = threading.Timer(PHASE_GRACE, self._fallback)
         self._timer.daemon = True
 
@@ -1322,6 +1325,9 @@ class CardPhase:
                 self._wait(focus=True, card=card)
             elif phase == "running":
                 self._broker._mark(WINDOW_RUN, "running")
+                if self._fronted:
+                    self._fronted = False
+                    self._broker._focus(WINDOW_PI)
 
     def _fallback(self):
         with self._lock:
@@ -1334,7 +1340,7 @@ class CardPhase:
         else:
             self._broker._pause_started()
         if focus:
-            self._broker._focus(WINDOW_RUN)
+            self._fronted = self._broker._focus(WINDOW_RUN)
         self._broker._mark(WINDOW_RUN, "confirm")
 
 
@@ -1483,14 +1489,17 @@ class Broker:
     def _focus(self, window):
         """Bring the window or pane to the front, scrolled to the bottom, while focus is auto.
 
-        Called only when the operator has to act: a waiting card (run) or a
-        reply (agent). A focus lock (`ctl set lock`) keeps the operator's
-        view: no switch, no scroll.
+        Called only when the side that has to act changes: a waiting card
+        (run), its confirmation (agent) or a reply (agent). A focus lock
+        (`ctl set lock`) keeps the operator's view: no switch, no scroll.
+        Return whether the window was selected.
         """
         hold_dir = self._hold_dir()
         if (effective_settings(self.settings, hold_dir)["focus"] == "auto"
                 and read_lock(hold_dir) is None):
             self.select_window(window)
+            return True
+        return False
 
     def notify_state(self, request):
         """Show `working` or `reply` on the agent (`idle` clears the label).
@@ -3915,8 +3924,9 @@ _OPTIONS = [
     ("--auto-max-steps N", "After N auto-confirmed steps in a row, hold every step until "
      "'ctl sticky off' (config: auto_max_steps; default 0 = no limit)."),
     ("--focus manual|auto", "manual never switches the visible window or pane; auto shows the run "
-     "window when a card waits for input and the agent window when the model waits "
-     "for a reply, leaving copy mode there (config: focus; "
+     "window when a card waits for input (the agent window again once it is confirmed) "
+     "and the agent window when the model waits for a reply, leaving copy mode there "
+     "(config: focus; "
      "default auto in both layouts; the menu switches it per session)."),
     ("--layout tabs|split|auto", "tabs: agent and run windows as tabs; split: one window "
      "with the agent pane left (split_ratio percent, default 50) and the run pane right; "
@@ -4018,7 +4028,8 @@ _NOTES = [
     "With focus = auto, the default in both layouts, the broker switches windows or "
     "panes itself only when you have to act (run when a card waits for input, agent "
     "when the model waits for a reply), selects the pane "
-    "and leaves copy mode there so the newest output shows; focus = manual "
+    "and leaves copy mode there so the newest output shows; a confirmed card gives "
+    "the focus back to the agent while the step runs; focus = manual "
     "never switches, and the menu entry focus (ctl set focus) switches it for the "
     "running session. The lock key (menu entry lock, ctl set lock) locks the focus: "
     "the broker stops switching and scrolling, and a key icon (\u26bf) marks the tab and "

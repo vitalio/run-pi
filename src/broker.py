@@ -65,17 +65,20 @@ class CardPhase:
     """Map the card phases of one `run` call to the run tab, bell and focus.
 
     `waiting` shows `confirm` (with its bell) and brings the run window to the
-    front (`Broker._focus`); `running` shows `running` and keeps focus. Without
-    any event within PHASE_GRACE the call is labelled `confirm` with its bell
-    but takes no focus: an auto-confirmed step reports `running` only once
-    `run` has started, which a heavily loaded host can still delay past the
-    grace period. The focus never moves when the call returns.
+    front (`Broker._focus`); `running` shows `running` and, when that
+    `waiting` took the focus, gives it back to the agent: a confirmed card
+    needs no action. Without any event within PHASE_GRACE the call is labelled
+    `confirm` with its bell but takes no focus: an auto-confirmed step reports
+    `running` only once `run` has started, which a heavily loaded host can
+    still delay past the grace period. The focus never moves when the call
+    returns.
     """
 
     def __init__(self, broker):
         self._broker = broker
         self._lock = threading.Lock()
         self._seen = False
+        self._fronted = False
         self._timer = threading.Timer(PHASE_GRACE, self._fallback)
         self._timer.daemon = True
 
@@ -95,6 +98,9 @@ class CardPhase:
                 self._wait(focus=True, card=card)
             elif phase == "running":
                 self._broker._mark(WINDOW_RUN, "running")
+                if self._fronted:
+                    self._fronted = False
+                    self._broker._focus(WINDOW_PI)
 
     def _fallback(self):
         with self._lock:
@@ -107,7 +113,7 @@ class CardPhase:
         else:
             self._broker._pause_started()
         if focus:
-            self._broker._focus(WINDOW_RUN)
+            self._fronted = self._broker._focus(WINDOW_RUN)
         self._broker._mark(WINDOW_RUN, "confirm")
 
 
@@ -256,14 +262,17 @@ class Broker:
     def _focus(self, window):
         """Bring the window or pane to the front, scrolled to the bottom, while focus is auto.
 
-        Called only when the operator has to act: a waiting card (run) or a
-        reply (agent). A focus lock (`ctl set lock`) keeps the operator's
-        view: no switch, no scroll.
+        Called only when the side that has to act changes: a waiting card
+        (run), its confirmation (agent) or a reply (agent). A focus lock
+        (`ctl set lock`) keeps the operator's view: no switch, no scroll.
+        Return whether the window was selected.
         """
         hold_dir = self._hold_dir()
         if (effective_settings(self.settings, hold_dir)["focus"] == "auto"
                 and read_lock(hold_dir) is None):
             self.select_window(window)
+            return True
+        return False
 
     def notify_state(self, request):
         """Show `working` or `reply` on the agent (`idle` clears the label).

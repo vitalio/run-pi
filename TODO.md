@@ -1,4 +1,6 @@
-### 🎯 [NEXT] F77: Return the focus to the agent as the run card needs no action
+### 🔎 [REVIEW] F77: Return the focus to the agent as the run card needs no action
+
+> - **Note:** Confirmation returns the focus to the agent; auto-confirmed steps, lock and manual focus never switch
 
 Today the run window keeps the focus after its card is confirmed and after the call returns (`CardPhase`, `Broker._focus` in `src/broker.py`; `docs/adr/0003-card-phase.md`), so the operator watches `run` while nothing needs action.
 
@@ -138,3 +140,9 @@ Problem: the review of F73 could not view the popup in a live terminal. Check th
 ### ⚪ [NEW] B25: Pause hint mark can be applied out of order with the marker
 
 set_hold (`src/ctl.py`) calls `tmux.mark_pause` after releasing `pause_lock`, and `Broker._pause_served` (`src/broker.py`) unlinks the marker and clears the hint without the lock. A press that creates the marker, followed by the end card unlinking it before the press applies its mark, leaves `@runpi_pause` on while no request marker exists; two quick presses can likewise apply their marks in reverse order. Impact: the hint highlight can disagree with the pause request state until the next transition. Low severity, pre-existing ordering not introduced by B24.
+
+---
+
+### ⚪ [NEW] B26: Drop the stale confirm-flash sentence from the window states help
+
+The window states paragraph of `--help` in `src/cli.py` still says the broker cannot tell an interactive card from an auto-confirmed one, so confirm may flash; since the phase channel (`docs/adr/0003-card-phase.md`) this is only true for a `run` without `RUN_BLOCK_PHASE_FD`. Impact: help contradicts README and actual behavior.

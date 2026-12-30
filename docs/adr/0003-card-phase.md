@@ -59,14 +59,19 @@ A step with manual START and END rings twice, once per card. goto and
 ### Focus
 
 - With `focus = auto`, `waiting` selects the run window or pane.
-- `running` after a confirmation leaves focus where it is, so the operator
-  sees the output and END STEP appears in the same place without flicker.
+- `running` after a `waiting` that selected the run window selects the agent
+  window or pane again: the confirmed card needs no action, and the step
+  output stays in the run window or pane. A later `waiting` (the END card or
+  an interrupt) selects run again.
+- A call without `waiting` (auto-confirmed cards, also the grace-period
+  fallback) never moves the focus.
 - When the call returns, focus stays where it is; with `focus = auto` the
   agent window or pane gets it only when the model waits for a reply
   (`reply` state).
-- Automatic focus moves only when the operator has to act; nothing else
-  switches windows or panes or leaves copy mode. goto, the focus lock and
-  `focus = manual` are unchanged.
+- Automatic focus moves only when the side that has to act changes (a
+  waiting card, its confirmation, a reply); nothing else switches windows or
+  panes or leaves copy mode. goto is unchanged; the focus lock and
+  `focus = manual` disable every switch, the return to the agent included.
 
 ### Fallback
 
@@ -89,8 +94,8 @@ update the label.
 - Detecting support by a version number or the `--help` text: a release
   version must not be hardcoded ahead of release, and parsing help text is
   as fragile as parsing output; the absence of events is enough.
-- Switching focus back to the agent during `running`: hides the output and
-  flickers when END STEP follows.
+- Keeping the focus on the run window during `running`: the operator watches
+  `run` although nothing needs an action.
 - Returning focus to the agent when the call returns: it takes the focus
   and leaves copy mode while the operator reads or types, although nothing
   needs an action.
