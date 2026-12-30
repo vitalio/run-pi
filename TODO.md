@@ -1,23 +1,3 @@
-### 🔎 [REVIEW] B23: Keep the pause hint lit until the end card of the paused step
-
-> - **Note:** Pause request stays served from the start card until the end card or step end; hold during the pause keeps it
-
-A requested pause (`ctl hold`) holds the whole step, both the start and the end card, but `Broker._pause_served` (`src/broker.py`) clears the request marker and the `pause` hint on the first waiting card, so the hint disappears while the pause still applies to the end card.
-
-Agreed behavior: the pause stays one request for the whole step (start and end card); the `pause` hint stays lit until the end card of that step has been served or the step ended, then clears. A second `hold` before the first pause still cancels the request.
-
-Affected: `src/broker.py` (`CardPhase._wait`, `_pause_served`, `_hold_release`), `src/ctl.py` (`hold`), `src/tmuxctl.py` (`mark_pause`); tests in `tests/test_broker.py`, `tests/test_ctl.py`; README and `--help` wording of the pause description where it says when the request ends.
-
-Acceptance criteria:
-- After the start card is served the hint and the request marker stay; the end card still pauses.
-- The hint clears after the end card is served, and when the step ended without an end card.
-- Cancel by a second `hold` before the pause and the sticky `hold_all` behavior are unchanged.
-- Unit tests cover start-then-end and the no-end-card case; README/`--help` stay consistent (README table test passes).
-
-- Bump: PATCH
-
----
-
 ### 🎯 [NEXT] F77: Return the focus to the agent as the run card needs no action
 
 Today the run window keeps the focus after its card is confirmed and after the call returns (`CardPhase`, `Broker._focus` in `src/broker.py`; `docs/adr/0003-card-phase.md`), so the operator watches `run` while nothing needs action.
@@ -152,3 +132,9 @@ Outcome: an ADR in `docs/adr/` with the agreed contract and follow-up tasks.
 ### ⚪ [NEW] F74: Live-check the popup hint bar colors
 
 Problem: the review of F73 could not view the popup in a live terminal. Check the hint bar (light text on gray) in the help and Settings popups on a dark and a light terminal theme and record the result; fix only if unreadable.
+
+---
+
+### ⚪ [NEW] B24: Pause marker rewrite can be read half-written by ctl hold
+
+Broker._pause_started truncates pause-request and then writes "served"; a concurrent set_hold read in between sees empty content and treats it as a cancelable request, so the pause could be canceled although it already happened. The window is tiny; an atomic replace would close it.
