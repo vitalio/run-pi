@@ -1,4 +1,6 @@
 """The only place that invokes the `run` executable."""
+import contextlib
+import fcntl
 import json
 import os
 import select
@@ -61,6 +63,23 @@ def hold_path(hold_dir):
 
 def pause_path(hold_dir):
     return os.path.join(hold_dir, PAUSE_NAME)
+
+
+@contextlib.contextmanager
+def pause_lock(hold_dir):
+    """Hold the exclusive lock that serializes pause marker updates.
+
+    The broker and `ctl hold` read and rewrite or remove the marker only
+    under this lock, so one never acts on a state the other changed in
+    between. The lock is a `flock` on the hold directory itself and leaves
+    no file behind.
+    """
+    fd = os.open(hold_dir, os.O_RDONLY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
 
 
 def sticky_path(hold_dir):

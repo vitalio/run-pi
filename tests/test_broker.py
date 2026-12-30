@@ -9,6 +9,7 @@ from unittest import mock
 import helpers
 import config
 import broker
+import ctl
 import runcli
 import tmuxctl
 from protocol import MAX_REQUEST_BYTES
@@ -444,6 +445,54 @@ class HoldLifecycleTest(BrokerCase):
                 self.broker._pause_started()
         self.assertEqual(self.pause_marker(), runcli.PAUSE_OWN)
         self.assertEqual(sorted(os.listdir(self.hold_dir)), before)
+
+    def test_pause_started_defers_a_concurrent_cancel_past_the_swap(self):
+        self.start()
+        self.request_pause()
+        before = sorted(os.listdir(self.hold_dir))
+        tmux = mock.Mock()
+        result = []
+        cancel = threading.Thread(target=lambda: result.append(
+            ctl.set_hold(self.hold_dir, tmux)))
+        real_exists = os.path.exists
+        marker = runcli.pause_path(self.hold_dir)
+
+        def exists(path):
+            found = real_exists(path)
+            if path == marker and cancel.ident is None:
+                cancel.start()
+                cancel.join(0.2)
+                self.assertTrue(cancel.is_alive())
+            return found
+
+        with mock.patch.object(broker.os.path, "exists", side_effect=exists):
+            self.broker._pause_started()
+        cancel.join(5)
+        self.assertFalse(cancel.is_alive())
+        self.assertEqual(result, [True])
+        tmux.mark_pause.assert_called_once_with(True)
+        self.assertEqual(self.pause_marker(), runcli.PAUSE_SERVED)
+        self.assertTrue(os.path.exists(self.hold_file()))
+        self.assertEqual(sorted(os.listdir(self.hold_dir)), before)
+
+    def test_pause_started_waits_for_a_cancel_and_keeps_its_removal(self):
+        self.start()
+        self.request_pause()
+        expected = sorted(set(os.listdir(self.hold_dir))
+                          - {runcli.PAUSE_NAME, runcli.HOLD_NAME})
+        tmux = mock.Mock()
+        started = threading.Thread(target=self.broker._pause_started)
+        with runcli.pause_lock(self.hold_dir):
+            started.start()
+            started.join(0.2)
+            self.assertTrue(started.is_alive())
+            os.unlink(runcli.pause_path(self.hold_dir))
+            os.unlink(self.hold_file())
+        started.join(5)
+        self.assertFalse(started.is_alive())
+        self.assertEqual(sorted(os.listdir(self.hold_dir)), expected)
+        self.assertTrue(ctl.set_hold(self.hold_dir, tmux))
+        self.assertEqual(self.pause_marker(), runcli.PAUSE_OWN)
 
     def test_start_card_does_not_recreate_a_canceled_request(self):
         self.start()

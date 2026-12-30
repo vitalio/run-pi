@@ -1,5 +1,6 @@
 import json
 import os
+import threading
 import unittest
 from unittest import mock
 
@@ -370,6 +371,31 @@ class RunCliTest(helpers.TmpDirCase):
             cli.reject("S/1", "x")
         with self.assertRaises(runcli.RunError):
             cli.show("S", "other")
+
+
+class PauseLockTest(helpers.TmpDirCase):
+    def test_pause_lock_is_exclusive_and_leaves_no_file(self):
+        entered = []
+
+        def contender():
+            with runcli.pause_lock(self.tmp):
+                entered.append(True)
+
+        other = threading.Thread(target=contender)
+        with runcli.pause_lock(self.tmp):
+            other.start()
+            other.join(0.2)
+            self.assertTrue(other.is_alive())
+            self.assertEqual(entered, [])
+        other.join(5)
+        self.assertFalse(other.is_alive())
+        self.assertEqual(entered, [True])
+        self.assertEqual(os.listdir(self.tmp), [])
+
+    def test_pause_lock_requires_the_hold_dir(self):
+        with self.assertRaises(FileNotFoundError):
+            with runcli.pause_lock(os.path.join(self.tmp, "missing")):
+                pass
 
 
 if __name__ == "__main__":

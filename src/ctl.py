@@ -13,7 +13,7 @@ from tmuxctl import AUTO_MARK, Tmux, TmuxError, parse_panes, readable_key  # bui
 from tmuxctl import elapsed_text  # build: local
 from launcher import Layout, LauncherError  # build: local
 from runcli import hold_path, limit_path, sticky_path  # build: local
-from runcli import PAUSE_OWN, PAUSE_SERVED, pause_path  # build: local
+from runcli import PAUSE_OWN, PAUSE_SERVED, pause_lock, pause_path  # build: local
 from runcli import LOCK_NAME, clear_lock, read_lock  # build: local
 from runcli import read_auto, read_wait, touch, write_auto  # build: local
 from runcli import effective_settings, write_option  # build: local
@@ -55,6 +55,14 @@ def set_hold(hold_dir, tmux):
     created the hold file, so a cancel keeps a hold that sticky or an
     earlier, served request owns.
     """
+    with pause_lock(hold_dir):
+        state = _toggle_pause(hold_dir)
+    tmux.mark_pause(state)
+    return state
+
+
+def _toggle_pause(hold_dir):
+    """Apply one `ctl hold` press to the hold state; the caller holds the lock."""
     marker = pause_path(hold_dir)
     try:
         with open(marker, encoding="ascii") as handle:
@@ -62,20 +70,17 @@ def set_hold(hold_dir, tmux):
     except FileNotFoundError:
         content = None
     if content == PAUSE_SERVED:
-        tmux.mark_pause(True)
         return True
     if content is not None:
         own = content == PAUSE_OWN
         _unlink(marker)
         if own and not os.path.exists(sticky_path(hold_dir)):
             _unlink(hold_path(hold_dir))
-        tmux.mark_pause(False)
         return False
     own = not os.path.exists(hold_path(hold_dir))
     open(hold_path(hold_dir), "a").close()
     with open(marker, "w", encoding="ascii") as handle:
         handle.write(PAUSE_OWN if own else "")
-    tmux.mark_pause(True)
     return True
 
 

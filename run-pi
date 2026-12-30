@@ -451,6 +451,8 @@ def settings_doc(settings, live=None):
 
 # ---- src/runcli.py ----
 """The only place that invokes the `run` executable."""
+import contextlib
+import fcntl
 import json
 import os
 import select
@@ -512,6 +514,23 @@ def hold_path(hold_dir):
 
 def pause_path(hold_dir):
     return os.path.join(hold_dir, PAUSE_NAME)
+
+
+@contextlib.contextmanager
+def pause_lock(hold_dir):
+    """Hold the exclusive lock that serializes pause marker updates.
+
+    The broker and `ctl hold` read and rewrite or remove the marker only
+    under this lock, so one never acts on a state the other changed in
+    between. The lock is a `flock` on the hold directory itself and leaves
+    no file behind.
+    """
+    fd = os.open(hold_dir, os.O_RDONLY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
 
 
 def sticky_path(hold_dir):
@@ -1575,21 +1594,25 @@ class Broker:
 
         The request and its hint stay for the end card of the same step; a
         `ctl hold` from now on no longer cancels it. A marker already removed
-        (a cancel raced the card) is not recreated. The new content is swapped
-        in with `os.replace`, so a concurrent `ctl hold` reads either the old
-        or the served marker, never a truncated one.
+        (a cancel raced the card) is not recreated: the existence check and
+        the swap run under `pause_lock`, which `ctl hold` holds while it
+        reads and removes the marker. The new content is swapped in with
+        `os.replace`, so any reader sees either the old or the served marker,
+        never a truncated one.
         """
-        marker = pause_path(self._hold_dir())
-        if not os.path.exists(marker):
-            return
-        fd, tmp = tempfile.mkstemp(prefix=".pause-", dir=os.path.dirname(marker))
-        try:
-            with os.fdopen(fd, "w", encoding="ascii") as handle:
-                handle.write(PAUSE_SERVED)
-            os.replace(tmp, marker)
-        except BaseException:
-            os.unlink(tmp)
-            raise
+        hold_dir = self._hold_dir()
+        marker = pause_path(hold_dir)
+        with pause_lock(hold_dir):
+            if not os.path.exists(marker):
+                return
+            fd, tmp = tempfile.mkstemp(prefix=".pause-", dir=hold_dir)
+            try:
+                with os.fdopen(fd, "w", encoding="ascii") as handle:
+                    handle.write(PAUSE_SERVED)
+                os.replace(tmp, marker)
+            except BaseException:
+                os.unlink(tmp)
+                raise
 
     def _pause_served(self):
         """The end card of a paused step waits or the step ended: drop the request.
@@ -3331,6 +3354,14 @@ def set_hold(hold_dir, tmux):
     created the hold file, so a cancel keeps a hold that sticky or an
     earlier, served request owns.
     """
+    with pause_lock(hold_dir):
+        state = _toggle_pause(hold_dir)
+    tmux.mark_pause(state)
+    return state
+
+
+def _toggle_pause(hold_dir):
+    """Apply one `ctl hold` press to the hold state; the caller holds the lock."""
     marker = pause_path(hold_dir)
     try:
         with open(marker, encoding="ascii") as handle:
@@ -3338,20 +3369,17 @@ def set_hold(hold_dir, tmux):
     except FileNotFoundError:
         content = None
     if content == PAUSE_SERVED:
-        tmux.mark_pause(True)
         return True
     if content is not None:
         own = content == PAUSE_OWN
         _unlink(marker)
         if own and not os.path.exists(sticky_path(hold_dir)):
             _unlink(hold_path(hold_dir))
-        tmux.mark_pause(False)
         return False
     own = not os.path.exists(hold_path(hold_dir))
     open(hold_path(hold_dir), "a").close()
     with open(marker, "w", encoding="ascii") as handle:
         handle.write(PAUSE_OWN if own else "")
-    tmux.mark_pause(True)
     return True
 
 

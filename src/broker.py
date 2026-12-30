@@ -12,7 +12,7 @@ import time
 from protocol import MAX_REQUEST_BYTES, ProtocolError  # build: local
 from protocol import cap_text, parse_request  # build: local
 from runcli import ReopenDeclined, RunError, done_path, sticky_path  # build: local
-from runcli import PAUSE_SERVED, pause_path  # build: local
+from runcli import PAUSE_SERVED, pause_lock, pause_path  # build: local
 from runcli import effective_settings, read_lock  # build: local
 from runcli import clear_step_pid, write_step_pid  # build: local
 from runcli import clear_wait, write_wait  # build: local
@@ -367,21 +367,25 @@ class Broker:
 
         The request and its hint stay for the end card of the same step; a
         `ctl hold` from now on no longer cancels it. A marker already removed
-        (a cancel raced the card) is not recreated. The new content is swapped
-        in with `os.replace`, so a concurrent `ctl hold` reads either the old
-        or the served marker, never a truncated one.
+        (a cancel raced the card) is not recreated: the existence check and
+        the swap run under `pause_lock`, which `ctl hold` holds while it
+        reads and removes the marker. The new content is swapped in with
+        `os.replace`, so any reader sees either the old or the served marker,
+        never a truncated one.
         """
-        marker = pause_path(self._hold_dir())
-        if not os.path.exists(marker):
-            return
-        fd, tmp = tempfile.mkstemp(prefix=".pause-", dir=os.path.dirname(marker))
-        try:
-            with os.fdopen(fd, "w", encoding="ascii") as handle:
-                handle.write(PAUSE_SERVED)
-            os.replace(tmp, marker)
-        except BaseException:
-            os.unlink(tmp)
-            raise
+        hold_dir = self._hold_dir()
+        marker = pause_path(hold_dir)
+        with pause_lock(hold_dir):
+            if not os.path.exists(marker):
+                return
+            fd, tmp = tempfile.mkstemp(prefix=".pause-", dir=hold_dir)
+            try:
+                with os.fdopen(fd, "w", encoding="ascii") as handle:
+                    handle.write(PAUSE_SERVED)
+                os.replace(tmp, marker)
+            except BaseException:
+                os.unlink(tmp)
+                raise
 
     def _pause_served(self):
         """The end card of a paused step waits or the step ended: drop the request.

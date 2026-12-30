@@ -1,6 +1,6 @@
-### 🎯 [NEXT] B24: Pause marker rewrite can be read half-written by ctl hold
+### 🔎 [REVIEW] B24: Pause marker rewrite can be read half-written by ctl hold
 
-> - **Note:** changes requested: exists-then-replace recreates a marker canceled in between
+> - **Note:** Pause marker check and atomic swap now run under a flock shared with ctl hold, so a canceled marker is never recreated; regression tests and ADR note added
 
 Broker._pause_started (`src/broker.py`) truncates `pause-request` and then writes "served"; a concurrent `set_hold` (`src/ctl.py`) read in between sees empty content and treats it as a cancelable request, so the pause could be canceled although it already happened.
 
