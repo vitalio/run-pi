@@ -25,6 +25,30 @@ Acceptance criteria:
 
 ---
 
+### 🎯 [NEXT] B29: Hide step interrupt where process start times are unavailable and fail ctl interrupt explicitly
+
+> - **Depends on:** `F79`
+
+`process_start_time` in `src/runcli.py` reads only `/proc/<pid>/stat`, so on systems without `/proc` (macOS) `write_step_pid` (called from `src/broker.py`) records nothing and `interrupt_step` in `src/ctl.py` always reports "no running step": the interrupt key, chord, menu entry and `run-pi ctl interrupt` silently do nothing. Ctrl+C in the run pane already stops the step there (the broker keeps a no-op SIGINT handler in `src/launcher.py`), so the interrupt controls are hidden instead of ported.
+
+Decisions:
+
+- Availability is decided by capability, not by OS name: one check in `src/runcli.py` (whether `/proc` process stat is readable), referenced by `src/tmuxctl.py`, `src/ctl.py` and `src/cli.py`; Linux behavior stays unchanged.
+- Without that capability, `interrupt_key`, `interrupt_chord`, the `interrupt` menu entry (`MENU_ITEMS`) and the `interrupt` word in the status-line key hint are not shown or bound, also when set explicitly in config or `--menu-items` (silently ignored, no config error).
+- Without that capability, `run-pi ctl -s S interrupt` sends nothing, writes `run-pi: error: step interrupt is unavailable on this platform; press Ctrl+C in the run pane` to stderr and exits 2.
+
+Acceptance criteria:
+
+- Tests that mock the capability check cover both states on every CI runner: bindings, chord, menu entry and status hint present with it and absent without it (including explicit config); `ctl interrupt` exits 2 with the message above and calls no `os.kill` without it.
+- Existing `helpers.requires_proc` tests keep passing on Linux.
+- `README.md` and the `--help` rows (`ctl -s S interrupt`, `interrupt_key`) state that interrupt is hidden on systems without `/proc` and that Ctrl+C in the run pane stops the step there; `tests/test_readme.py` passes.
+- `docs/adr/0002-step-interrupt.md` Consequences records the platform limitation and the Ctrl+C alternative.
+- Verification commands from `AGENTS.md` pass.
+
+- Bump: PATCH
+
+---
+
 ### 🎯 [NEXT] D10: Design: attention notifications that work for every terminal and OS
 
 > - **Depends on:** `F52`
@@ -132,11 +156,3 @@ Open questions to settle:
 - How it relates to the dashboard idea and to the `ALLOWED_KEYS` rules in `src/protocol.py`.
 
 Outcome: an ADR in `docs/adr/` with the agreed contract and follow-up tasks.
-
----
-
-### ⚪ [NEW] B29: Report step interrupt as unavailable on macOS instead of silently doing nothing
-
-`process_start_time` in `src/runcli.py` reads only `/proc/<pid>/stat`, so on macOS it returns `None`: `write_step_pid` (called from `src/broker.py`) records nothing and `interrupt_step` in `src/ctl.py` always returns `False`. The interrupt key and `run-pi ctl interrupt` therefore never reach a running step on macOS and look like "no running step" to the user. README states install on Linux or macOS; the related tests are skipped there through `helpers.requires_proc`, so the gap is untested.
-
-- Bump: PATCH
