@@ -414,6 +414,37 @@ class HoldLifecycleTest(BrokerCase):
         broker.CardPhase(self.broker)._wait(focus=False, card="end")
         self.assertEqual(self.pauses, [False])
 
+    def test_pause_started_swaps_the_marker_atomically(self):
+        self.start()
+        self.request_pause()
+        before = sorted(os.listdir(self.hold_dir))
+        seen = []
+        real_replace = os.replace
+
+        def replace(src, dst):
+            seen.append(self.pause_marker())
+            real_replace(src, dst)
+
+        with mock.patch.object(broker.os, "replace", side_effect=replace):
+            self.broker._pause_started()
+        self.assertEqual(seen, [runcli.PAUSE_OWN])
+        self.assertEqual(self.pause_marker(), runcli.PAUSE_SERVED)
+        self.assertEqual(sorted(os.listdir(self.hold_dir)), before)
+
+    def test_pause_started_keeps_marker_absent_and_leaves_no_temp(self):
+        self.start()
+        before = sorted(os.listdir(self.hold_dir))
+        self.broker._pause_started()
+        self.assertFalse(os.path.exists(runcli.pause_path(self.hold_dir)))
+        self.assertEqual(sorted(os.listdir(self.hold_dir)), before)
+        self.request_pause()
+        before = sorted(os.listdir(self.hold_dir))
+        with mock.patch.object(broker.os, "replace", side_effect=OSError("boom")):
+            with self.assertRaises(OSError):
+                self.broker._pause_started()
+        self.assertEqual(self.pause_marker(), runcli.PAUSE_OWN)
+        self.assertEqual(sorted(os.listdir(self.hold_dir)), before)
+
     def test_start_card_does_not_recreate_a_canceled_request(self):
         self.start()
         broker.CardPhase(self.broker)._wait(focus=False, card="start")
