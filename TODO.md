@@ -1,3 +1,20 @@
+### 🎯 [NEXT] B24: Pause marker rewrite can be read half-written by ctl hold
+
+> - **Note:** Bump: PATCH
+
+Broker._pause_started (`src/broker.py`) truncates `pause-request` and then writes "served"; a concurrent `set_hold` (`src/ctl.py`) read in between sees empty content and treats it as a cancelable request, so the pause could be canceled although it already happened.
+
+Approach: write "served" to a temporary file in the same directory and swap it in with `os.replace`, so a reader sees either the old or the new content, never an empty one. Keep the existing behavior that a marker already removed is not recreated (check existence before the swap, remove the temp file on failure).
+
+Acceptance criteria:
+- `_pause_started` never exposes an empty or partial marker: the marker content is always the old value or `PAUSE_SERVED`.
+- A missing marker is still not recreated and no temp file is left behind.
+- A test in `tests/test_broker.py` covers the swap (marker content is `PAUSE_SERVED` afterwards, absent marker stays absent, no leftover files in the hold dir).
+- `python3 -m unittest discover -s tests`, `bash -n install.sh`, `shellcheck -S warning install.sh`, `python3 build.py --check` pass.
+- Bump: PATCH
+
+---
+
 ### 🎯 [NEXT] F77: Return the focus to the agent as the run card needs no action
 
 Today the run window keeps the focus after its card is confirmed and after the call returns (`CardPhase`, `Broker._focus` in `src/broker.py`; `docs/adr/0003-card-phase.md`), so the operator watches `run` while nothing needs action.
@@ -132,9 +149,3 @@ Outcome: an ADR in `docs/adr/` with the agreed contract and follow-up tasks.
 ### ⚪ [NEW] F74: Live-check the popup hint bar colors
 
 Problem: the review of F73 could not view the popup in a live terminal. Check the hint bar (light text on gray) in the help and Settings popups on a dark and a light terminal theme and record the result; fix only if unreadable.
-
----
-
-### ⚪ [NEW] B24: Pause marker rewrite can be read half-written by ctl hold
-
-Broker._pause_started truncates pause-request and then writes "served"; a concurrent set_hold read in between sees empty content and treats it as a cancelable request, so the pause could be canceled although it already happened. The window is tiny; an atomic replace would close it.
