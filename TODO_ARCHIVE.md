@@ -1,3 +1,27 @@
+### ✅ [DONE] B24: Pause marker rewrite can be read half-written by ctl hold
+
+> - **Note:** 2026-12-30, Review passed: the served swap and ctl hold share an exclusive flock on the hold dir, so a canceled marker is never recreated and readers never see a truncated marker; regression tests in tests/test_broker.py and tests/test_runcli.py, ADR note; all checks pass
+
+Broker._pause_started (`src/broker.py`) truncates `pause-request` and then writes "served"; a concurrent `set_hold` (`src/ctl.py`) read in between sees empty content and treats it as a cancelable request, so the pause could be canceled although it already happened.
+
+Approach: write "served" to a temporary file in the same directory and swap it in with `os.replace`, so a reader sees either the old or the new content, never an empty one. Keep the existing behavior that a marker already removed is not recreated (check existence before the swap, remove the temp file on failure).
+
+Acceptance criteria:
+- `_pause_started` never exposes an empty or partial marker: the marker content is always the old value or `PAUSE_SERVED`.
+- A missing marker is still not recreated and no temp file is left behind.
+- A test in `tests/test_broker.py` covers the swap (marker content is `PAUSE_SERVED` afterwards, absent marker stays absent, no leftover files in the hold dir).
+- `python3 -m unittest discover -s tests`, `bash -n install.sh`, `shellcheck -S warning install.sh`, `python3 build.py --check` pass.
+- Bump: PATCH
+
+- Review (ee7d49a — changes requested):
+  - Delivered & verified: `Broker._pause_started` in `src/broker.py` writes `PAUSE_SERVED` to a `mkstemp` file in the hold dir and swaps it in with `os.replace`, so a reader never sees a truncated marker; the temp file is removed on failure; tests `test_pause_started_swaps_the_marker_atomically` and `test_pause_started_keeps_marker_absent_and_leaves_no_temp` in `tests/test_broker.py` pass; the full suite, `bash -n install.sh`, `shellcheck -S warning install.sh` and `python3 build.py --check` pass.
+  - To fix:
+    1. `Broker._pause_started` (`src/broker.py`): the `os.path.exists(marker)` check followed by `os.replace` is check-then-act. A `ctl hold` cancel (`set_hold` in `src/ctl.py`) that unlinks the marker between the two calls makes `os.replace` recreate it as `served`. Evidence: an in-process run that unlinks the marker right after `exists` returns True leaves `pause-request` = `served`. Impact: the canceled request comes back without its hold file, so the next `ctl hold` in the same step reads `served`, creates no hold file and the requested pause silently does not happen. The previous `O_WRONLY` open without `O_CREAT` never recreated the marker. Acceptance: a marker removed at any point before the swap is never recreated, and the readers' guarantee (old content or `PAUSE_SERVED`, never truncated) holds.
+    2. `tests/test_broker.py`: add a regression test that removes the marker between the existence check and the swap and asserts the marker stays absent and no temp file is left behind.
+    3. Keep the `_pause_started` docstring claim "A marker already removed ... is not recreated" accurate for the concurrent case.
+
+---
+
 ### ✅ [DONE] B23: Keep the pause hint lit until the end card of the paused step
 
 > - **Note:** 2026-12-30, review passed: start card marks the request served, end card or step end clears it, hold during the pause keeps it; tests, shell checks and build check pass
@@ -428,24 +452,7 @@ Acceptance criteria:
 
 ---
 
-### ✅ [DONE] F60: Show the time since the last model response in the status line
-
-> - **Depends on:** `F57`
-> - **Note:** 2026-12-29, Review passed: wait clock shown in status line, no protocol/config change; 409 tests pass; release MINOR
-
-Wish: show how long ago the model finished its last turn, so the operator can judge whether the next request still fits the provider prompt cache. It is plain elapsed time, not a countdown: no threshold, no config key.
-
-Design (agreed): the clock starts when the model ends a turn (a step request reaches the broker, or the model waits for the operator with state `reply`) and runs through `confirm`, `running` and `reply`, including the time a step executes, until the next model request goes out (the step result is returned to the agent or the `reply` state is cleared). The status line shows it as `m:ss` (`h:mm:ss` from one hour) next to the current state and refreshes with the status line.
-
-Affected: `_mark` and `notify_state` in `src/broker.py` (start of the wait), `status_text` in `src/ctl.py`, `status_format` and `state_text` in `src/tmuxctl.py`, the README status line section, `docs/adr/0001-architecture.md`, tests.
-
-Acceptance criteria:
-- While the agent waits the status line shows the elapsed time since the model last answered; it resets at each new model request and is absent while the model works.
-- The container socket protocol gains no settings action; no new config key.
-- The repository verification commands and the test suite pass.
-
----
-
+- ✅ [DONE] F60: Show the time since the last model response in the status line — *2026-12-29, Review passed: wait clock shown in status line, no protocol/config change; 409 tests pass; release MINOR* · depends: `F57`
 - ✅ [DONE] F64: Move the focus lock flag with the active window or pane — *2026-12-29, review passed: lock icon (U+26BF) follows the active window or pane in tabs and split; tests, build check pass*
 - ✅ [DONE] F59: Lock the focus on the current window or pane with its own key — *2026-12-29, review passed: lock key, chord, menu entry and ctl set lock verified; tests pass; shared icon format marks tab and pane title* · depends: `F57`, `F58`
 - ✅ [DONE] F63: Follow the run card phase for the run tab label and focus — *2026-12-29, review passed: phase channel, broker mapping, fallback, docs and tests verified; released v0.31.0* · depends: `F41`

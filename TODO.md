@@ -1,27 +1,3 @@
-### 🔎 [REVIEW] B24: Pause marker rewrite can be read half-written by ctl hold
-
-> - **Note:** Pause marker check and atomic swap now run under a flock shared with ctl hold, so a canceled marker is never recreated; regression tests and ADR note added
-
-Broker._pause_started (`src/broker.py`) truncates `pause-request` and then writes "served"; a concurrent `set_hold` (`src/ctl.py`) read in between sees empty content and treats it as a cancelable request, so the pause could be canceled although it already happened.
-
-Approach: write "served" to a temporary file in the same directory and swap it in with `os.replace`, so a reader sees either the old or the new content, never an empty one. Keep the existing behavior that a marker already removed is not recreated (check existence before the swap, remove the temp file on failure).
-
-Acceptance criteria:
-- `_pause_started` never exposes an empty or partial marker: the marker content is always the old value or `PAUSE_SERVED`.
-- A missing marker is still not recreated and no temp file is left behind.
-- A test in `tests/test_broker.py` covers the swap (marker content is `PAUSE_SERVED` afterwards, absent marker stays absent, no leftover files in the hold dir).
-- `python3 -m unittest discover -s tests`, `bash -n install.sh`, `shellcheck -S warning install.sh`, `python3 build.py --check` pass.
-- Bump: PATCH
-
-- Review (ee7d49a — changes requested):
-  - Delivered & verified: `Broker._pause_started` in `src/broker.py` writes `PAUSE_SERVED` to a `mkstemp` file in the hold dir and swaps it in with `os.replace`, so a reader never sees a truncated marker; the temp file is removed on failure; tests `test_pause_started_swaps_the_marker_atomically` and `test_pause_started_keeps_marker_absent_and_leaves_no_temp` in `tests/test_broker.py` pass; the full suite, `bash -n install.sh`, `shellcheck -S warning install.sh` and `python3 build.py --check` pass.
-  - To fix:
-    1. `Broker._pause_started` (`src/broker.py`): the `os.path.exists(marker)` check followed by `os.replace` is check-then-act. A `ctl hold` cancel (`set_hold` in `src/ctl.py`) that unlinks the marker between the two calls makes `os.replace` recreate it as `served`. Evidence: an in-process run that unlinks the marker right after `exists` returns True leaves `pause-request` = `served`. Impact: the canceled request comes back without its hold file, so the next `ctl hold` in the same step reads `served`, creates no hold file and the requested pause silently does not happen. The previous `O_WRONLY` open without `O_CREAT` never recreated the marker. Acceptance: a marker removed at any point before the swap is never recreated, and the readers' guarantee (old content or `PAUSE_SERVED`, never truncated) holds.
-    2. `tests/test_broker.py`: add a regression test that removes the marker between the existence check and the swap and asserts the marker stays absent and no temp file is left behind.
-    3. Keep the `_pause_started` docstring claim "A marker already removed ... is not recreated" accurate for the concurrent case.
-
----
-
 ### 🎯 [NEXT] F77: Return the focus to the agent as the run card needs no action
 
 Today the run window keeps the focus after its card is confirmed and after the call returns (`CardPhase`, `Broker._focus` in `src/broker.py`; `docs/adr/0003-card-phase.md`), so the operator watches `run` while nothing needs action.
@@ -156,3 +132,9 @@ Outcome: an ADR in `docs/adr/` with the agreed contract and follow-up tasks.
 ### ⚪ [NEW] F74: Live-check the popup hint bar colors
 
 Problem: the review of F73 could not view the popup in a live terminal. Check the hint bar (light text on gray) in the help and Settings popups on a dark and a light terminal theme and record the result; fix only if unreadable.
+
+---
+
+### ⚪ [NEW] B25: Pause hint mark can be applied out of order with the marker
+
+set_hold (`src/ctl.py`) calls `tmux.mark_pause` after releasing `pause_lock`, and `Broker._pause_served` (`src/broker.py`) unlinks the marker and clears the hint without the lock. A press that creates the marker, followed by the end card unlinking it before the press applies its mark, leaves `@runpi_pause` on while no request marker exists; two quick presses can likewise apply their marks in reverse order. Impact: the hint highlight can disagree with the pause request state until the next transition. Low severity, pre-existing ordering not introduced by B24.
