@@ -1,3 +1,22 @@
+### ✅ [DONE] B30: Count the waiting-card badge and longer hold texts in the compact status threshold
+
+> - **Depends on:** `B29`
+> - **Note:** 2026-12-31, Review passed: reserve covers the widest card badge, auto marker, longest hold text (auto_max_steps bound, launch-only setting) and hour-long clock, derived from CARD_TEXT/CARD_GAP/CARD_STATES/SPLIT_TABS and hold_label shared with ctl.hold_text; tests cover plain and split layouts; all AGENTS.md checks pass
+
+Problem: compact_threshold in src/tmuxctl.py reserves only state_reserve_text (auto, HOLD and an hour-long wait clock), while status-right also draws the waiting-card badge (_waiting_card, such as ' run: confirm ') before the hints, and hold_text can print longer states ('HOLD all (auto limit reached)', 'HOLD | auto N left'). Evidence: the reserve string in state_reserve_text against _waiting_card and hold_text in src/ctl.py. Impact: on a client slightly wider than the threshold, while a card waits or a long hold state shows, the full key hints are still cut, the case the compact mode exists to avoid.
+
+- Files: `src/tmuxctl.py` (`state_reserve_text`, `compact_threshold`), `src/ctl.py` (`hold_text`, `status_text`), `tests/test_tmuxctl.py`, built `run-pi`.
+
+Acceptance criteria:
+- The reserve covers the widest live state status-right can show: the longest `hold_text` variant (`HOLD all (auto limit reached)` or `HOLD | auto N left` at the widest count the settings allow) joined with the hour-long wait clock, and the auto marker.
+- The reserve also covers the waiting-card badge at its widest card state and card name, with its trailing space.
+- The reserve is derived from the same definitions that render these texts (card states and style text, hold texts), not from a hand-copied string.
+- `tests/test_tmuxctl.py` asserts that the threshold is at least the status-left width plus the full key hint, the separator, and the widest state with the card badge, for both the plain and the split layout.
+- The verification commands from `AGENTS.md` pass.
+- Bump: PATCH
+
+---
+
 ### ✅ [DONE] B29: Hide step interrupt where process start times are unavailable and fail ctl interrupt explicitly
 
 > - **Depends on:** `F79`
@@ -389,39 +408,7 @@ Acceptance criteria:
 
 ---
 
-### ✅ [DONE] F70: Add a label setting to replace the run-pi name shown in the session
-
-> - **Note:** 2026-12-29, review passed: label shown in status line, menu title, quit prompt and exit message; escaped per tmux expansion; invalid values fail at launch; tests and checks pass; released v0.39.0
-
-Wish: a wrapper that launches run-pi can show its own name instead of `run-pi` in the places the operator sees inside the session; the session suffix stays.
-
-Agreed: setting `label` (flag `--label TEXT`, config key `label`, default `run-pi`), read on the host like the other settings; the container socket protocol carries no settings action. The tmux session name (`run-pi-<session>` in `src/tmuxctl.py`, also the server socket name and every `-t` target) does not change; only displayed text does.
-
-Places that show the name today and take the label:
-- Status line left part: `status-left` is ` #S | ` (the tmux session name); it becomes the label followed by `-<session>` (for example `my-agent-s2267`), and `status-left-length` follows the text length.
-- Menu title: `display-menu -T run-pi`.
-- Quit confirmation text: `Quit run-pi and stop the agent? (y/n)`.
-- First line of the key help (`ctl_help_text` in `src/ctl.py`): `run-pi key bindings (tmux, host only)`.
-- The tmux window exit message `run-pi: exited with ...` (`src/tmuxctl.py`).
-
-Stay `run-pi` (program identity, not branding): command line errors and warnings on stderr, `--help`, the tool messages `run-pi: ...` the extension returns to the agent (`src/ext/run_tool.js`), temporary directory prefixes.
-
-Value rules: text is shown literally, so `#` is escaped for tmux formats; control characters and newlines are rejected with a clear error; an empty value is an error; the maximum length is checked against a stated limit and fails at launch with a message instead of being cut silently. The value reaches `ctl` and the menu commands the same way the key settings do, so the menu and the quit confirmation use it too.
-
-Affected: `src/config.py` (`SCHEMA`), `src/cli.py` (flag, help row, config-source parity), `src/tmuxctl.py` (status-left, menu title, quit text, exit message), `src/ctl.py` (help heading, `config` output), README tables and the status line paragraph, `docs/adr/0001-architecture.md`, tests; README parity tests pass.
-
-Acceptance criteria:
-- With `--label X` the status line, the menu title, the quit confirmation, the help heading and the exit message show `X`; without it everything shows `run-pi` as before.
-- The status line still ends the name with the session suffix; a label with `#`, spaces or non-ASCII text (`café`) is shown literally; invalid values fail at launch with an explicit error.
-- Session names, sockets and `ctl -s` binding are unchanged; `ctl config` shows `label` with its source.
-- The repository verification commands and the test suite pass.
-
-- Decision (agreed with the user): the key help heading is out of scope; since F71 the compact help has no heading with the name, so there is nothing to replace, and the `run-pi --help` pointer stays as program identity.
-
-- Bump: MINOR
-
----
-
+- ✅ [DONE] F70: Add a label setting to replace the run-pi name shown in the session — *2026-12-29, review passed: label shown in status line, menu title, quit prompt and exit message; escaped per tmux expansion; invalid values fail at launch; tests and checks pass; released v0.39.0*
 - ✅ [DONE] B20: Clear the wait clock before the step result is sent to the agent — *2026-12-29, Review passed: clock cleared before reply; 200x class loop, full suite and checks pass; released as PATCH*
 - ✅ [DONE] F71: Make the built-in help compact — *2026-12-29, Review pass: help is compact (<=30 lines, all bindings), dropped facts present in README; tests, shell checks and build check pass. Released as PATCH*
 - ✅ [DONE] F69: Show help and settings in a scrollable, closable, styled popup — *2026-12-29, review passed: popups page via less -R with margins, palette styles, close hint; Enter fallback; pipe output unchanged; 456 tests pass. Released as MINOR.* · depends: `F67`
