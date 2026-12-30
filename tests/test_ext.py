@@ -108,7 +108,7 @@ class ExtensionTest(unittest.TestCase):
     def test_parameter_descriptions_state_field_content(self):
         descriptions = self.out[0]["tool"]["descriptions"]
         expected = {
-            "script": ("Raw bash", "Markdown fences", "heredoc wrappers",
+            "script": ("Bash script text", "executed exactly as given",
                        "with fix_target, a Python patch on `text`"),
             "fix_target": ("<session>/<step>", "latest failed step",
                            "latest slot of its fix chain", "omit for normal steps"),

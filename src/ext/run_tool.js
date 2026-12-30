@@ -168,7 +168,7 @@ function register(pi, env, dir, opts) {
       properties: {
         script: {
           type: "string",
-          description: "Raw bash script without Markdown fences or heredoc wrappers; " +
+          description: "Bash script text, executed exactly as given; " +
             "with fix_target, a Python patch on `text`.",
         },
         fix_target: {
