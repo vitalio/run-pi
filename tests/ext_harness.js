@@ -17,7 +17,10 @@ const api = ext.register(pi, process.env, __dirname,
 
 (async () => {
   const out = [];
-  out.push({ tool: { name: tools.run.name, required: tools.run.parameters.required } });
+  const props = tools.run.parameters.properties;
+  const descriptions = {};
+  for (const key of Object.keys(props)) descriptions[key] = props[key].description;
+  out.push({ tool: { name: tools.run.name, required: tools.run.parameters.required, descriptions } });
   for (const step of JSON.parse(process.argv[2])) {
     sent = [];
     const ctx = { sessionManager: { getBranch: () => step.branch || [] }, hasUI: false };

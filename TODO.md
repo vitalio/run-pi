@@ -1,6 +1,7 @@
-### 🎯 [NEXT] F80: Describe the content of the run tool parameters in the tool schema
+### 🔎 [REVIEW] F80: Describe the content of the run tool parameters in the tool schema
 
 > - **Depends on:** `B29`
+> - **Note:** run tool schema describes script and fix_target content; harness and tests cover the descriptions
 
 The `run` tool schema registered in `src/ext/run_tool.js` (`pi.registerTool`) describes its parameters only as "Script to run" and "Failed step to repair (optional)". The model reads these descriptions while filling the arguments, yet they do not say that `script` is raw bash without Markdown fences or heredoc wrappers, or a Python patch on `text` when `fix_target` is set.
 

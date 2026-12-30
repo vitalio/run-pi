@@ -101,7 +101,28 @@ class ExtensionTest(unittest.TestCase):
         cls.out = json.loads(proc.stdout)
 
     def test_tool_registration(self):
-        self.assertEqual(self.out[0]["tool"], {"name": "run", "required": ["script"]})
+        tool = self.out[0]["tool"]
+        self.assertEqual((tool["name"], tool["required"]), ("run", ["script"]))
+        self.assertEqual(sorted(tool["descriptions"]), ["fix_target", "script"])
+
+    def test_parameter_descriptions_state_field_content(self):
+        descriptions = self.out[0]["tool"]["descriptions"]
+        expected = {
+            "script": ("Raw bash", "Markdown fences", "RUN_BLOCK/RUN_FIX heredoc",
+                       "with fix_target, a Python patch on `text`"),
+            "fix_target": ("<session>/<step>", "latest failed step",
+                           "latest slot of its fix chain", "omit for normal steps"),
+        }
+        for field, phrases in expected.items():
+            for phrase in phrases:
+                with self.subTest(field=field, phrase=phrase):
+                    self.assertEqual(descriptions[field].count(phrase), 1)
+
+    def test_parameter_descriptions_carry_no_protocol_rules(self):
+        for field, description in self.out[0]["tool"]["descriptions"].items():
+            for word in ("DONE", "one call", "per turn", "increment", "Next-Block"):
+                with self.subTest(field=field, word=word):
+                    self.assertNotIn(word, description)
 
     def test_reasoning_is_text_before_matching_call(self):
         first = self.requests[0]

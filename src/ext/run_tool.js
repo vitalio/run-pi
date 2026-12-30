@@ -166,8 +166,16 @@ function register(pi, env, dir, opts) {
     parameters: {
       type: "object",
       properties: {
-        script: { type: "string", description: "Script to run" },
-        fix_target: { type: "string", description: "Failed step to repair (optional)" },
+        script: {
+          type: "string",
+          description: "Raw bash script without Markdown fences or RUN_BLOCK/RUN_FIX heredoc " +
+            "wrappers; with fix_target, a Python patch on `text` instead.",
+        },
+        fix_target: {
+          type: "string",
+          description: "<session>/<step> ref of the step to repair, usually the latest failed " +
+            "step or the latest slot of its fix chain; omit for normal steps.",
+        },
       },
       required: ["script"],
       additionalProperties: false,
