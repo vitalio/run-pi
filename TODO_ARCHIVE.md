@@ -1,3 +1,33 @@
+### ✅ [DONE] F79: Show only the menu key hint on a narrow window and make the menu mirror every key
+
+> - **Depends on:** `B28`
+> - **Note:** 2026-12-31, Review passed: compact status switches at the computed threshold (live on tmux 3.4: width 86 shows only the menu hint, 87 the full hints); shell and zoom menu entries run their key commands; menu letters are the single-character prefix keys and empty keys render without a letter (live display-menu check); checks pass
+
+Wish: on a narrow window the status line cannot show every key hint (`status-right-length` is fixed at 200 and the hints are cut). There it shows only the menu hint, and the menu offers every key action, with menu letters equal to the real prefix keys.
+
+Today (`src/tmuxctl.py`): menu letters work only inside `display-menu`; `MENU_SHORTCUTS` gives menu-only letters (`o`, `s`, `e`, `r`, `f`, `c`, `q`), where `s` (Auto-start) clashes with the shell prefix key and `q` ignores `quit_key`; `_shortcut` falls back to letters that are not prefix keys when a key is not one character; the menu has no shell and zoom entries.
+
+Agreed behavior:
+1. Compact status: while `#{client_width}` is below a threshold, status-right shows only the menu hint instead of all key hints, switching live on resize. The threshold is computed (no new setting): the display width of the full key hint (`display_width`) plus a reserve for status-left and the live state, derived from those parts rather than a fixed column count.
+2. The menu mirrors every key action: new entries `shell` (only with shell = on) and `zoom` (only in split) run the same actions as their key bindings in `ui_commands`, so the menu covers pause, goto, interrupt, lock, help, quit, shell and zoom.
+3. Menu letters equal prefix keys: an entry shows a letter only when its action has a single-character prefix key, and the letter is that key (`quit_key` included). Menu-only entries (hold every step, auto-start, auto-end, auto-reopen, auto-focus, settings) and actions bound only by a chord get no letter; `MENU_SHORTCUTS` and the fallbacks of `_shortcut` go away. An empty `display-menu` key is supported by the tmux documentation, not verified on the installed tmux version; check it live.
+
+Not agreed (ask before implementing): what the compact status shows when the menu has neither a key nor a chord.
+
+Affected: `status_format`, `key_hint`, `MENU_TEXT`, `MENU_SHORTCUTS`, `_shortcut`, `Tmux.menu_command`, `Tmux.ui_commands` in `src/tmuxctl.py`; the `menu_items` default and validation in `src/config.py`; help rows in `src/cli.py` and README together (`tests/test_readme.py`); tests in `tests/test_tmuxctl.py` and `tests/test_config.py`.
+
+Acceptance criteria:
+- Below the computed threshold the status line shows only the menu hint; at or above it the full hints, as today; the change follows a resize without restart.
+- The menu has shell and zoom entries under the same conditions as their keys, each running the same action as the key.
+- Every menu letter is the single-character prefix key of the same action; no other entry has a letter; changing a prefix key changes the menu letter.
+- Help and README agree; the unit tests, `python3 build.py --check`, and the install script checks from `AGENTS.md` pass.
+
+- Bump: MINOR
+
+Answer (compact status without a menu key or chord): keep the full key hints at every width; the compact mode applies only when the menu has a key or a chord.
+
+---
+
 ### ✅ [DONE] B28: Check the socket peer UID on macOS instead of crashing the broker
 
 > - **Depends on:** `B27`
@@ -386,26 +416,7 @@ Acceptance criteria:
 
 ---
 
-### ✅ [DONE] F71: Make the built-in help compact
-
-> - **Note:** 2026-12-29, Review pass: help is compact (<=30 lines, all bindings), dropped facts present in README; tests, shell checks and build check pass. Released as PATCH
-
-Problem: the key help (`ctl_help_text` in `src/ctl.py`) is a long wall of text. Besides the key list it describes the status line, split tabs, auto-focus, the shell tab, approval settings and config key names, all of which README and `--help` already cover.
-
-Required: the help keeps only what the operator needs at hand and points to README and `run-pi --help` for the rest.
-- Keep: a heading with the prefix, one short line per active binding (key, word, effect; chords in their own short list), the state labels `[running]`, `[confirm]`, `[reply]` in one line, the meaning of the highlighted hint words in one line, and one closing line naming README and `run-pi --help` for settings and layouts.
-- Drop: config key inventories, layout and tab descriptions, auto-focus and shell paragraphs, approval setting explanations and the status line color notes.
-- Structure as short sections with a heading each (plain text now; the viewer task renders it in a Markdown style).
-
-Affected: `ctl_help_text` in `src/ctl.py`, the help section of README, tests in `tests/test_ctl.py`.
-
-Acceptance criteria:
-- With default settings the help is at most 30 lines and contains every active binding with its key; disabled bindings are shown as disabled or omitted consistently.
-- No fact is lost from the project: whatever is dropped stays in README or `--help`; README parity tests pass.
-- The repository verification commands and the test suite pass.
-
----
-
+- ✅ [DONE] F71: Make the built-in help compact — *2026-12-29, Review pass: help is compact (<=30 lines, all bindings), dropped facts present in README; tests, shell checks and build check pass. Released as PATCH*
 - ✅ [DONE] F69: Show help and settings in a scrollable, closable, styled popup — *2026-12-29, review passed: popups page via less -R with margins, palette styles, close hint; Enter fallback; pipe output unchanged; 456 tests pass. Released as MINOR.* · depends: `F67`
 - ✅ [DONE] F67: Highlight active lock, zoom, shell and pause words in the key hint — *2026-12-29, Review passed: all words highlight while their state holds, padding keeps highlights apart, launch hint unchanged, socket protocol unchanged, tests pass; released v0.37.0* · depends: `F65`
 - ✅ [DONE] B19: A click on a pane title in split does not select the pane — *2026-12-29, review passed: operator decision applied, README documents the tmux 3.4 limitation; tests and build check pass; docs-only, no release*

@@ -1,33 +1,3 @@
-### 🔎 [REVIEW] F79: Show only the menu key hint on a narrow window and make the menu mirror every key
-
-> - **Depends on:** `B28`
-> - **Note:** Compact status shows only the menu hint below a computed width; menu gains shell and zoom entries; menu letters are the single-character prefix keys
-
-Wish: on a narrow window the status line cannot show every key hint (`status-right-length` is fixed at 200 and the hints are cut). There it shows only the menu hint, and the menu offers every key action, with menu letters equal to the real prefix keys.
-
-Today (`src/tmuxctl.py`): menu letters work only inside `display-menu`; `MENU_SHORTCUTS` gives menu-only letters (`o`, `s`, `e`, `r`, `f`, `c`, `q`), where `s` (Auto-start) clashes with the shell prefix key and `q` ignores `quit_key`; `_shortcut` falls back to letters that are not prefix keys when a key is not one character; the menu has no shell and zoom entries.
-
-Agreed behavior:
-1. Compact status: while `#{client_width}` is below a threshold, status-right shows only the menu hint instead of all key hints, switching live on resize. The threshold is computed (no new setting): the display width of the full key hint (`display_width`) plus a reserve for status-left and the live state, derived from those parts rather than a fixed column count.
-2. The menu mirrors every key action: new entries `shell` (only with shell = on) and `zoom` (only in split) run the same actions as their key bindings in `ui_commands`, so the menu covers pause, goto, interrupt, lock, help, quit, shell and zoom.
-3. Menu letters equal prefix keys: an entry shows a letter only when its action has a single-character prefix key, and the letter is that key (`quit_key` included). Menu-only entries (hold every step, auto-start, auto-end, auto-reopen, auto-focus, settings) and actions bound only by a chord get no letter; `MENU_SHORTCUTS` and the fallbacks of `_shortcut` go away. An empty `display-menu` key is supported by the tmux documentation, not verified on the installed tmux version; check it live.
-
-Not agreed (ask before implementing): what the compact status shows when the menu has neither a key nor a chord.
-
-Affected: `status_format`, `key_hint`, `MENU_TEXT`, `MENU_SHORTCUTS`, `_shortcut`, `Tmux.menu_command`, `Tmux.ui_commands` in `src/tmuxctl.py`; the `menu_items` default and validation in `src/config.py`; help rows in `src/cli.py` and README together (`tests/test_readme.py`); tests in `tests/test_tmuxctl.py` and `tests/test_config.py`.
-
-Acceptance criteria:
-- Below the computed threshold the status line shows only the menu hint; at or above it the full hints, as today; the change follows a resize without restart.
-- The menu has shell and zoom entries under the same conditions as their keys, each running the same action as the key.
-- Every menu letter is the single-character prefix key of the same action; no other entry has a letter; changing a prefix key changes the menu letter.
-- Help and README agree; the unit tests, `python3 build.py --check`, and the install script checks from `AGENTS.md` pass.
-
-- Bump: MINOR
-
-Answer (compact status without a menu key or chord): keep the full key hints at every width; the compact mode applies only when the menu has a key or a chord.
-
----
-
 ### 🎯 [NEXT] B29: Hide step interrupt where process start times are unavailable and fail ctl interrupt explicitly
 
 > - **Depends on:** `F79`
@@ -159,3 +129,10 @@ Open questions to settle:
 - How it relates to the dashboard idea and to the `ALLOWED_KEYS` rules in `src/protocol.py`.
 
 Outcome: an ADR in `docs/adr/` with the agreed contract and follow-up tasks.
+
+---
+
+### ⚪ [NEW] B30: Count the waiting-card badge and longer hold texts in the compact status threshold
+
+Problem: compact_threshold in src/tmuxctl.py reserves only state_reserve_text (auto, HOLD and an hour-long wait clock), while status-right also draws the waiting-card badge (_waiting_card, such as ' run: confirm ') before the hints, and hold_text can print longer states ('HOLD all (auto limit reached)', 'HOLD | auto N left'). Evidence: the reserve string in state_reserve_text against _waiting_card and hold_text in src/ctl.py. Impact: on a client slightly wider than the threshold, while a card waits or a long hold state shows, the full key hints are still cut, the case the compact mode exists to avoid.
+- Bump: PATCH
