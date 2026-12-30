@@ -1,3 +1,11 @@
+### ❌ [CANCELED] F74: Live-check the popup hint bar colors
+
+> - **Note:** 2026-12-30, Merged into B15
+
+Problem: the review of F73 could not view the popup in a live terminal. Check the hint bar (light text on gray) in the help and Settings popups on a dark and a light terminal theme and record the result; fix only if unreadable.
+
+---
+
 ### ✅ [DONE] B26: Drop the stale confirm-flash sentence from the window states help
 
 > - **Depends on:** `F78`
@@ -418,33 +426,7 @@ Decision (operator): keep the pane titles on top and document the tmux limitatio
 
 ---
 
-### ✅ [DONE] F65: Show the shell tab only while the shell is open
-
-> - **Note:** 2026-12-29, review passed: tests, build check, live tmux tab check ok
-
-Wish: with `shell = on` (the default) the `shell` tab is hidden; `shell_key` (`Ctrl+b s` by default) opens the shell and the same key hides it. The shell process still starts with the session; only its tab and place are shown on demand.
-
-Agreed:
-- Works by default with `shell = on`, no new setting; `shell = off` stays as it is. The hint line always lists `shell` among the other keys (`pause goto ... shell`) when `shell = on`, also with `mouse = on`; the current rule that hides it with the mouse on (the shell-key filter before `hint_line` in `src/tmuxctl.py`) goes away.
-- Opening the shell shows its tab and gives it the focus. There is no collapsed-but-visible state: collapsing the shell means hiding it, the process keeps running.
-- Focus lock (F59): with the lock on, auto-focus never takes the focus from an open shell and never hides it; the lock is switched on by hand only.
-- Lock off: auto-focus may take the focus from the open shell. In `tabs` the shell window is deselected and its tab is hidden (the tab is drawn only while the window is selected). In `split` the shell pane only loses the focus and stays on the right; agent and run alternate on the left, as today. Only `shell_key` hides the shell in `split`.
-- A click on the open shell tab selects the shell pane when another pane is active and does nothing when the shell is already active; it never hides the shell.
-
-Hiding must be checked live in tmux first (conditional tab format keyed on a window option, as `SPLIT_TAB_FORMAT` and the hidden `collapsed` window already do).
-
-Affected: `TAB_FORMAT`, `CURRENT_TAB_FORMAT`, `SPLIT_TAB_FORMAT`, the shell expand and collapse code, `_focus` interplay and the hint filter in `src/tmuxctl.py` and `src/broker.py`, `src/cli.py` help rows, README (shell tab section, key hint paragraph, `--shell` and `shell_key` rows), `docs/adr/0001-architecture.md` where it describes the shell tab, tests.
-
-Acceptance criteria:
-- A fresh session shows no `shell` tab in either layout; `shell_key` opens the shell with the focus and shows its tab; the same key hides it again and the shell process keeps running.
-- Lock on: an open shell keeps the focus and stays shown when a card or reply waits. Lock off: in `tabs` the window switches and the shell tab disappears; in `split` the focus moves to the pane that needs input and the shell stays open on the right.
-- A click on the open shell tab only selects the shell pane (split) and never hides it.
-- The hint lists `shell` with `shell = on` for any `mouse` value and omits it with `shell = off`.
-- Help, `--help` and README agree and the README parity tests pass.
-- The repository verification commands and the test suite pass.
-
----
-
+- ✅ [DONE] F65: Show the shell tab only while the shell is open — *2026-12-29, review passed: tests, build check, live tmux tab check ok*
 - ✅ [DONE] F66: Add --start-only to start a session and print its id as JSON — *2026-12-29, review passed: shared start step, JSON result, help/README parity, 425 tests, build check*
 - ✅ [DONE] D9: Design: a supported way to get the session id before the agent starts — *2026-12-29, Interface agreed in docs/adr/0004-start-only.md; implementation in F66*
 - ✅ [DONE] L1: Review AGENTS.md: remove implementation details — *2026-12-29, Pass: AGENTS.md holds only invariants and verification commands; socket rationale is in docs/adr/0001-architecture.md; tests, build check and todo --check pass. No release: documentation-only change* · depends: `L2`
