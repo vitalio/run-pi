@@ -21,7 +21,7 @@ Acceptance criteria:
 ### 🔎 [REVIEW] F80: Describe the content of the run tool parameters in the tool schema
 
 > - **Depends on:** `B29`
-> - **Note:** fix_target description states only the ref format per user decision
+> - **Note:** parameter descriptions add a ref example and name the fix patch target per user decision
 
 The `run` tool schema registered in `src/ext/run_tool.js` (`pi.registerTool`) describes its parameters only as "Script to run" and "Failed step to repair (optional)". The model reads these descriptions while filling the arguments, yet they do not say that `script` is raw bash without Markdown fences or heredoc wrappers, or a Python patch on `text` when `fix_target` is set.
 
@@ -44,6 +44,8 @@ Acceptance criteria:
 - Decision (user, after review): the `script` description states the content positively ("Bash script text, executed exactly as given") instead of listing forbidden wrappers, so heredocs inside the script stay clearly allowed; the earlier wording bullets of this card no longer bind.
 
 - Decision (user, after review): the `fix_target` description states only the ref format and when to omit it ("<session>/<step> ref of the failed step to repair"); which fix-chain slot to target stays in the run-block rule.
+
+- Decision (user, after review): `script` reads "Bash script text, executed exactly as given (no Markdown fences); with fix_target, Python code that edits `text`, the failed step's script"; `fix_target` reads "Step ref <session>/<step> (for example s1/3) of the failed step to repair; omit otherwise".
 
 ---
 

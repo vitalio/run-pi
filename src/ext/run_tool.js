@@ -168,12 +168,13 @@ function register(pi, env, dir, opts) {
       properties: {
         script: {
           type: "string",
-          description: "Bash script text, executed exactly as given; " +
-            "with fix_target, a Python patch on `text`.",
+          description: "Bash script text, executed exactly as given (no Markdown fences); " +
+            "with fix_target, Python code that edits `text`, the failed step's script.",
         },
         fix_target: {
           type: "string",
-          description: "<session>/<step> ref of the failed step to repair; omit for normal steps.",
+          description: "Step ref <session>/<step> (for example s1/3) of the failed step " +
+            "to repair; omit otherwise.",
         },
       },
       required: ["script"],
