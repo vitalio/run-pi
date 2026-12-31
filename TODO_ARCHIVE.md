@@ -1,3 +1,28 @@
+### ✅ [DONE] B32: Focus follows the active side while agent and run share one place
+
+> - **Note:** 2026-12-31, Review passed: phase-to-focus mapping (auto/step/end commands) verified per layout via tmux command models; shell full view, open-shell swap, hide-follow with @runpi_manual/@runpi_lock, grace fallback and lock/manual covered; README, help and ADR 0003 match; 560 tests, shellcheck, build check pass
+
+Problem: with `focus = auto` in a zoomed `split` window (and in `tabs`) the run window keeps the focus after a step ends; the agent comes to the front only on `[reply]`, so the operator watches a finished step while the model works. Today's rule (`docs/adr/0003-card-phase.md`, Focus; B21, B31) never moves the focus when the call returns.
+
+Agreed rule (with `focus = auto` and the focus lock off): the operator always sees the side that is active now: run while a card waits or a step runs, agent otherwise.
+- Run collapsed (agent and run share one place: `tabs`, a zoomed `split` window, `split` with the shell open and run in the left place): run comes to the front on `waiting` and on `running`, including auto-confirmed steps (`running` without `waiting`); when the `run` call returns, the agent comes to the front without waiting for `[reply]`. If the agent is already in front, nothing happens.
+- `split` with both panes shown (shell hidden, not zoomed): unchanged (run on `waiting`, agent on confirmation, auto-confirmed steps never switch).
+- Shell in full view (`tabs` with the shell window current, or the window zoomed on the shell pane): no automatic switch at all, a waiting card included; the status-line `confirm` card signals it.
+- `split` with the shell open, not zoomed: the shell never loses the keyboard focus automatically; every switch (a waiting card included) only swaps the left place between run and agent.
+- Hiding the shell (shell key, menu) gives the focus to the side that would be in front without the shell: run while its `@runpi_state` is `confirm` or `running`, else agent. With `focus = manual` or the lock on, hiding behaves as today.
+- Unchanged: a `run` without phase events (grace fallback) never moves the focus; goto, the focus lock and `focus = manual` keep their behavior; visibility is checked on the tmux side when the command runs (as in `Tmux.return_command`).
+
+Affected: `src/broker.py` (`CardPhase`, the call end around `with CardPhase`), `src/tmuxctl.py` (`Tmux.return_command`, `Tmux.expand_command`, `Tmux.shell_command`, `Tmux._shell_collapse`), `docs/adr/0003-card-phase.md` (Focus; revisit the rejected "return on call return" alternative), `README.md` (Window states, `--focus`, shell), `src/cli.py` help; tests in `tests/test_broker.py` and `tests/test_tmuxctl.py`.
+
+Acceptance criteria:
+- Tests cover `tabs`, zoomed `split`, `split` with the shell open (zoomed and not) and plain `split`: run in front on `waiting` and `running` (auto-confirmed steps included) where run is collapsed; agent in front when the call returns; no switch when the shell is in full view; the shell keeps the keyboard focus in `split`; plain `split` unchanged.
+- Hiding the shell fronts run during `confirm`/`running` and agent otherwise; unchanged with `focus = manual` or the lock on.
+- Lock, `focus = manual`, goto and the grace fallback behave as before.
+- `README.md`, `--help` and ADR 0003 match the behavior; the README/help test passes; the `AGENTS.md` verification commands pass.
+- Bump: PATCH
+
+---
+
 ### ✅ [DONE] B31: Return the focus to the agent on confirmation only while the run pane stays visible
 
 > - **Note:** 2026-12-31, Review passed: return_command checks shell held and no zoom on the tmux side when running arrives; tabs send nothing; lock/manual/auto/grace unchanged; README, help and ADR 0003 match; 551 tests, shellcheck and build check pass
@@ -396,21 +421,7 @@ Acceptance criteria:
 
 ---
 
-### ✅ [DONE] L3: Add CI test and shell-lint commands to AGENTS.md verification
-
-> - **Note:** 2026-12-29, Review passed: AGENTS.md verification matches CI checks; unit tests, bash -n, shellcheck, build check and todo --check pass. No release: only AGENTS.md and backlog changed, no shipped deliverables.
-
-Problem: The verification bullet in AGENTS.md lists only the build, build check and install commands, while CI also runs the unit tests and the installer shell checks. An agent that follows AGENTS.md can skip checks that CI enforces.
-
-Outcome: The AGENTS.md verification commands match the checks CI runs, so local verification covers everything CI checks.
-
-Acceptance criteria:
-- AGENTS.md verification lists `python3 -m unittest discover -s tests`, `bash -n install.sh` and `shellcheck -S warning install.sh` in addition to the existing commands.
-- Every check command in `.github/workflows/ci.yml` is in the AGENTS.md verification list, and every listed command passes.
-- `todo --check` passes.
-
----
-
+- ✅ [DONE] L3: Add CI test and shell-lint commands to AGENTS.md verification — *2026-12-29, Review passed: AGENTS.md verification matches CI checks; unit tests, bash -n, shellcheck, build check and todo --check pass. No release: only AGENTS.md and backlog changed, no shipped deliverables.*
 - ✅ [DONE] F68: Highlight the help and menu words while their windows are open — *2026-12-29, review passed: help and menu hint words highlight while their windows are open; tests and checks pass* · depends: `F67`
 - ✅ [DONE] F72: Append a caller help file to the help popup — *2026-12-29, review passed: help_file appended after built-in help, validated at launch, vanished file shows a notice; tests and build checks pass* · depends: `F71`, `F69`
 - ✅ [DONE] F70: Add a label setting to replace the run-pi name shown in the session — *2026-12-29, review passed: label shown in status line, menu title, quit prompt and exit message; escaped per tmux expansion; invalid values fail at launch; tests and checks pass; released v0.39.0*
