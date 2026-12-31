@@ -18,37 +18,6 @@ Acceptance criteria:
 
 ---
 
-### 🔎 [REVIEW] F80: Describe the content of the run tool parameters in the tool schema
-
-> - **Depends on:** `B29`
-> - **Note:** parameter descriptions add a ref example and name the fix patch target per user decision
-
-The `run` tool schema registered in `src/ext/run_tool.js` (`pi.registerTool`) describes its parameters only as "Script to run" and "Failed step to repair (optional)". The model reads these descriptions while filling the arguments, yet they do not say that `script` is raw bash without Markdown fences or heredoc wrappers, or a Python patch on `text` when `fix_target` is set.
-
-- Describe what each field holds, one line per field:
-  - `script`: raw bash without Markdown fences or `RUN_BLOCK`/`RUN_FIX` heredoc wrappers; with `fix_target`, a Python patch on `text`.
-  - `fix_target`: the `<session>/<step>` ref of the step to repair, usually the latest failed step or the latest slot of its fix chain; omitted for normal steps.
-- Do not restate the tool protocol: the full rule stays in run-block (`agents/run-api.md`, delivered through `run --show --system --transport api_tool`).
-- Files: `src/ext/run_tool.js`, `tests/ext_harness.js`, `tests/test_ext.py`, built `run-pi`.
-
-Acceptance criteria:
-- The `script` and `fix_target` descriptions state the field content: raw bash without fences or heredoc wrappers, a Python patch on `text` with `fix_target`, and the `<session>/<step>` ref format.
-- The descriptions carry no protocol rules (one call per turn, step numbering, `DONE`).
-- `tests/ext_harness.js` reports the parameter descriptions and `tests/test_ext.py` asserts these key elements.
-- The verification commands from `AGENTS.md` pass.
-
-- Bump: PATCH
-
-- Decision (user, after review): the `script` description says only "heredoc wrappers" and never names run-block transport wrappers (`RUN_BLOCK`/`RUN_FIX`); the descriptions carry no run-block internals.
-
-- Decision (user, after review): the `script` description states the content positively ("Bash script text, executed exactly as given") instead of listing forbidden wrappers, so heredocs inside the script stay clearly allowed; the earlier wording bullets of this card no longer bind.
-
-- Decision (user, after review): the `fix_target` description states only the ref format and when to omit it ("<session>/<step> ref of the failed step to repair"); which fix-chain slot to target stays in the run-block rule.
-
-- Decision (user, after review): `script` reads "Bash script text, executed exactly as given (no Markdown fences); with fix_target, Python code that edits `text`, the failed step's script"; `fix_target` reads "Step ref <session>/<step> (for example s1/3) of the failed step to repair; omit otherwise".
-
----
-
 ### 🎯 [NEXT] D10: Design: attention notifications that work for every terminal and OS
 
 > - **Depends on:** `F52`

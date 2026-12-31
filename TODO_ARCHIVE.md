@@ -1,3 +1,34 @@
+### ✅ [DONE] F80: Describe the content of the run tool parameters in the tool schema
+
+> - **Depends on:** `B29`
+> - **Note:** 2026-12-31, review pass: script and fix_target descriptions match the final user decision verbatim; harness reports descriptions, tests assert content and absence of protocol rules; all AGENTS.md checks pass
+
+The `run` tool schema registered in `src/ext/run_tool.js` (`pi.registerTool`) describes its parameters only as "Script to run" and "Failed step to repair (optional)". The model reads these descriptions while filling the arguments, yet they do not say that `script` is raw bash without Markdown fences or heredoc wrappers, or a Python patch on `text` when `fix_target` is set.
+
+- Describe what each field holds, one line per field:
+  - `script`: raw bash without Markdown fences or `RUN_BLOCK`/`RUN_FIX` heredoc wrappers; with `fix_target`, a Python patch on `text`.
+  - `fix_target`: the `<session>/<step>` ref of the step to repair, usually the latest failed step or the latest slot of its fix chain; omitted for normal steps.
+- Do not restate the tool protocol: the full rule stays in run-block (`agents/run-api.md`, delivered through `run --show --system --transport api_tool`).
+- Files: `src/ext/run_tool.js`, `tests/ext_harness.js`, `tests/test_ext.py`, built `run-pi`.
+
+Acceptance criteria:
+- The `script` and `fix_target` descriptions state the field content: raw bash without fences or heredoc wrappers, a Python patch on `text` with `fix_target`, and the `<session>/<step>` ref format.
+- The descriptions carry no protocol rules (one call per turn, step numbering, `DONE`).
+- `tests/ext_harness.js` reports the parameter descriptions and `tests/test_ext.py` asserts these key elements.
+- The verification commands from `AGENTS.md` pass.
+
+- Bump: PATCH
+
+- Decision (user, after review): the `script` description says only "heredoc wrappers" and never names run-block transport wrappers (`RUN_BLOCK`/`RUN_FIX`); the descriptions carry no run-block internals.
+
+- Decision (user, after review): the `script` description states the content positively ("Bash script text, executed exactly as given") instead of listing forbidden wrappers, so heredocs inside the script stay clearly allowed; the earlier wording bullets of this card no longer bind.
+
+- Decision (user, after review): the `fix_target` description states only the ref format and when to omit it ("<session>/<step> ref of the failed step to repair"); which fix-chain slot to target stays in the run-block rule.
+
+- Decision (user, after review): `script` reads "Bash script text, executed exactly as given (no Markdown fences); with fix_target, Python code that edits `text`, the failed step's script"; `fix_target` reads "Step ref <session>/<step> (for example s1/3) of the failed step to repair; omit otherwise".
+
+---
+
 ### ✅ [DONE] B30: Count the waiting-card badge and longer hold texts in the compact status threshold
 
 > - **Depends on:** `B29`
@@ -386,28 +417,7 @@ Acceptance criteria:
 
 ---
 
-### ✅ [DONE] F72: Append a caller help file to the help popup
-
-> - **Depends on:** `F71`, `F69`
-> - **Note:** 2026-12-29, review passed: help_file appended after built-in help, validated at launch, vanished file shows a notice; tests and build checks pass
-
-Wish: a wrapper that launches run-pi can show its own help text in the help popup, so operators see the wrapper commands next to the run-pi keys.
-
-Agreed:
-- Setting `help_file` (flag `--help-file PATH`, config key `help_file`, default none), read on the host like the other settings; the container socket protocol carries no settings action.
-- The text is appended after the built-in help; it never replaces it, so the key list always matches the real bindings. The file is plain text or Markdown and goes through the same viewer and styling as the built-in help.
-- The file is read when the help opens, so a wrapper may update it during the session. The popup command and `run-pi ctl -s SESSION help` receive the path the way they receive the key settings.
-- A missing or unreadable file, invalid UTF-8, or a file above a stated size limit fails at launch with an explicit error naming the path; a file that disappears later shows a one-line notice instead of the appended text.
-
-Affected: `src/config.py` (`SCHEMA`), `src/cli.py` (flag, help row), `src/ctl.py` (help output), `src/tmuxctl.py` (help popup command, menu help entry), README tables and the help section, `docs/adr/0001-architecture.md`, tests; README parity tests pass.
-
-Acceptance criteria:
-- With `--help-file` the help popup and `ctl help` show the built-in help followed by the file text; without it nothing changes.
-- Invalid or missing files fail at launch with a clear message; the size limit and the behavior for a vanished file are covered by tests.
-- `ctl config` shows `help_file` with its source; the repository verification commands and the test suite pass.
-
----
-
+- ✅ [DONE] F72: Append a caller help file to the help popup — *2026-12-29, review passed: help_file appended after built-in help, validated at launch, vanished file shows a notice; tests and build checks pass* · depends: `F71`, `F69`
 - ✅ [DONE] F70: Add a label setting to replace the run-pi name shown in the session — *2026-12-29, review passed: label shown in status line, menu title, quit prompt and exit message; escaped per tmux expansion; invalid values fail at launch; tests and checks pass; released v0.39.0*
 - ✅ [DONE] B20: Clear the wait clock before the step result is sent to the agent — *2026-12-29, Review passed: clock cleared before reply; 200x class loop, full suite and checks pass; released as PATCH*
 - ✅ [DONE] F71: Make the built-in help compact — *2026-12-29, Review pass: help is compact (<=30 lines, all bindings), dropped facts present in README; tests, shell checks and build check pass. Released as PATCH*
