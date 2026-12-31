@@ -2094,6 +2094,8 @@ NOT_ZOOMED_CONDITION = "#{?window_zoomed_flag,0,1}"
 ZOOMED_CONDITION = "#{window_zoomed_flag}"
 NOT_HELD_CONDITION = "#{!=:#{window_name},%s}" % WINDOW_HOLD
 INACTIVE_CONDITION = "#{?pane_active,0,1}"
+# The shell process has exited; `remain-on-exit` keeps its pane (and pane id).
+DEAD_CONDITION = "#{pane_dead}"
 # The pane is the one a zoomed window shows.
 SHOWN_ALONE_CONDITION = "#{&&:#{window_zoomed_flag},#{pane_active}}"
 # Tabs, checked on the current window: not the shell window; the run window.
@@ -2761,6 +2763,7 @@ class Tmux:
             actions["interrupt"] = self.interrupt_command(sh("interrupt"))
         if settings["shell"] == "on":
             actions["shell"] = list(self.shell_command())
+            cmds += self.shell_exit_commands()
         if self.panes:
             actions["zoom"] = list(ZOOM_COMMAND)
         for action, key_name, chord_name in active_bindings(settings, bool(self.panes)):
@@ -2945,15 +2948,40 @@ class Tmux:
         shell into the right place (run goes to the holding window) and
         selects it; hiding swaps the held pane back so agent is left and run
         right again. Hiding gives the focus to the side in front without the
-        shell (`_shell_follow`). The shell process keeps running either way.
+        shell (`_shell_follow`). The shell process keeps running either way;
+        once it has exited, opening starts a new one in its pane first.
         """
         if not self.panes:
-            return ("if-shell", "-F", SHELL_WINDOW_CONDITION, self._shell_follow(),
-                    shlex.join(["select-window", "-t", self._window(WINDOW_SHELL)]))
+            shell = self._window(WINDOW_SHELL)
+            select = _chain([self._respawn_dead(), ["select-window", "-t", shell]], quoted=True)
+            return ("if-shell", "-F", SHELL_WINDOW_CONDITION, self._shell_follow(), select)
         shell = self.panes[WINDOW_SHELL]
-        expand = _chain([self._swap(WINDOW_SHELL, WINDOW_RUN), ["select-pane", "-t", shell]],
-                        quoted=True)
+        expand = _chain([self._respawn_dead(), self._swap(WINDOW_SHELL, WINDOW_RUN),
+                         ["select-pane", "-t", shell]], quoted=True)
         return ("if-shell", "-F", "-t", shell, HELD_CONDITION, expand, self._shell_collapse())
+
+    def _respawn_dead(self):
+        """Start the shell command again in its pane (same id, start directory) once it exited."""
+        target = self._target(WINDOW_SHELL)
+        return _if(target, DEAD_CONDITION, shlex.join(["respawn-pane", "-t", target]))
+
+    def shell_exit_command(self):
+        """Shell process exit: hide the open shell as the shell key does, else nothing.
+
+        The `pane-died` hook of the shell pane runs it. In tabs it leaves the
+        shell window while that is current; in split it collapses the shell
+        when it is not held, so agent is left and run right again.
+        """
+        if not self.panes:
+            return _if(self._session_target(), SHELL_WINDOW_CONDITION, self._shell_follow())
+        return _if(self.panes[WINDOW_SHELL], NOT_HELD_CONDITION, self._shell_collapse())
+
+    def shell_exit_commands(self):
+        """Keep the shell pane once its process exits and hide it then (`shell_exit_command`)."""
+        target = self._target(WINDOW_SHELL)
+        return [self.argv("set-option", "-p", "-t", target, "remain-on-exit", "on"),
+                self.argv("set-hook", "-p", "-t", target, "pane-died",
+                          shlex.join(self.shell_exit_command()))]
 
     def shell_click_command(self):
         """Split shell tab click: give the open shell pane the focus, never hide it.
@@ -4290,7 +4318,9 @@ _OPTIONS = [
      "in the session workdir without the RUN_PI_* contract; it is not part of the session "
      "steps (config: shell; default on). Its tab stays hidden until shell_key opens the "
      "shell with the focus; the same key hides it again, giving the focus to run while a "
-     "card waits or a step runs and to the agent otherwise, and the process keeps running."),
+     "card waits or a step runs and to the agent otherwise, and the process keeps running. "
+     "When the shell exits, it is hidden the same way and the next shell_key starts a new "
+     "shell in the session workdir."),
     ("--menu-items LIST", "Comma list of menu entries to show: %s "
      "(config: menu_items; default all)." % ", ".join(MENU_ITEMS)),
     ("--label TEXT", "Name shown instead of %s in the status line (followed by "
@@ -4354,7 +4384,8 @@ _NOTES = [
     "an entry's letter is the prefix key of its action when that key is one character, "
     "other entries have no letter; menu_items hides entries); quit_key (default q) asks to confirm, "
     "then stops the agent and closes the session; with shell = on shell_key (default s) "
-    "opens the shell (its tab shows and gets the focus) and hides it again; "
+    "opens the shell (its tab shows and gets the focus) and hides it again (after the shell "
+    "exits it starts a new one); "
     "in split zoom_key (default z) zooms the active pane to the whole window and back. "
     "'none' disables a key. The optional hold_chord, goto_chord, interrupt_chord, "
     "help_chord, menu_chord, "

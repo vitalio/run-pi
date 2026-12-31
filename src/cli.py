@@ -98,7 +98,9 @@ _OPTIONS = [
      "in the session workdir without the RUN_PI_* contract; it is not part of the session "
      "steps (config: shell; default on). Its tab stays hidden until shell_key opens the "
      "shell with the focus; the same key hides it again, giving the focus to run while a "
-     "card waits or a step runs and to the agent otherwise, and the process keeps running."),
+     "card waits or a step runs and to the agent otherwise, and the process keeps running. "
+     "When the shell exits, it is hidden the same way and the next shell_key starts a new "
+     "shell in the session workdir."),
     ("--menu-items LIST", "Comma list of menu entries to show: %s "
      "(config: menu_items; default all)." % ", ".join(MENU_ITEMS)),
     ("--label TEXT", "Name shown instead of %s in the status line (followed by "
@@ -162,7 +164,8 @@ _NOTES = [
     "an entry's letter is the prefix key of its action when that key is one character, "
     "other entries have no letter; menu_items hides entries); quit_key (default q) asks to confirm, "
     "then stops the agent and closes the session; with shell = on shell_key (default s) "
-    "opens the shell (its tab shows and gets the focus) and hides it again; "
+    "opens the shell (its tab shows and gets the focus) and hides it again (after the shell "
+    "exits it starts a new one); "
     "in split zoom_key (default z) zooms the active pane to the whole window and back. "
     "'none' disables a key. The optional hold_chord, goto_chord, interrupt_chord, "
     "help_chord, menu_chord, "

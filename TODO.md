@@ -1,6 +1,7 @@
-### 🎯 [NEXT] F52: Restore the layout and allow a new shell after the shell exits
+### 🔎 [REVIEW] F52: Restore the layout and allow a new shell after the shell exits
 
 > - **Depends on:** `F27`, `B32`
+> - **Note:** Shell exit hides the open shell with the hide focus rule; the shell key respawns the kept pane in the session workdir (split and tabs)
 
 Problem: in the split layout with shell = on, when the operator ends the expanded shell (exit), its pane closes while the hidden pane (run or agent) stays in the holding window, so the split window shows a single pane and the shell tab disappears; a click on the hidden tab still swaps it into the left place, but agent left and run right cannot come back. Context: shell expand and collapse in `src/tmuxctl.py` (`Tmux.shell_command`, `Tmux._shell_collapse`) use swap-pane with a holding window. Impact: the session stays usable but the two-pane view is lost until restart. In `tabs` the shell is its own window; what happens there after exit is not verified (likely the window closes and the shell key targets a missing window).
 
@@ -20,6 +21,20 @@ Acceptance criteria:
 - Hold, goto, focus and tab clicks keep working after a restart of the shell (pane ids stay valid).
 - The diagnosis is recorded; `README.md` and `--help` match; the `AGENTS.md` verification commands pass.
 - Bump: PATCH
+
+Diagnosis (live tmux 3.4 check):
+- `split`: after `exit` the shell pane closes; the window keeps agent and the
+  pane that sat in the holding window disappears from view with it (run stays
+  in `collapsed`), so the window shows agent alone and the next shell key fails
+  with `can't find pane`.
+- `tabs`: the shell window closes and tmux selects another window; the next
+  shell key fails with `can't find window: shell`.
+- Fix approach: `remain-on-exit on` and a `pane-died` pane hook on the shell
+  pane hide an open shell as the shell key does; the shell key respawns a dead
+  pane (`respawn-pane` keeps the pane id and start directory) before opening.
+- An idle tmux 3.4 server may reap the exited shell only on its next child
+  exit; with a client attached the status line job (`status-interval 1`)
+  provides one every second, so the hook fires within about a second.
 
 ---
 

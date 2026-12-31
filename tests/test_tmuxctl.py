@@ -843,6 +843,7 @@ class PaneModel(CommandModel):
         self.zoomed = False
         self.state = {}
         self.options = set()
+        self.dead = set()
 
     def window_of(self, pane):
         (window,) = [w for w, panes in self.windows.items() if pane in panes]
@@ -873,6 +874,7 @@ class PaneModel(CommandModel):
                      tmuxctl.INACTIVE_CONDITION: not active,
                      tmuxctl.SHOWN_ALONE_CONDITION: zoomed and active,
                      tmuxctl.FOLLOW_CONDITION: not self.options,
+                     tmuxctl.DEAD_CONDITION: pane in self.dead,
                      tmuxctl.RUN_ACTIVE_CONDITION:
                          self.state.get(pane) in ("confirm", "running")}[args[3]]
             self.branch(truth, args[4:])
@@ -881,6 +883,8 @@ class PaneModel(CommandModel):
             ws, wt = self.window_of(source), self.window_of(target)
             i, j = self.windows[ws].index(source), self.windows[wt].index(target)
             self.windows[ws][i], self.windows[wt][j] = target, source
+        elif name == "respawn-pane" and args[:1] == ["-t"]:
+            self.dead.discard(args[1])
         elif name == "send-keys" and args[2:] == ["-X", "cancel"]:
             self.copy.remove(args[1])
         elif name == "select-pane":
@@ -898,6 +902,7 @@ class TabsModel(CommandModel):
         self.copy = set()
         self.state = {}
         self.options = set()
+        self.dead = set()
 
     def window(self, target):
         """Window of `run-pi-S1:NAME`; `run-pi-S1:` is the current window."""
@@ -921,6 +926,7 @@ class TabsModel(CommandModel):
                      tmuxctl.RUN_WINDOW_CONDITION: window == "run",
                      tmuxctl.COPY_MODE_CONDITION: window in self.copy,
                      tmuxctl.FOLLOW_CONDITION: not self.options,
+                     tmuxctl.DEAD_CONDITION: window in self.dead,
                      tmuxctl.RUN_ACTIVE_CONDITION:
                          self.state.get(window) in ("confirm", "running")}[rest[0]]
             self.branch(truth, rest[1:])
@@ -928,6 +934,8 @@ class TabsModel(CommandModel):
             self.select(self.window(args[-1]))
         elif name == "last-window" and args == ["-t", "run-pi-S1"]:
             self.select(self.last)
+        elif name == "respawn-pane" and args[:1] == ["-t"]:
+            self.dead.discard(self.window(args[1]))
         elif name == "send-keys" and args[2:] == ["-X", "cancel"]:
             self.copy.remove(self.window(args[1]))
         else:
@@ -1000,6 +1008,62 @@ class ShellPaneTest(helpers.TmpDirCase):
         self.click("agent")
         self.open_shell()
         self.assertEqual(self.model.place(), ("%3", "%4", "%5", "%3"))
+
+    def test_shell_exit_hides_the_open_shell_like_the_key(self):
+        """Same places and focus as the shell key hiding it, zoomed or not, any left pane."""
+        for state in ("confirm", "running", "", "reply"):
+            for options in ((), (tmuxctl.LOCK_OPTION,), (tmuxctl.MANUAL_OPTION,)):
+                for left, zoomed in (("agent", False), ("run", False), ("agent", True)):
+                    with self.subTest(state=state, options=options, left=left, zoomed=zoomed):
+                        places = []
+                        for close in ("key", "exit"):
+                            self.model = PaneModel(self.PANES)
+                            self.model.state["%4"] = state
+                            self.model.options.update(options)
+                            self.open_shell()
+                            self.click(left)
+                            self.model.zoomed = zoomed
+                            if close == "key":
+                                self.open_shell()
+                            else:
+                                self.model.dead.add("%5")
+                                self.model.run(self.tmux.shell_exit_command())
+                            places.append(self.model.place())
+                        self.assertEqual(places[1], places[0])
+                        self.assertEqual(places[1][:3], ("%3", "%4", "%5"))
+
+    def test_shell_key_after_exit_starts_a_new_shell_in_the_same_pane(self):
+        self.open_shell()
+        self.model.dead.add("%5")
+        self.model.run(self.tmux.shell_exit_command())
+        self.assertEqual(self.model.place(), ("%3", "%4", "%5", "%3"))
+        self.open_shell()
+        self.assertEqual(self.model.dead, set())
+        self.assertEqual(self.model.place(), ("%3", "%5", "%4", "%5"))
+        self.click("run")
+        self.assertEqual(self.model.place(), ("%4", "%5", "%3", "%4"))
+        self.open_shell()
+        self.assertEqual(self.model.place(), ("%3", "%4", "%5", "%3"))
+
+    def test_shell_exit_while_hidden_moves_nothing(self):
+        self.model.dead.add("%5")
+        self.model.run(self.tmux.shell_exit_command())
+        self.assertEqual(self.model.place(), ("%3", "%4", "%5", "%3"))
+        self.assertEqual(self.model.dead, {"%5"})
+
+    def test_shell_pane_stays_after_exit_and_hooks_the_exit(self):
+        on = dict(defaults(), shell="on")
+        for panes, target in ((self.PANES, "%5"), (None, "run-pi-S1:shell")):
+            with self.subTest(split=bool(panes)):
+                tmux = tmuxctl.Tmux("S1", panes=panes)
+                ui = [c[3:] for c in tmux.ui_commands(on, ["ctl"])]
+                self.assertEqual([c for c in ui if c[0] == "set-hook" or "remain-on-exit" in c],
+                                 [["set-option", "-p", "-t", target, "remain-on-exit", "on"],
+                                  ["set-hook", "-p", "-t", target, "pane-died",
+                                   shlex.join(tmux.shell_exit_command())]])
+        off = tmuxctl.Tmux("S1", panes=self.PANES).ui_commands(dict(defaults(), shell="off"),
+                                                                ["ctl"])
+        self.assertEqual([c for c in off if "pane-died" in c or "remain-on-exit" in c], [])
 
     def test_agent_and_run_tabs_switch_the_left_place(self):
         self.open_shell()
@@ -1170,6 +1234,36 @@ class ShellPaneTest(helpers.TmpDirCase):
                 self.assertEqual(model.current, "shell")
                 model.run(tmux.shell_command())
                 self.assertEqual(model.current, want)
+
+    def test_tabs_shell_exit_leaves_the_shell_window_like_the_key(self):
+        tmux = tmuxctl.Tmux("S1")
+        for state, options in (("confirm", ()), ("running", ()), ("", ()),
+                               ("", (tmuxctl.LOCK_OPTION,)), ("confirm", (tmuxctl.MANUAL_OPTION,))):
+            with self.subTest(state=state, options=options):
+                views = []
+                for close in ("key", "exit"):
+                    model = TabsModel()
+                    model.select("run")
+                    model.state["run"] = state
+                    model.options.update(options)
+                    model.run(tmux.shell_command())
+                    if close == "key":
+                        model.run(tmux.shell_command())
+                    else:
+                        model.dead.add("shell")
+                        model.run(tmux.shell_exit_command())
+                    views.append(model.current)
+                self.assertEqual(views[1], views[0])
+                self.assertNotEqual(views[1], "shell")
+
+    def test_tabs_shell_key_after_exit_starts_a_new_shell(self):
+        tmux = tmuxctl.Tmux("S1")
+        model = TabsModel()
+        model.dead.add("shell")
+        model.run(tmux.shell_exit_command())
+        self.assertEqual(model.current, "agent")
+        model.run(tmux.shell_command())
+        self.assertEqual((model.current, model.dead), ("shell", set()))
 
     def test_zoom_key_binds_only_in_split(self):
         def binds(settings, panes):
