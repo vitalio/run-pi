@@ -58,26 +58,37 @@ A step with manual START and END rings twice, once per card. goto and
 
 ### Focus
 
-- With `focus = auto`, `waiting` selects the run window or pane.
-- `running` after a `waiting` that selected the run window selects the agent
-  pane again only while the run pane stays on screen: `split` with the shell
-  hidden and the window not zoomed. The confirmed card needs no action, and
-  the step output stays visible in the run pane. tmux checks both conditions
-  when the command runs (`Tmux.return_command`), so the view the operator has
-  when `running` arrives decides.
-- Auto-focus never hides a running step: in `tabs`, with the shell open
-  (agent and run share the left place) or in a zoomed window, run keeps the
-  focus and the next `reply` fronts the agent. A later `waiting` (the END
-  card or an interrupt) selects run again.
-- A call without `waiting` (auto-confirmed cards, also the grace-period
-  fallback) never moves the focus.
-- When the call returns, focus stays where it is; with `focus = auto` the
-  agent window or pane gets it only when the model waits for a reply
-  (`reply` state).
-- Automatic focus moves only when the side that has to act changes (a
-  waiting card, its confirmation, a reply); nothing else switches windows or
-  panes or leaves copy mode. goto is unchanged; the focus lock and
-  `focus = manual` disable every switch, the return to the agent included.
+The operator sees the side that is active now: run while a card waits or a
+step runs, the agent otherwise. With `focus = auto` and the lock off:
+
+- Agent and run share one place (`tabs`, a zoomed `split` window, `split`
+  with the shell open): run comes to the front on `waiting` and on
+  `running`, auto-confirmed steps (`running` without `waiting`) included;
+  when the `run` call returns the agent comes to the front without waiting
+  for `reply`. An agent already in front is left alone (no copy-mode exit).
+- Both panes shown (`split`, shell hidden, not zoomed): `waiting` selects
+  run; `running` after a `waiting` that selected run selects the agent again,
+  because the confirmed card needs no action and the step output stays on
+  screen; an auto-confirmed step and the call return move nothing.
+- Shell in full view (`tabs` with the shell window current, a window zoomed
+  on the shell pane): nothing switches, a waiting card included; the
+  status-line `confirm` card signals it.
+- Shell open, not zoomed: no switch takes the keyboard from the shell; every
+  switch only swaps run and agent in the left place (`swap-pane -d` keeps
+  the active position).
+- Hiding the shell (shell key, menu) gives the focus to the side in front
+  without it: run while its `@runpi_state` is `confirm` or `running`, else
+  the agent. The key is a tmux binding, so the focus mode is mirrored in the
+  session option `@runpi_manual` (set at launch and by `ctl set focus`)
+  next to `@runpi_lock`; with either set, hiding only swaps the panes back.
+
+The broker only maps phases to three calls: `select_window` (`waiting`, and
+`reply`), `step_focus(fronted)` (`running`) and `end_focus` (call return,
+only when an event arrived). tmux checks the view when each command runs
+(`Tmux.auto_command`, `Tmux.step_command`, `Tmux.end_command`), so the view
+the operator has at that moment decides. A call without any event (the
+grace-period fallback) never moves the focus. goto is unchanged; the focus
+lock and `focus = manual` disable every switch.
 
 ### Fallback
 
@@ -103,23 +114,31 @@ update the label.
 - Keeping the focus on the run pane during `running` while the agent pane
   shows beside it: the operator watches `run` although nothing needs an
   action.
-- Returning the focus to the agent in every layout: where agent and run share
-  one place, the agent hides the step output for the whole step.
+- Returning the focus to the agent at the confirmation in every layout: where
+  agent and run share one place, the agent hides the step output for the
+  whole step.
+- Keeping run in front after the call returns until `reply` (the earlier
+  rule): where agent and run share one place the operator watches a finished
+  step while the model works.
 - Reading the layout in the broker before the return (a tmux query): one more
   process per step and a gap between the query and the switch, while the
   tmux condition is evaluated as the command runs.
 - A config key for the return: auto-focus never hides a running step, so no
   layout needs it.
-- Returning focus to the agent when the call returns: it takes the focus
-  and leaves copy mode while the operator reads or types, although nothing
-  needs an action.
+- Returning focus to the agent when the call returns with both panes shown:
+  the step output and the agent are already on screen, so the switch only
+  takes the focus and leaves copy mode while the operator reads or types.
+- Selecting run over an open shell, as goto and tab clicks do: an automatic
+  switch would take the keyboard while the operator types in the shell.
+- Asking `run-pi ctl` for the focus mode when the shell is hidden: one process
+  per key press, while a session option is read by tmux directly.
 - A setting for the grace period: one more option without a real use.
 
 ## Consequences
 
-- Auto-confirmed steps show no `[confirm]`, ring no bell and do not take
-  focus; the known limit in ADR 0001 and `README.md` goes away with a `run`
-  that supports `RUN_BLOCK_PHASE_FD`.
+- Auto-confirmed steps show no `[confirm]` and ring no bell; they front
+  run only where agent and run share one place; the known limit in ADR 0001
+  and `README.md` goes away with a `run` that supports `RUN_BLOCK_PHASE_FD`.
 - With an older `run` the label and bell appear up to one grace period later
   and a waiting card no longer takes focus; goto still selects it.
 - `RunCli.reopen` moves from `subprocess.run` to the same pipe-reading wait

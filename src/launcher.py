@@ -457,7 +457,7 @@ def serve_pane(handoff_path, base_env):
     broker = Broker(session, token, layout.socket, runcli, settings, layout.work,
                     select_window=tmux.select, set_state=tmux.set_state, ring=tmux.ring,
                     startup_attention=bool(doc.get("wrapped")), mark_pause=tmux.mark_pause,
-                    return_focus=tmux.return_focus)
+                    step_focus=tmux.step_focus, end_focus=tmux.end_focus)
     print(hint_line(settings, split=panes is not None), flush=True)
     try:
         broker.bind()

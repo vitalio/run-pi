@@ -29,7 +29,8 @@ CARD_START = json.dumps([{"phase": "waiting", "card": "start"}, {"phase": "runni
 
 class BrokerCase(helpers.TmpDirCase):
     def start(self, mode="accept", allowed_uid=None, env=None, startup=False, select=None,
-              return_focus=None, **settings):
+              step_focus=None, end_focus=None, **settings):
+        """Start a broker; focus calls record `run`/`agent`, `step`/`step+` (fronted) and `end`."""
         for name in ("rw", "hold", "work"):
             os.mkdir(os.path.join(self.tmp, name), 0o700)
         self.log = os.path.join(self.tmp, "log")
@@ -51,7 +52,9 @@ class BrokerCase(helpers.TmpDirCase):
                                     set_state=lambda w, s: self.states.append((w, s)),
                                     ring=self.bells.append, startup_attention=startup,
                                     mark_pause=self.pauses.append,
-                                    return_focus=return_focus or self.windows.append)
+                                    step_focus=step_focus or (lambda fronted: self.windows.append(
+                                        "step+" if fronted else "step")),
+                                    end_focus=end_focus or (lambda: self.windows.append("end")))
         self.shown = []
         patcher = mock.patch.object(broker, "print_script", new=self.record_script)
         patcher.start()
@@ -91,10 +94,11 @@ class BrokerCase(helpers.TmpDirCase):
                 buf += chunk
         return json.loads(buf)
 
-    def phases(self, *items, grace=60, select=None, return_focus=None):
+    def phases(self, *items, grace=60, select=None, step_focus=None, end_focus=None):
         self.start(env={"FAKE_RUN_PHASES": json.dumps(list(items)),
                         "FAKE_RUN_SLEEP": str(PHASE_DELAY)},
-                   focus="auto", bell_confirm="on", select=select, return_focus=return_focus)
+                   focus="auto", bell_confirm="on", select=select, step_focus=step_focus,
+                   end_focus=end_focus)
         with mock.patch.object(broker, "PHASE_GRACE", grace):
             self.assertEqual(self.call()["outcome"], "ok")
 
@@ -116,7 +120,7 @@ class BrokerTest(BrokerCase):
         self.assertEqual(propose["stdin"], "echo hi")
         self.assertEqual(execute["args"], ["--expect-sha256", "abc123", "--json-out",
                                            execute["args"][3], "S/3"])
-        self.assertEqual(self.windows, ["run", "agent"])
+        self.assertEqual(self.windows, ["run", "step+", "end"])
         self.assertEqual(execute["env"]["RUN_BLOCK_HANDOFF"], "tool")
 
     def test_script_shown_before_execute(self):
@@ -184,7 +188,7 @@ class BrokerTest(BrokerCase):
         self.assertEqual((res["ok"], res["outcome"]), (True, "not-run"))
         self.assertIn("NOT RUN", res["output"])
         self.assertTrue(any("--reject" in r["args"] for r in self.rows()))
-        self.assertEqual(self.windows, ["run", "agent"])
+        self.assertEqual(self.windows, ["run", "step+", "end"])
 
     def test_forbidden_fields_never_reach_run(self):
         self.start()
@@ -322,7 +326,7 @@ class BrokerResumeTest(BrokerCase):
         self.assertEqual(execute, ["--expect-sha256", "def456", "--json-out", execute[3],
                                    "S/2"])
         self.assertEqual([s[:3] for s in self.shown], [("S/2", "echo two\n", False)])
-        self.assertEqual(self.windows, ["run", "agent"])
+        self.assertEqual(self.windows, ["run", "step+", "end"])
         self.assertEqual(self.states, [("run", "running"), ("run", "confirm"),
                                        ("run", "running"), ("run", "")])
 
@@ -635,7 +639,7 @@ class BrokerAttentionTest(BrokerCase):
         self.assertEqual(self.windows, [])
         runcli.write_option(self.hold_dir, "focus", "auto")
         self.assertTrue(self.call()["ok"])
-        self.assertEqual(self.windows, ["run", "agent"])
+        self.assertEqual(self.windows, ["run", "step+", "end"])
 
     def test_focus_lock_keeps_the_view_until_removed(self):
         self.start(focus="auto")
@@ -645,7 +649,7 @@ class BrokerAttentionTest(BrokerCase):
         self.assertIn(("run", "confirm"), self.states)
         runcli.clear_lock(self.hold_dir)
         self.assertTrue(self.call()["ok"])
-        self.assertEqual(self.windows, ["run", "agent"])
+        self.assertEqual(self.windows, ["run", "step+", "end"])
 
     def test_step_states_in_order_and_cleared(self):
         self.start()
@@ -653,14 +657,14 @@ class BrokerAttentionTest(BrokerCase):
         self.assertEqual(self.states, [("run", "running"), ("run", "confirm"),
                                        ("run", "running"), ("run", "")])
 
-    def test_each_waiting_card_rings_and_takes_focus_until_confirmed(self):
+    def test_each_waiting_card_rings_and_the_focus_follows_the_active_side(self):
         self.phases({"phase": "waiting", "card": "start"}, {"phase": "running"},
                     {"phase": "waiting", "card": "end"}, {"phase": "done"})
         self.assertEqual(self.states, [("run", "running"), ("run", "confirm"),
                                        ("run", "running"), ("run", "confirm"),
                                        ("run", "running"), ("run", "")])
         self.assertEqual(self.bells, ["run", "run"])
-        self.assertEqual(self.windows, ["run", "agent", "run"])
+        self.assertEqual(self.windows, ["run", "step+", "run", "end"])
 
     def card_phase(self, between=None, **options):
         """Report a waiting START card and its confirmation; return the selected windows."""
@@ -684,10 +688,20 @@ class BrokerAttentionTest(BrokerCase):
         self.assertEqual(self.card_phase(
             between=lambda: runcli.write_option(self.hold_dir, "lock", "run")), ["run"])
 
-    def test_auto_confirmed_cards_keep_label_bell_and_focus(self):
+    def test_auto_confirmed_cards_keep_label_and_bell_but_follow_the_step(self):
         self.phases({"phase": "running"}, {"phase": "done"})
         self.assertEqual(self.states, [("run", "running"), ("run", "")])
-        self.assertEqual((self.bells, self.windows), ([], []))
+        self.assertEqual((self.bells, self.windows), ([], ["step", "end"]))
+
+    def test_call_end_follows_manual_focus_and_lock(self):
+        for name, value in (("focus", "manual"), ("lock", "agent")):
+            with self.subTest(option=name):
+                self.setUp()
+                self.start(focus="auto")
+                with broker.CardPhase(self.broker) as phase:
+                    phase.report("running", None)
+                    runcli.write_option(self.hold_dir, name, value)
+                self.assertEqual(self.windows, ["step"])
 
     def test_foreign_ref_and_invalid_line_are_ignored(self):
         self.phases({"phase": "waiting", "card": "start", "ref": "S/9"}, "garbage",
@@ -707,13 +721,13 @@ class BrokerAttentionTest(BrokerCase):
         self.assertGreater(REAL_PHASE_GRACE, 2 * PHASE_DELAY)
         self.phases({"phase": "running"}, {"phase": "done"}, grace=REAL_PHASE_GRACE)
         self.assertEqual(self.states, [("run", "running"), ("run", "")])
-        self.assertEqual((self.bells, self.windows), ([], []))
+        self.assertEqual((self.bells, self.windows), ([], ["step", "end"]))
 
-    def test_late_events_still_update_the_label(self):
+    def test_late_events_still_update_the_label_and_the_focus(self):
         self.phases({"phase": "running"}, {"phase": "done"}, grace=0.05)
         self.assertEqual(self.states, [("run", "running"), ("run", "confirm"),
                                        ("run", "running"), ("run", "")])
-        self.assertEqual(self.windows, [])
+        self.assertEqual(self.windows, ["step", "end"])
 
     def test_reopen_shows_confirm(self):
         self.start(env={"FAKE_RUN_COMPLETED": "completed"})
@@ -771,11 +785,11 @@ class BrokerAttentionTest(BrokerCase):
         agent = [s for s in self.states if s[0] == "agent"]
         self.assertEqual(agent, [("agent", "working"), ("agent", "reply")])
         self.assertEqual(self.bells.count("agent"), 1)
-        self.assertEqual(self.windows, ["run", "agent", "agent"])
+        self.assertEqual(self.windows, ["run", "step+", "end", "agent"])
         self.call(action="state", state="working")
         self.assertEqual(self.states[-1], ("agent", "working"))
         self.assertEqual(self.bells.count("agent"), 1)
-        self.assertEqual(self.windows, ["run", "agent", "agent"])
+        self.assertEqual(self.windows, ["run", "step+", "end", "agent"])
         self.call(action="state", state="idle")
         self.assertEqual(self.states[-1], ("agent", ""))
 
@@ -813,7 +827,7 @@ class BrokerAttentionTest(BrokerCase):
 
 
 class BrokerTmuxFocusTest(BrokerCase):
-    """Broker focus through `Tmux.select`: a waiting card, its confirmation or a reply."""
+    """Broker focus through `Tmux`: a waiting card, a running step, the call end or a reply."""
     LAYOUTS = (("tabs", None), ("split", {"agent": "%3", "run": "%4"}),
                ("split-shell", {"agent": "%3", "run": "%4", "shell": "%5"}))
 
@@ -831,31 +845,42 @@ class BrokerTmuxFocusTest(BrokerCase):
                 tmux = tmuxctl.Tmux("S", helpers.make_stub_tmux(self.tmp), panes)
                 check(tmux)
 
-    def test_waiting_card_fronts_run_and_confirmation_returns_while_run_shows(self):
-        """The confirmation sends the visibility-checked return; tabs keep run in front."""
+    def focus_calls(self, tmux):
+        return {"select": tmux.select, "step_focus": tmux.step_focus,
+                "end_focus": tmux.end_focus}
+
+    def test_waiting_card_fronts_run_then_the_step_and_the_call_end_follow(self):
+        """Each phase sends its view-checked command; tmux decides by the layout."""
         def check(tmux):
             self.phases({"phase": "waiting", "card": "start"}, {"phase": "running"},
-                        {"phase": "done"}, select=tmux.select, return_focus=tmux.return_focus)
-            back = tmux.return_command("agent")
-            self.assertEqual(self.tmux_calls(), [list(tmux.front_command("run"))]
-                             + ([list(back)] if back else []))
+                        {"phase": "done"}, **self.focus_calls(tmux))
+            self.assertEqual(self.tmux_calls(), [list(tmux.auto_command("run")),
+                                                 list(tmux.step_command(True)),
+                                                 list(tmux.end_command())])
         self.each_layout(check)
 
     def test_reply_fronts_the_agent(self):
         def check(tmux):
             self.start(focus="auto", select=tmux.select)
             self.call(action="state", state="reply")
-            self.assertEqual(self.tmux_calls(), [list(tmux.front_command("agent"))])
+            self.assertEqual(self.tmux_calls(), [list(tmux.auto_command("agent"))])
         self.each_layout(check)
 
-    def test_auto_confirmed_step_never_fronts_or_scrolls(self):
+    def test_auto_confirmed_step_sends_the_step_and_end_commands(self):
         for grace in (60, 0.05):
             def check(tmux):
                 self.phases({"phase": "running"}, {"phase": "done"}, grace=grace,
-                            select=tmux.select, return_focus=tmux.return_focus)
-                self.assertEqual(self.tmux_calls(), [])
+                            **self.focus_calls(tmux))
+                self.assertEqual(self.tmux_calls(), [list(tmux.step_command(False)),
+                                                     list(tmux.end_command())])
             with self.subTest(grace=grace):
                 self.each_layout(check)
+
+    def test_call_without_events_never_fronts_or_scrolls(self):
+        def check(tmux):
+            self.phases(grace=0.05, **self.focus_calls(tmux))
+            self.assertEqual(self.tmux_calls(), [])
+        self.each_layout(check)
 
 
 class BrokerWaitClockTest(BrokerCase):
@@ -930,7 +955,7 @@ class BrokerReopenTest(BrokerCase):
                  "--propose" if "--propose" in r["args"] else "exec"
                  for r in self.rows()]
         self.assertEqual(kinds, ["--propose", "--reopen", "--propose", "exec"])
-        self.assertEqual(self.windows, ["run", "agent", "run", "agent"])
+        self.assertEqual(self.windows, ["run", "step+", "end", "run", "step+", "end"])
         self.call()
         self.assertEqual(len(self.reopens()), 1)
 

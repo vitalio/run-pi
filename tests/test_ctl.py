@@ -522,6 +522,7 @@ class TmuxUiTest(unittest.TestCase):
         self.assertTrue(entry[0].startswith("\u2713 Auto-focus - "))
         first, second = shlex.split(entry[2])[2].split(" && ")
         self.assertIn(" set focus toggle ", first)
+        self.assertEqual(first.count(" --tmux "), 1)
         self.assertEqual((first.count("--focus manual"), second.count("--focus manual")), (1, 1))
         default = [e for e in self.menu_entries() if "Auto-focus" in e[0]][0][2]
         first, second = shlex.split(default)[2].split(" && ")
@@ -719,15 +720,24 @@ class SessionMenuTest(CtlCase):
 
     def test_focus_switch_is_live_per_session(self):
         before = self.read(self.cfg)
-        self.assertEqual(self.ctl("-s", "S1", "set", "focus", "--focus", "manual"),
-                         (0, "focus on\n"))
-        self.assertEqual(self.ctl("-s", "S1", "set", "focus"), (0, "focus off\n"))
+        stub = helpers.make_stub_tmux(self.tmp)
+        self.assertEqual(self.ctl("-s", "S1", "set", "focus", "--focus", "manual",
+                                  "--tmux", stub), (0, "focus on\n"))
+        self.assertEqual(self.ctl("-s", "S1", "set", "focus", "--tmux", stub,
+                                  "--panes", "%3,%4"), (0, "focus off\n"))
         launch = defaults()
         self.assertEqual(runcli.effective_settings(launch, self.hold_dir)["focus"], "manual")
-        self.assertEqual(self.ctl("-s", "S1", "set", "focus"), (0, "focus on\n"))
+        self.assertEqual(self.ctl("-s", "S1", "set", "focus", "--tmux", stub),
+                         (0, "focus on\n"))
+        option = ["-t", "run-pi-S1", "@runpi_manual"]
+        self.assertEqual(self.lock_calls(), [
+            ["-L", "run-pi-S1", "set-option", "-u"] + option,
+            ["-L", "run-pi-S1", "set-option"] + option + ["1"],
+            ["-L", "run-pi-S1", "set-option", "-u"] + option])
         self.ctl("-s", "S1", "menu", "--focus", "manual", *self.flags)
         self.assertTrue(self.labels()[7].startswith("\u2713 Auto-focus"))
-        self.assertEqual(self.ctl("-s", "S1", "set", "focus", "off"), (0, "focus off\n"))
+        self.assertEqual(self.ctl("-s", "S1", "set", "focus", "off", "--tmux", stub),
+                         (0, "focus off\n"))
         self.assertEqual(runcli.effective_settings(launch, self.hold_dir)["focus"], "manual")
         self.assertEqual(self.read(self.cfg), before)
 

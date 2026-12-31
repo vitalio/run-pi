@@ -162,6 +162,7 @@ class AttentionTest(helpers.TmpDirCase):
         self.assertEqual([c[2] for c in self.calls()], ["list-windows"])
 
     def test_select_fronts_and_leaves_copy_mode_only_in_the_target(self):
+        """Broker focus is `auto_command`: `front_command` in split, behind the shell check in tabs."""
         for panes in (None, {"agent": "%3", "run": "%4"}):
             for window in ("run", "agent"):
                 with self.subTest(split=bool(panes), window=window):
@@ -172,8 +173,10 @@ class AttentionTest(helpers.TmpDirCase):
                     tmux.select(window)
                     target = panes[window] if panes else "run-pi-S1:%s" % window
                     (call,) = self.calls()
-                    self.assertEqual(call[2:], list(tmux.front_command(window)))
-                    self.assertEqual(call[-len(leave_copy(target)):], leave_copy(target))
+                    self.assertEqual(call[2:], list(tmux.auto_command(window)))
+                    front = call[2:] if panes else shlex.split(call[-1])
+                    self.assertEqual(front, list(tmux.front_command(window)))
+                    self.assertEqual(front[-len(leave_copy(target)):], leave_copy(target))
 
     def test_ctl_goto_command(self):
         stub = helpers.make_stub_tmux(self.tmp, "agent\treply\nrun\t\n")
@@ -802,18 +805,44 @@ def leave_copy(target):
             "send-keys -t %s -X cancel" % target]
 
 
-class PaneModel:
+class CommandModel:
+    """Runs tmux command lists the way tmux splits them at `;`."""
+
+    def run_text(self, text):
+        self.run_chain(shlex.split(text))
+
+    def run_chain(self, argv):
+        argv = list(argv)
+        while argv:
+            end = argv.index(";") if ";" in argv else len(argv)
+            self.run(argv[:end])
+            argv = argv[end + 1:]
+
+    def branch(self, truth, branches):
+        chosen = branches[0] if truth else (branches[1:] or [None])[0]
+        if chosen:
+            self.run_text(chosen)
+
+
+class PaneModel(CommandModel):
     """Split windows as tmux keeps them: pane order per window and the active position.
 
     Runs the subset of tmux commands the split layout emits; storing the
     active pane as a position matches `swap-pane -d`, which keeps it.
+    `state` maps panes to their state option, `options` holds the session
+    options that are set (lock, manual focus).
     """
 
     def __init__(self, panes):
-        self.windows = {"agent": [panes["agent"], panes["run"]], "collapsed": [panes["shell"]]}
-        self.active = {"agent": 0, "collapsed": 0}
+        self.windows = {"agent": [panes["agent"], panes["run"]]}
+        self.active = {"agent": 0}
+        if "shell" in panes:
+            self.windows["collapsed"] = [panes["shell"]]
+            self.active["collapsed"] = 0
         self.copy = set()
         self.zoomed = False
+        self.state = {}
+        self.options = set()
 
     def window_of(self, pane):
         (window,) = [w for w, panes in self.windows.items() if pane in panes]
@@ -824,31 +853,29 @@ class PaneModel:
         main = self.windows["agent"]
         return (main[0], main[1], self.windows["collapsed"][0], main[self.active["agent"]])
 
-    def run_text(self, text):
-        words = shlex.split(text)
-        while words:
-            end = words.index(";") if ";" in words else len(words)
-            self.run(words[:end])
-            words = words[end + 1:]
-
-    def run_chain(self, argv):
-        while argv:
-            end = argv.index(";") if ";" in argv else len(argv)
-            self.run(argv[:end])
-            argv = argv[end + 1:]
+    def front(self):
+        """The active pane of the agent window (the shown one while zoomed)."""
+        return self.windows["agent"][self.active["agent"]]
 
     def run(self, argv):
         name, args = argv[0], list(argv[1:])
         if name == "if-shell" and args[:2] == ["-F", "-t"]:
-            window = self.window_of(args[2])
+            pane = args[2]
+            window = self.window_of(pane)
             held = window == tmuxctl.WINDOW_HOLD
+            zoomed = window == "agent" and self.zoomed
+            active = self.windows[window][self.active[window]] == pane
             truth = {tmuxctl.HELD_CONDITION: held,
-                     tmuxctl.COPY_MODE_CONDITION: args[2] in self.copy,
-                     tmuxctl.NOT_ZOOMED_CONDITION: not (window == "agent" and self.zoomed)
-                     }[args[3]]
-            chosen = args[4] if truth else (args[5:] or [None])[0]
-            if chosen:
-                self.run_text(chosen)
+                     tmuxctl.NOT_HELD_CONDITION: not held,
+                     tmuxctl.COPY_MODE_CONDITION: pane in self.copy,
+                     tmuxctl.NOT_ZOOMED_CONDITION: not zoomed,
+                     tmuxctl.ZOOMED_CONDITION: zoomed,
+                     tmuxctl.INACTIVE_CONDITION: not active,
+                     tmuxctl.SHOWN_ALONE_CONDITION: zoomed and active,
+                     tmuxctl.FOLLOW_CONDITION: not self.options,
+                     tmuxctl.RUN_ACTIVE_CONDITION:
+                         self.state.get(pane) in ("confirm", "running")}[args[3]]
+            self.branch(truth, args[4:])
         elif name == "swap-pane" and args[:1] == ["-d"]:
             source, target = args[2], args[4]
             ws, wt = self.window_of(source), self.window_of(target)
@@ -859,6 +886,50 @@ class PaneModel:
         elif name == "select-pane":
             window = self.window_of(args[-1])
             self.active[window] = self.windows[window].index(args[-1])
+        else:
+            raise AssertionError("unexpected tmux command %r" % (argv,))
+
+
+class TabsModel(CommandModel):
+    """Tabs as tmux keeps them: the current and the last window of session run-pi-S1."""
+
+    def __init__(self):
+        self.current, self.last = "agent", None
+        self.copy = set()
+        self.state = {}
+        self.options = set()
+
+    def window(self, target):
+        """Window of `run-pi-S1:NAME`; `run-pi-S1:` is the current window."""
+        session, _, name = target.partition(":")
+        assert session == "run-pi-S1", target
+        return name or self.current
+
+    def select(self, window):
+        if window != self.current:
+            self.last, self.current = self.current, window
+
+    def run(self, argv):
+        name, args = argv[0], list(argv[1:])
+        if name == "if-shell" and args[:1] == ["-F"]:
+            if args[1] == "-t":
+                window, rest = self.window(args[2]), args[3:]
+            else:
+                window, rest = self.current, args[1:]
+            truth = {tmuxctl.SHELL_WINDOW_CONDITION: window == "shell",
+                     tmuxctl.NOT_SHELL_WINDOW_CONDITION: window != "shell",
+                     tmuxctl.RUN_WINDOW_CONDITION: window == "run",
+                     tmuxctl.COPY_MODE_CONDITION: window in self.copy,
+                     tmuxctl.FOLLOW_CONDITION: not self.options,
+                     tmuxctl.RUN_ACTIVE_CONDITION:
+                         self.state.get(window) in ("confirm", "running")}[rest[0]]
+            self.branch(truth, rest[1:])
+        elif name == "select-window":
+            self.select(self.window(args[-1]))
+        elif name == "last-window" and args == ["-t", "run-pi-S1"]:
+            self.select(self.last)
+        elif name == "send-keys" and args[2:] == ["-X", "cancel"]:
+            self.copy.remove(self.window(args[1]))
         else:
             raise AssertionError("unexpected tmux command %r" % (argv,))
 
@@ -892,7 +963,28 @@ class ShellPaneTest(helpers.TmpDirCase):
         self.open_shell()
         self.assertEqual(self.model.place(), ("%3", "%5", "%4", "%5"))
         self.open_shell()
-        self.assertEqual(self.model.place(), ("%3", "%4", "%5", "%4"))
+        self.assertEqual(self.model.place(), ("%3", "%4", "%5", "%3"))
+
+    def test_hiding_the_shell_fronts_the_active_side(self):
+        """Run while a card waits or a step runs, else agent; lock or manual focus keep the swap."""
+        for state, options, want in (("confirm", (), "%4"), ("running", (), "%4"),
+                                     ("", (), "%3"), ("reply", (), "%3"),
+                                     ("", (tmuxctl.LOCK_OPTION,), "%4"),
+                                     ("", (tmuxctl.MANUAL_OPTION,), "%4"),
+                                     ("confirm", (tmuxctl.LOCK_OPTION,), "%4")):
+            with self.subTest(state=state, options=options):
+                self.model = PaneModel(self.PANES)
+                self.model.state["%4"] = state
+                self.model.options.update(options)
+                self.open_shell()
+                self.open_shell()
+                self.assertEqual(self.model.place(), ("%3", "%4", "%5", want))
+        self.model = PaneModel(self.PANES)
+        self.model.options.add(tmuxctl.LOCK_OPTION)
+        self.open_shell()
+        self.click("agent")
+        self.open_shell()
+        self.assertEqual(self.model.place(), ("%3", "%4", "%5", "%3"))
 
     def test_shell_tab_click_only_focuses_the_open_shell(self):
         self.open_shell()
@@ -919,16 +1011,26 @@ class ShellPaneTest(helpers.TmpDirCase):
         self.click("shell")
         self.assertEqual(self.model.place(), ("%4", "%5", "%3", "%5"))
         self.open_shell()
-        self.assertEqual(self.model.place(), ("%3", "%4", "%5", "%4"))
+        self.assertEqual(self.model.place(), ("%3", "%4", "%5", "%3"))
 
-    def test_focus_selects_the_target_over_the_active_shell(self):
+    def test_focus_with_the_open_shell_only_switches_the_left_place(self):
+        """Not zoomed, the shell keeps the keyboard focus while agent and run swap."""
         self.open_shell()
-        for window, want in (("run", ("%4", "%5", "%3", "%4")),
-                             ("agent", ("%3", "%5", "%4", "%3")),
-                             ("agent", ("%3", "%5", "%4", "%3"))):
+        for window, want in (("run", ("%4", "%5", "%3", "%5")),
+                             ("agent", ("%3", "%5", "%4", "%5")),
+                             ("agent", ("%3", "%5", "%4", "%5"))):
             with self.subTest(window=window):
                 self.focus(window)
                 self.assertEqual(self.model.place(), want)
+
+    def test_focus_keeps_a_zoomed_shell_and_fronts_over_a_zoomed_left_place(self):
+        self.open_shell()
+        self.model.zoomed = True
+        self.focus("run")
+        self.assertEqual(self.model.place(), ("%3", "%5", "%4", "%5"))
+        self.model.run(["select-pane", "-t", "%3"])
+        self.focus("run")
+        self.assertEqual(self.model.place(), ("%4", "%5", "%3", "%4"))
 
     def test_focus_moves_after_the_left_pane_is_selected(self):
         self.open_shell()
@@ -956,36 +1058,67 @@ class ShellPaneTest(helpers.TmpDirCase):
                          ["select-window", "-t", "run-pi-S1:run", ";"]
                          + leave_copy("run-pi-S1:run"))
 
-    def test_confirmation_returns_to_the_agent_only_while_run_shows(self):
-        """Shell hidden and no zoom: agent; open shell or zoom: run keeps focus and view."""
-        def confirm(zoomed=False, shell=False):
+    def views(self):
+        """(name, model) per view of the split layout with the shell configured.
+
+        plain: shell hidden, not zoomed; zoomed: shell hidden, zoomed on the
+        active pane; shell: open and active, not zoomed; shell-zoomed: open,
+        zoomed on the shell; left-zoomed: open, zoomed on the left place.
+        """
+        def make(zoomed=False, shell=False, left=False):
             self.model = PaneModel(self.PANES)
-            self.model.zoomed = zoomed
             if shell:
                 self.open_shell()
-            self.focus("run")
-            before = self.model.place()
-            self.focus("agent", self.tmux.return_focus)
-            return before, self.model.place()
-        self.assertEqual(confirm(), (("%3", "%4", "%5", "%4"), ("%3", "%4", "%5", "%3")))
-        for zoomed, shell in ((True, False), (False, True), (True, True)):
-            with self.subTest(zoomed=zoomed, shell=shell):
-                before, after = confirm(zoomed, shell)
-                self.assertEqual(after, before)
-                self.assertEqual(after[3], "%4")
+            if left:
+                self.model.run(["select-pane", "-t", "%3"])
+            self.model.zoomed = zoomed
+            return self.model
+        return (("plain", lambda: make()), ("zoomed", lambda: make(zoomed=True)),
+                ("shell", lambda: make(shell=True)),
+                ("shell-zoomed", lambda: make(zoomed=True, shell=True)),
+                ("left-zoomed", lambda: make(zoomed=True, shell=True, left=True)))
 
-    def test_confirmation_return_checks_the_view_when_it_runs(self):
-        self.assertEqual(self.tmux.return_command("agent")[:5],
-                         ("if-shell", "-F", "-t", "%5", tmuxctl.HELD_CONDITION))
-        two = tmuxctl.Tmux("S1", panes={"agent": "%3", "run": "%4"}).return_command("agent")
-        self.assertEqual(two[:5], ("if-shell", "-F", "-t", "%4",
-                                   tmuxctl.NOT_ZOOMED_CONDITION))
-        self.assertEqual(shlex.split(two[5]), list(
-            tmuxctl.Tmux("S1", panes={"agent": "%3", "run": "%4"}).front_command("agent")))
-        tabs = tmuxctl.Tmux("S1", helpers.make_stub_tmux(self.tmp))
-        self.assertIsNone(tabs.return_command("agent"))
-        tabs.return_focus("agent")
-        self.assertFalse(os.path.exists(os.path.join(self.tmp, "tmux.log")))
+    def test_running_step_fronts_run_where_it_shares_the_place(self):
+        """Both panes shown: back to agent after a card, else nothing; collapsed: run."""
+        want = {"plain": (("%3", "%4", "%5", "%3"), ("%3", "%4", "%5", "%3")),
+                "zoomed": (("%3", "%4", "%5", "%4"), ("%3", "%4", "%5", "%4")),
+                "shell": (("%4", "%5", "%3", "%5"), ("%4", "%5", "%3", "%5")),
+                "shell-zoomed": (("%3", "%5", "%4", "%5"), ("%3", "%5", "%4", "%5")),
+                "left-zoomed": (("%4", "%5", "%3", "%4"), ("%4", "%5", "%3", "%4"))}
+        for name, make in self.views():
+            for fronted in (False, True):
+                with self.subTest(view=name, fronted=fronted):
+                    model = make()
+                    if fronted:
+                        self.focus("run")
+                    model.run_chain(self.tmux.step_command(fronted))
+                    self.assertEqual(model.place(), want[name][fronted])
+
+    def test_call_return_fronts_the_agent_where_run_held_the_place(self):
+        want = {"plain": ("%3", "%4", "%5", "%4"), "zoomed": ("%3", "%4", "%5", "%3"),
+                "shell": ("%3", "%5", "%4", "%5"), "shell-zoomed": ("%4", "%5", "%3", "%5"),
+                "left-zoomed": ("%3", "%5", "%4", "%3")}
+        for name, make in self.views():
+            with self.subTest(view=name):
+                model = make()
+                if name == "shell-zoomed":
+                    self.click("run")
+                    self.click("shell")
+                else:
+                    model.run_chain(self.tmux.step_command(False))
+                    if name == "plain":
+                        self.focus("run")
+                model.run_chain(self.tmux.end_command())
+                self.assertEqual(model.place(), want[name])
+
+    def test_call_return_keeps_an_agent_in_front_and_its_scroll(self):
+        for name, make in self.views():
+            with self.subTest(view=name):
+                model = make()
+                before = model.place()
+                model.copy.add("%3")
+                model.run_chain(self.tmux.end_command())
+                self.assertEqual((model.place(), model.copy), (before, {"%3"}))
 
     def test_focus_with_collapsed_shell_selects_the_pane(self):
         self.focus("run")
@@ -1019,10 +1152,24 @@ class ShellPaneTest(helpers.TmpDirCase):
                 self.assertEqual(tmuxctl.hint_line(settings).count("shell"), want)
 
     def test_tabs_shell_key_opens_or_leaves_the_shell_window(self):
-        self.assertEqual(tmuxctl.Tmux("S1").shell_command(),
-                         ("if-shell", "-F", tmuxctl.SHELL_WINDOW_CONDITION,
-                          "last-window -t run-pi-S1", "select-window -t run-pi-S1:shell"))
+        """Leaving the shell fronts the active side; lock or manual focus go back to the last window."""
+        tmux = tmuxctl.Tmux("S1")
+        self.assertEqual(tmux.shell_command()[:3],
+                         ("if-shell", "-F", tmuxctl.SHELL_WINDOW_CONDITION))
         self.assertEqual(tmuxctl.SHELL_WINDOW_CONDITION, "#{==:#{window_name},shell}")
+        for state, options, want in (("confirm", (), "run"), ("running", (), "run"),
+                                     ("", (), "agent"), ("", (tmuxctl.LOCK_OPTION,), "run"),
+                                     ("confirm", (tmuxctl.MANUAL_OPTION,), "run"),
+                                     ("", (tmuxctl.MANUAL_OPTION,), "run")):
+            with self.subTest(state=state, options=options):
+                model = TabsModel()
+                model.select("run")
+                model.state["run"] = state
+                model.options.update(options)
+                model.run(tmux.shell_command())
+                self.assertEqual(model.current, "shell")
+                model.run(tmux.shell_command())
+                self.assertEqual(model.current, want)
 
     def test_zoom_key_binds_only_in_split(self):
         def binds(settings, panes):
@@ -1046,6 +1193,60 @@ class ShellPaneTest(helpers.TmpDirCase):
                 ui = tmuxctl.Tmux("S1", panes=panes).ui_commands(s, ["ctl"])
                 (right,) = [c[-1] for c in ui if "status-right" in c]
                 self.assertEqual(plain(helpers.wide_status(right)).count(" zoom "), want)
+
+
+class FollowFocusTest(unittest.TestCase):
+    """Broker focus commands in tabs and in split without a shell pane."""
+    PANES = {"agent": "%3", "run": "%4"}
+
+    def test_split_without_shell_follows_the_active_side_only_when_zoomed(self):
+        tmux = tmuxctl.Tmux("S1", panes=self.PANES)
+        for zoomed in (False, True):
+            for fronted in (False, True):
+                with self.subTest(zoomed=zoomed, fronted=fronted):
+                    model = PaneModel(self.PANES)
+                    model.zoomed = zoomed
+                    if fronted:
+                        model.run_chain(tmux.auto_command("run"))
+                    model.run_chain(tmux.step_command(fronted))
+                    self.assertEqual(model.front(), "%4" if zoomed else "%3")
+                    model.run_chain(tmux.auto_command("run"))
+                    model.copy.add("%3")
+                    model.run_chain(tmux.end_command())
+                    self.assertEqual(model.front(), "%3" if zoomed else "%4")
+                    self.assertEqual(model.copy, set() if zoomed else {"%3"})
+
+    def test_tabs_front_run_while_it_is_active_and_the_agent_on_return(self):
+        tmux = tmuxctl.Tmux("S1")
+        model = TabsModel()
+        model.run_chain(tmux.step_command(False))
+        self.assertEqual(model.current, "run")
+        model.copy.add("run")
+        model.run_chain(tmux.step_command(True))
+        self.assertEqual((model.current, model.copy), ("run", set()))
+        model.run_chain(tmux.end_command())
+        self.assertEqual(model.current, "agent")
+        model.copy.add("agent")
+        model.run_chain(tmux.end_command())
+        self.assertEqual((model.current, model.copy), ("agent", {"agent"}))
+
+    def test_tabs_never_switch_away_from_the_shell_window(self):
+        tmux = tmuxctl.Tmux("S1")
+        for command in (tmux.auto_command("run"), tmux.auto_command("agent"),
+                        tmux.step_command(False), tmux.step_command(True),
+                        tmux.end_command()):
+            with self.subTest(command=command[:5]):
+                model = TabsModel()
+                model.select("shell")
+                model.run_chain(command)
+                self.assertEqual(model.current, "shell")
+
+    def test_manual_focus_launch_sets_the_session_option(self):
+        for focus, want in (("manual", 1), ("auto", 0)):
+            with self.subTest(focus=focus):
+                ui = tmuxctl.Tmux("S1").ui_commands(dict(defaults(), focus=focus), ["ctl"])
+                mark = ["set-option", "-t", "run-pi-S1", tmuxctl.MANUAL_OPTION, "1"]
+                self.assertEqual([c[3:] for c in ui].count(mark), want)
 
 
 class CompactStatusTest(unittest.TestCase):

@@ -1,4 +1,6 @@
-### 🎯 [NEXT] B32: Focus follows the active side while agent and run share one place
+### 🔎 [REVIEW] B32: Focus follows the active side while agent and run share one place
+
+> - **Note:** Auto-focus follows the active side: run during cards and steps, agent on call return where agent and run share a place; shell in full view never switched away, open shell keeps the keyboard; hiding the shell fronts the active side
 
 Problem: with `focus = auto` in a zoomed `split` window (and in `tabs`) the run window keeps the focus after a step ends; the agent comes to the front only on `[reply]`, so the operator watches a finished step while the model works. Today's rule (`docs/adr/0003-card-phase.md`, Focus; B21, B31) never moves the focus when the call returns.
 

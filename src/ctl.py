@@ -304,8 +304,13 @@ def _set_command(session, rest, env, out):
         tmux = Tmux(session, flags.get("tmux", "tmux"), _panes(flags))
         on = set_lock(_hold_dir(env, session), tmux, mode)
     else:
-        settings = load_settings(env, _flags(rest, SWITCH_KEYS))
+        extra = ("tmux", "panes") if name == "focus" else ()
+        flags = _flags(rest, SWITCH_KEYS, extra)
+        bound = {k: flags.pop(k) for k in extra if k in flags}
+        settings = load_settings(env, flags)
         on = set_switch(_hold_dir(env, session), settings, name, mode)
+        if name == "focus":
+            Tmux(session, bound.get("tmux", "tmux"), _panes(bound)).mark_manual(not on)
     out.write("%s %s\n" % (name.replace("_", "-"), "on" if on else "off"))
 
 

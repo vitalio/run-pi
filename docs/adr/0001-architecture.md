@@ -299,8 +299,9 @@ Starting a session with a card and a machine-readable result needs
 - Attention without focus switching: the broker writes a display state
   (`running`, `confirm`, `reply`) to the window option `@runpi_state`; tab and
   status formats read it, `goto` selects the waiting window (confirm first),
-  and `focus = auto` switches the window or pane automatically when the
-  operator has to act (a waiting card: run; a reply: agent)
+  and `focus = auto` switches the window or pane automatically to the
+  active side (run while a card waits or a step runs, the agent otherwise;
+  layout rules in `docs/adr/0003-card-phase.md`)
   (selecting it and leaving copy mode, so its newest output shows),
   `focus = manual` never does. The default is `auto` in both layouts, so a
   card waiting for input takes the keyboard in `split` as in `tabs`; one
@@ -427,9 +428,10 @@ left and run right, so the shell process survives. A shell tab click only
 gives the open shell the focus (`select-pane -Z`) and never hides it; only the
 shell key does. Each operation is a
 tmux-side `if-shell -F -t <pane>` test on the window of a pane, so clicks need
-no host process. Broker focus and goto use the same expand commands, so
-with the focus lock off a card waiting for input takes the keyboard from an
-open shell too (the shell stays on the right), and
+no host process. goto uses the same expand commands; broker focus does too
+except with the shell open, where it only swaps agent and run in the left
+place so the shell keeps the keyboard, and switches nothing while the window
+is zoomed on the shell (`docs/adr/0003-card-phase.md`). Both
 then leave copy mode in the target (`send-keys -X cancel` when `pane_mode`
 is `copy-mode`), so its last line is visible.
 Rejected: tracking the placement in a tmux option (drifts when the operator

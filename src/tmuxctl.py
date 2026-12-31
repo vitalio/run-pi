@@ -29,6 +29,9 @@ CARD_STATES = ("confirm",)
 # Focus lock: session option, set while the lock is on. The icon is drawn only
 # on the window or pane in front, so the lock follows the active one.
 LOCK_OPTION = "@runpi_lock"
+# Manual focus: session option, set while focus = manual (launch value or
+# `ctl set focus`), so the shell key can follow the focus rules in tmux.
+MANUAL_OPTION = "@runpi_manual"
 # Lock icon: a squared key (U+26BF), one cell wide in a live tmux; wide emoji
 # such as the padlock (U+1F512) take two cells.
 LOCK_GLYPH = "\u26bf"
@@ -99,6 +102,14 @@ PANE_ID_RE = re.compile(r"^%\d+$")
 COPY_TABLES = ("copy-mode", "copy-mode-vi")
 COPY_MODE_CONDITION = "#{==:#{pane_mode},copy-mode}"
 CLIPBOARD_COPY = "xclip -selection clipboard -in"
+
+
+def _if(target, condition, yes, no=None):
+    """`if-shell -F` on `target`: the command string `yes` while `condition` holds, else `no`.
+
+    `no` None runs nothing when the condition is false.
+    """
+    return ("if-shell", "-F", "-t", target, condition, yes) + (() if no is None else (no,))
 
 
 def _chain(commands, quoted=False, bound=False):
@@ -222,8 +233,22 @@ PANE_BORDER_STYLE = "fg=%s" % DRACULA_CURRENT_LINE
 SPLIT_TABS = (WINDOW_PI, WINDOW_RUN, WINDOW_SHELL)
 HELD_CONDITION = "#{==:#{window_name},%s}" % WINDOW_HOLD
 PANE_ZOOM_SHOWN = "#{?window_zoomed_flag,#{pane_active},1}"
-# True in a pane whose window is not zoomed (`Tmux.return_command`).
+# View conditions the broker focus commands (`Tmux.auto_command`,
+# `Tmux.step_command`, `Tmux.end_command`) check on a pane when they run.
 NOT_ZOOMED_CONDITION = "#{?window_zoomed_flag,0,1}"
+ZOOMED_CONDITION = "#{window_zoomed_flag}"
+NOT_HELD_CONDITION = "#{!=:#{window_name},%s}" % WINDOW_HOLD
+INACTIVE_CONDITION = "#{?pane_active,0,1}"
+# The pane is the one a zoomed window shows.
+SHOWN_ALONE_CONDITION = "#{&&:#{window_zoomed_flag},#{pane_active}}"
+# Tabs, checked on the current window: not the shell window; the run window.
+NOT_SHELL_WINDOW_CONDITION = "#{!=:#{window_name},%s}" % WINDOW_SHELL
+RUN_WINDOW_CONDITION = "#{==:#{window_name},%s}" % WINDOW_RUN
+# Hiding the shell follows the focus: focus = auto and the lock off.
+FOLLOW_CONDITION = "#{?#{||:#{%s},#{%s}},0,1}" % (LOCK_OPTION, MANUAL_OPTION)
+# The run window or pane is active: a card waits or a step runs.
+RUN_ACTIVE_CONDITION = "#{||:#{==:#{%s},confirm},#{==:#{%s},running}}" % (
+    STATE_OPTION, STATE_OPTION)
 PANE_EXPANDED = "#{?%s,0,%s}" % (HELD_CONDITION, PANE_ZOOM_SHOWN)
 PANE_CURRENT = "#{?%s,0,#{pane_active}}" % HELD_CONDITION
 PANE_TAB_STYLE = _active_style(PANE_CURRENT)
@@ -828,7 +853,7 @@ class Tmux:
             "auto_start": switch("set", "auto_start", "toggle", *launch),
             "auto_end": switch("set", "auto_end", "toggle", *launch),
             "auto_reopen": switch("set", "auto_reopen", "toggle", *launch),
-            "focus": switch("set", "focus", "toggle", *launch),
+            "focus": switch("set", "focus", "toggle", *launch, *self.tmux_flags()),
             "lock": switch("set", "lock", "toggle", *self.tmux_flags()),
             "settings": format_literal(shlex.join(settings_popup(ctl, settings))),
             "help": format_literal(_chain(help_popup(ctl, settings), quoted=True)),
@@ -867,6 +892,8 @@ class Tmux:
         ]
         if settings["prefix"]:
             cmds.append(self.argv("set-option", "prefix", settings["prefix"]))
+        if settings["focus"] == "manual":
+            cmds.append(self.argv("set-option", "-t", self.name, MANUAL_OPTION, "1"))
         actions = {"hold": _chain(hold, bound=True),
                    "goto": ["run-shell", "-b", self._quiet([sh("goto", *self.tmux_flags())])],
                    "lock": ["run-shell", "-b",
@@ -960,7 +987,7 @@ class Tmux:
         return ("if-shell", "-F", "-t", target, HELD_CONDITION, held, shlex.join(zoom))
 
     def front_command(self, window):
-        """Broker focus and goto: `expand_command`, then leave copy mode in the target.
+        """goto and broker focus: `expand_command`, then leave copy mode in the target.
 
         A target in copy mode shows old history; `send-keys -X cancel` returns
         it to the bottom, so its newest output is visible.
@@ -969,27 +996,87 @@ class Tmux:
 
     def _front_parts(self, window):
         """The commands of `front_command`, to chain as argv or as one command string."""
-        target = self._target(window)
-        leave = ("if-shell", "-F", "-t", target, COPY_MODE_CONDITION,
-                 shlex.join(["send-keys", "-t", target, "-X", "cancel"]))
-        return [self.expand_command(window), leave]
+        return [self.expand_command(window), self._leave_copy(self._target(window))]
 
-    def return_command(self, window):
-        """Card confirmation: `front_command(window)` only while the run pane stays shown.
+    def _front_text(self, window):
+        """`front_command(window)` as one command string."""
+        return _chain(self._front_parts(window), quoted=True)
 
-        Tabs show one window at a time, so the run window keeps the view (None).
-        In split the run pane stays on screen only with the shell hidden (its
-        pane held) and the window not zoomed; tmux checks both when the command
-        runs, so the view the operator has at that moment decides.
+    @staticmethod
+    def _leave_copy(target):
+        """Leave copy mode in `target` so its newest output shows."""
+        return _if(target, COPY_MODE_CONDITION,
+                   shlex.join(["send-keys", "-t", target, "-X", "cancel"]))
+
+    def auto_command(self, window):
+        """Broker focus on `window` (a waiting card, a step, a reply) unless the shell is in full view.
+
+        In tabs nothing moves while the shell window is current. In split
+        without an open shell, or zoomed on agent or run, it is
+        `front_command`. With the shell open and the window zoomed on it
+        nothing moves; not zoomed, only the left place switches (a held target
+        swaps in, the active position stays), so the shell keeps the keyboard
+        focus. tmux checks the view when the command runs.
         """
         if not self.panes:
-            return None
-        command = ("if-shell", "-F", "-t", self.panes[WINDOW_RUN], NOT_ZOOMED_CONDITION,
-                   _chain(self._front_parts(window), quoted=True))
+            return _if(self._session_target(), NOT_SHELL_WINDOW_CONDITION,
+                       self._front_text(window))
         if WINDOW_SHELL not in self.panes:
-            return command
-        return ("if-shell", "-F", "-t", self.panes[WINDOW_SHELL], HELD_CONDITION,
-                shlex.join(command))
+            return self.front_command(window)
+        shell, target = self.panes[WINDOW_SHELL], self.panes[window]
+        other = WINDOW_RUN if window == WINDOW_PI else WINDOW_PI
+        swap = _chain([_if(target, HELD_CONDITION, shlex.join(self._swap(window, other))),
+                       self._leave_copy(target)], quoted=True)
+        zoomed = shlex.join(_if(shell, INACTIVE_CONDITION, self._front_text(window)))
+        return _if(shell, HELD_CONDITION, self._front_text(window),
+                   shlex.join(_if(shell, NOT_ZOOMED_CONDITION, swap, zoomed)))
+
+    def step_command(self, fronted):
+        """Broker focus on `running`: run in front wherever it shares a place with agent.
+
+        With both panes shown (split, shell hidden, not zoomed) the agent gets
+        back the focus a waiting card took (`fronted`), and an auto-confirmed
+        step moves nothing. Elsewhere (tabs, a zoomed window, an open shell)
+        it is `auto_command("run")`, auto-confirmed steps included. tmux checks
+        the view when the command runs.
+        """
+        collapsed = self.auto_command(WINDOW_RUN)
+        if not self.panes:
+            return collapsed
+        run = self.panes[WINDOW_RUN]
+        if fronted:
+            split = _if(run, NOT_ZOOMED_CONDITION, self._front_text(WINDOW_PI),
+                        shlex.join(collapsed))
+        else:
+            split = _if(run, ZOOMED_CONDITION, shlex.join(collapsed))
+        if WINDOW_SHELL not in self.panes:
+            return split
+        return _if(self.panes[WINDOW_SHELL], HELD_CONDITION, shlex.join(split),
+                   shlex.join(collapsed))
+
+    def end_command(self):
+        """Broker focus when the `run` call returns: agent in front where run held the shared place.
+
+        Tabs: only from the run window. Split zoomed on run: agent takes the
+        zoomed view. Shell open: while run holds the left place, agent swaps
+        in through `auto_command`, so the shell keeps the keyboard focus and a
+        shell in full view stays. Both panes shown, or agent already in
+        front: nothing moves. tmux checks the view when the command runs.
+        """
+        if not self.panes:
+            return _if(self._session_target(), RUN_WINDOW_CONDITION,
+                       self._front_text(WINDOW_PI))
+        run = self.panes[WINDOW_RUN]
+        zoomed = _if(run, SHOWN_ALONE_CONDITION, self._front_text(WINDOW_PI))
+        if WINDOW_SHELL not in self.panes:
+            return zoomed
+        opened = _if(run, NOT_HELD_CONDITION, shlex.join(self.auto_command(WINDOW_PI)))
+        return _if(self.panes[WINDOW_SHELL], HELD_CONDITION, shlex.join(zoomed),
+                   shlex.join(opened))
+
+    def _session_target(self):
+        """Target of the current window (its active pane) of this session."""
+        return "%s:" % self.name
 
     def _swap(self, source, target):
         """Swap two named panes keeping the active position (`-d`)."""
@@ -999,14 +1086,14 @@ class Tmux:
         """Shell key: open the shell with the focus, or hide it again.
 
         In tabs it selects the shell window (its tab shows while it is current)
-        and from the shell window returns to the last window. In split opening
-        swaps the held shell into the right place (run goes to the holding
-        window) and selects it; hiding swaps the held pane back so agent is
-        left and run right again. The shell process keeps running either way.
+        and from the shell window leaves it. In split opening swaps the held
+        shell into the right place (run goes to the holding window) and
+        selects it; hiding swaps the held pane back so agent is left and run
+        right again. Hiding gives the focus to the side in front without the
+        shell (`_shell_follow`). The shell process keeps running either way.
         """
         if not self.panes:
-            return ("if-shell", "-F", SHELL_WINDOW_CONDITION,
-                    shlex.join(["last-window", "-t", self.name]),
+            return ("if-shell", "-F", SHELL_WINDOW_CONDITION, self._shell_follow(),
                     shlex.join(["select-window", "-t", self._window(WINDOW_SHELL)]))
         shell = self.panes[WINDOW_SHELL]
         expand = _chain([self._swap(WINDOW_SHELL, WINDOW_RUN), ["select-pane", "-t", shell]],
@@ -1023,11 +1110,31 @@ class Tmux:
 
     def _shell_collapse(self):
         """Hide the shell: swap the held pane back so agent is left and run right again."""
-        return shlex.join([
+        collapse = [
             "if-shell", "-F", "-t", self.panes[WINDOW_RUN], HELD_CONDITION,
             shlex.join(self._swap(WINDOW_RUN, WINDOW_SHELL)),
             _chain([self._swap(WINDOW_PI, WINDOW_SHELL), self._swap(WINDOW_PI, WINDOW_RUN)],
-                   quoted=True)])
+                   quoted=True)]
+        return _chain([collapse, shlex.split(self._shell_follow())], quoted=True)
+
+    def _shell_follow(self):
+        """Focus after hiding the shell: the side in front without it, while focus follows.
+
+        With focus = auto and the lock off (`FOLLOW_CONDITION`) run gets the
+        focus while its state is confirm or running, else agent. Otherwise
+        tabs return to the last window and split keeps the active position
+        of the swap.
+        """
+        if self.panes:
+            run, select = self.panes[WINDOW_RUN], ["select-pane", "-Z", "-t"]
+            sides = (self.panes[WINDOW_RUN], self.panes[WINDOW_PI])
+            other = None
+        else:
+            run, select = self._window(WINDOW_RUN), ["select-window", "-t"]
+            sides = (self._window(WINDOW_RUN), self._window(WINDOW_PI))
+            other = shlex.join(["last-window", "-t", self.name])
+        pick = _if(run, RUN_ACTIVE_CONDITION, *(shlex.join(select + [s]) for s in sides))
+        return shlex.join(_if(run, FOLLOW_CONDITION, shlex.join(pick), other))
 
     def tab_click_command(self):
         """Status-line click in split: expand the tab of the clicked user range.
@@ -1059,6 +1166,10 @@ class Tmux:
         """Set (or clear) the session lock option the lock icon follows the front tab by."""
         args = ["-t", self.name, LOCK_OPTION, "1"] if on else ["-u", "-t", self.name, LOCK_OPTION]
         self.execute(self.argv("set-option", *args), None)
+
+    def mark_manual(self, on):
+        """Set (or clear) the session option the shell key reads focus = manual by."""
+        self._mark(MANUAL_OPTION, on)
 
     def mark_pause(self, on):
         """Set (or clear) the session pause option the hint highlights `pause` by."""
@@ -1110,14 +1221,16 @@ class Tmux:
         return window
 
     def select(self, window):
-        """Broker focus (`front_command`); failures are ignored (display only)."""
-        self._display(self.front_command(window))
+        """Broker focus on a waiting card or a reply (`auto_command`); failures are ignored."""
+        self._display(self.auto_command(window))
 
-    def return_focus(self, window):
-        """Broker focus on a card confirmation (`return_command`); nothing in tabs."""
-        command = self.return_command(window)
-        if command:
-            self._display(command)
+    def step_focus(self, fronted):
+        """Broker focus when a step runs (`step_command`); failures are ignored."""
+        self._display(self.step_command(fronted))
+
+    def end_focus(self):
+        """Broker focus when the `run` call returns (`end_command`); failures are ignored."""
+        self._display(self.end_command())
 
     def _display(self, command):
         """Run a display-only tmux command; failures are ignored."""

@@ -105,9 +105,9 @@ run-pi --update --check
 | `--auto-end-bytes N` | Auto-confirm END STEP up to N bytes (config: auto_end_bytes; default 0). |
 | `--auto-reopen on\|off` | Reopen a completed or archived bound session without asking (config: auto_reopen; default on). |
 | `--auto-max-steps N` | After N auto-confirmed steps in a row, hold every step until 'ctl sticky off' (config: auto_max_steps; default 0 = no limit). |
-| `--focus manual\|auto` | manual never switches the visible window or pane; auto shows the run window when a card waits for input (the agent pane again once it is confirmed, only in split with the shell hidden and no zoom) and the agent window when the model waits for a reply, leaving copy mode there (config: focus; default auto in both layouts; the menu switches it per session). |
+| `--focus manual\|auto` | manual never switches the visible window or pane; auto keeps the active side in front, leaving copy mode there: run while a card waits or a step runs and the agent once the call returns or the model waits for a reply, where agent and run share one place (tabs, a zoomed split window, an open shell); with both split panes shown run only for a waiting card and the agent again once it is confirmed; never away from a shell in full view (config: focus; default auto in both layouts; the menu switches it per session). |
 | `--layout tabs\|split\|auto` | tabs: agent and run windows as tabs; split: one window with the agent pane left (split_ratio percent, default 50) and the run pane right; auto: split when the terminal has at least split_min_cols columns (default 160) at launch, else tabs (config: layout; default auto). |
-| `--shell on\|off` | on adds the shell: the operator login shell on the host, started in the session workdir without the RUN_PI_* contract; it is not part of the session steps (config: shell; default on). Its tab stays hidden until shell_key opens the shell with the focus; the same key hides it again and the process keeps running. |
+| `--shell on\|off` | on adds the shell: the operator login shell on the host, started in the session workdir without the RUN_PI_* contract; it is not part of the session steps (config: shell; default on). Its tab stays hidden until shell_key opens the shell with the focus; the same key hides it again, giving the focus to run while a card waits or a step runs and to the agent otherwise, and the process keeps running. |
 | `--menu-items LIST` | Comma list of menu entries to show: hold, goto, interrupt, hold_all, auto_start, auto_end, auto_reopen, focus, lock, shell, zoom, settings, help, quit (config: menu_items; default all). |
 | `--label TEXT` | Name shown instead of run-pi in the status line (followed by -SESSION), the menu title, the quit prompt and the agent window exit message; shown literally, 1-32 characters without control characters or line breaks (config: label; default run-pi). |
 | `--help-file PATH` | Text or Markdown file shown in the help popup and 'ctl help' after the built-in key help, read each time the help opens; UTF-8, at most 65536 bytes; a missing or invalid file fails at launch, one that vanishes later shows a one-line notice (config: help_file; default none). |
@@ -163,7 +163,7 @@ auto_allow = docs, tests
 | `label` | `run-pi` | Name shown in the session: the left part of the status line (`<label>-<session>`, for example `my-agent-s2267`), the menu title, the quit prompt and the agent window exit message. Shown literally (`#`, `%`, spaces and non-ASCII text such as `café` included); 1-32 characters, no control characters or line breaks; an invalid value fails at launch. The tmux session and server name stay `run-pi-<session>`; error messages, `--help` and the tool messages to the agent keep `run-pi`. |
 | `help_file` | `none` | Caller help text (plain text or Markdown) appended after the built-in help in the help popup and `ctl help`; see Help below. |
 | `mouse` | `on` | tmux mouse support (`on`/`off`). |
-| `focus` | `auto` | `auto` shows the run window when a card waits for input (the agent pane again once it is confirmed, only in split with the shell hidden and no zoom) and the agent window when the model waits for a reply, leaving copy mode there so the newest output shows; `manual` never switches the visible window or pane. The value applies to both layouts; the menu entry `focus` switches it for the running session. |
+| `focus` | `auto` | `auto` keeps the active side in front and leaves copy mode there so the newest output shows: run while a card waits or a step runs and the agent once the call returns or the model waits for a reply, where agent and run share one place (`tabs`, a zoomed `split` window, an open shell); with both `split` panes shown run only for a waiting card and the agent again once it is confirmed; never away from a shell in full view (see Window states); `manual` never switches the visible window or pane. The value applies to both layouts; the menu entry `focus` switches it for the running session. |
 | `layout` | `auto` | `tabs`: windows `0:agent` and `1:run`; `split`: one window, agent pane left (focused at start), run pane right; `auto`: `split` when the terminal is at least `split_min_cols` columns wide at launch, else `tabs`. |
 | `split_ratio` | `50` | Percent of the width taken by the agent pane in `split` (10-90), applied once at launch. |
 | `split_min_cols` | `160` | Terminal columns at launch from which `auto` picks `split`. |
@@ -176,7 +176,7 @@ auto_allow = docs, tests
 | `help_key` | `h` | Key after the prefix: help popup. |
 | `menu_key` | `m` | Key after the prefix: menu. |
 | `quit_key` | `q` | Key after the prefix: confirm, then stop the agent and close the session. |
-| `shell_key` | `s` | Key after the prefix with `shell = on`: open the shell (its tab shows and gets the focus) or hide it again; the process keeps running. |
+| `shell_key` | `s` | Key after the prefix with `shell = on`: open the shell (its tab shows and gets the focus) or hide it again (the focus goes to run while a card waits or a step runs, else to the agent); the process keeps running. |
 | `interrupt_key` | `i` | Key after the prefix: confirm, then stop the running step (SIGINT to its `run` process). Hidden on systems without `/proc` (such as macOS), where Ctrl+C in the run pane stops the step. |
 | `zoom_key` | `z` | Key after the prefix in `split`: zoom the active pane (agent, run or the open shell) to the whole window and back. |
 | `lock_key` | `l` | Key after the prefix: lock the focus on the current window or pane until pressed again (see Window states). |
@@ -349,25 +349,30 @@ from its environment; the token is never in any environment.
 The shell starts with the session, but its tab stays hidden until
 `shell_key` (default `s` after the prefix) opens it: the tab shows and the
 shell gets the focus. The same key hides it again and the shell process keeps
-running; a hidden shell draws no tab at all. With the focus lock on, auto-focus
-never takes the focus from an open shell and never hides it.
+running; a hidden shell draws no tab at all. Hiding it gives the focus to the
+side that would be in front without the shell: run while its state is
+`[confirm]` or `[running]`, else agent. With the focus lock on or
+`focus = manual` the key only hides the shell. Auto-focus never hides the
+shell and never switches away from a shell in full view (its window current in
+`tabs`, or the `split` window zoomed on the shell pane), a waiting card
+included; the status line card `run: confirm` shows that a card waits.
 
 In `tabs` the shell window draws its tab only while it is the current window:
-the key selects it, and from the shell window returns to the last window. With
-the lock off, auto-focus selects the run or agent window as from any other
-window, so the shell tab disappears until the key opens it again.
+the key selects it, and from the shell window leaves it as above (to the last
+window with the lock on or `focus = manual`).
 
 In `split` the hidden shell pane waits in the holding window `collapsed`,
 which draws no tab. Opening it moves it into the right place and selects the
 shell pane, while run moves to the holding window. Agent and run then share
 the left place: a click on their tab expands it there and collapses the one
-that held it, and hold, goto and focus switching do the same and select that
-pane, so with the lock off a card waiting for input takes the keyboard from
-the shell, which stays open on the right. A click on the open shell tab
-selects the shell pane while another pane is active and does nothing once it
-is active; it never hides the shell. Only `shell_key` hides it: agent returns
-to the left place and run to the right one, and the shell process keeps
-running in the holding window.
+that held it, and hold and goto do the same and select that pane.
+Auto-focus only swaps agent and run in the left place and leaves the keyboard
+where it is, so typing in the shell is never interrupted (unless the window is
+zoomed on the left place, where it selects the pane). A click on the open
+shell tab selects the shell pane while another pane is active and does nothing
+once it is active; it never hides the shell. Only `shell_key` hides it: agent
+returns to the left place and run to the right one, and the shell process
+keeps running in the holding window.
 State labels, bells and goto follow the panes by their tmux pane ids wherever
 they are.
 
@@ -376,7 +381,8 @@ The zoom key (`zoom_key`, default `z` after the prefix, as in plain tmux;
 window (agent, run or the open shell) to the whole window and back
 (`resize-pane -Z`). While the window is zoomed the tab of the hidden pane is
 collapsed (`▁`); a click on the agent or run tab, focus, hold and goto show
-their pane in the zoomed view. The key is bound and shown only in `split`.
+their pane in the zoomed view (auto-focus not while the zoomed view is the
+shell). The key is bound and shown only in `split`.
 
 ## Script preview
 
@@ -423,12 +429,13 @@ from `run --show SESSION --json` (`outcome`, `proposed_sha256`,
 
 ## Window states
 
-With `focus = auto`, the default in both layouts, the broker switches the
-visible window or pane itself only when you have to act (run when a card waits
-for input, agent when the model waits for a reply), selects it and leaves copy
-mode there, so the newest output shows; a confirmed card gives the focus back
-to the agent while the step runs only where the run pane stays on screen.
-Nothing else moves the focus or the scroll.
+With `focus = auto`, the default in both layouts, the broker keeps the side
+that is active now in front: run while a card waits for input or a step runs,
+agent once the call returns or the model waits for a reply. It selects that
+window or pane and leaves copy mode there, so the newest output shows. With
+both `split` panes on screen the step output stays visible beside the agent,
+so only a waiting card selects run (details below). Nothing else moves the
+focus or the scroll.
 With `focus = manual` it never does. In every mode tmux shows where attention
 is needed: the tab label carries the state of a window, kept in the window
 option `@runpi_state` (a pane option shown on the pane border with
@@ -466,8 +473,8 @@ goes back to the agent or `[reply]` gives way. It is plain elapsed time
 absent while the model works.
 
 `bell_confirm` and `bell_reply` ring the tmux bell on the matching window so
-its tab flashes; `[working]` and `[running]` never ring, never move the focus,
-and goto never selects them. The goto key (`goto_key`, default
+its tab flashes; `[working]` and `[running]` never ring and goto never
+selects them. The goto key (`goto_key`, default
 `g` after the prefix; `goto_chord` for a prefix-less binding; also the menu
 entry `goto` and `run-pi ctl -s SESSION goto`) selects the window that needs
 attention, confirm first, then reply, leaves copy mode there, and does nothing
@@ -491,16 +498,25 @@ it.
 `run` itself reports when a card waits: every step and reopen call gets a pipe
 named by `RUN_BLOCK_PHASE_FD`, on which `run` writes each card phase
 (`docs/adr/0003-card-phase.md`). An auto-confirmed card therefore shows no
-`[confirm]`, rings no bell and takes no focus, while each waiting card rings
-the bell once (with `bell_confirm = on`). A confirmation gives the focus back
-to the agent pane while the step runs, because the card needs no action, but
-only while the run pane stays on screen: `layout = split` with the shell hidden
-and the window not zoomed, as tmux shows it at the confirmation. In `tabs`,
-with the shell open (agent and run share the left place) or in a zoomed window,
-the run window or pane keeps the focus and the next `[reply]` fronts the agent.
-The next waiting card (END STEP) selects the run window again, and the focus
-stays where it is when the call returns. A step without a waiting card never
-moves the focus. A `run` without the phase channel reports nothing: after a
+`[confirm]` and rings no bell, while each waiting card rings the bell once
+(with `bell_confirm = on`). The focus follows the phases by the view tmux shows
+when each switch runs:
+
+- Agent and run share one place (`tabs`, a zoomed `split` window, or `split`
+  with the shell open): run comes to the front at each waiting card and when
+  the step runs, an auto-confirmed step included, and the agent comes back as
+  soon as the call returns, without waiting for `[reply]`. An agent already in
+  front stays as it is, copy mode included.
+- Both `split` panes on screen (shell hidden, window not zoomed): a waiting
+  card selects run, its confirmation gives the focus back to the agent pane
+  (the card needs no action and the step output stays visible), and an
+  auto-confirmed step never switches.
+- Shell in full view (its window current in `tabs`, or the window zoomed on
+  the shell pane): nothing switches, a waiting card included.
+- Shell open beside agent and run (not zoomed): every switch only swaps agent
+  and run in the left place; the shell keeps the keyboard.
+
+A `run` without the phase channel reports nothing: after a
 short grace period run-pi shows `[confirm]` and rings, but leaves the focus and
 the scroll as they are, because an auto-confirmed step may report its phase
 only after that period.
