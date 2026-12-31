@@ -21,9 +21,34 @@ Acceptance criteria:
 
 ---
 
+### 🎯 [NEXT] F52: Restore the layout and allow a new shell after the shell exits
+
+> - **Depends on:** `F27`, `B32`
+
+Problem: in the split layout with shell = on, when the operator ends the expanded shell (exit), its pane closes while the hidden pane (run or agent) stays in the holding window, so the split window shows a single pane and the shell tab disappears; a click on the hidden tab still swaps it into the left place, but agent left and run right cannot come back. Context: shell expand and collapse in `src/tmuxctl.py` (`Tmux.shell_command`, `Tmux._shell_collapse`) use swap-pane with a holding window. Impact: the session stays usable but the two-pane view is lost until restart. In `tabs` the shell is its own window; what happens there after exit is not verified (likely the window closes and the shell key targets a missing window).
+
+Agreed behavior (both layouts):
+- When the shell process exits, the layout returns to the state of a hidden shell: in `split` agent left and run right, the shell tab hidden; in `tabs` the agent or run window is current. The focus goes to the side the B32 rule for hiding the shell picks (run while a card waits or a step runs, else agent; with `focus = manual` or the lock on, as hiding does).
+- The next shell key press (or menu entry) starts a new operator login shell in the session workdir, as at launch, and opens it as today.
+
+Steps:
+- Diagnose first: record what happens today after exit in `split` and in `tabs` (live tmux check), and note it in the task.
+- Pane ids are passed to the broker and `ctl` at launch (`--panes`), so the restored layout must keep them valid (approach not verified, for example `remain-on-exit` with `respawn-pane` on the shell pane).
+
+Affected: `src/tmuxctl.py` (shell window or pane setup, `Tmux.shell_command`, `Tmux._shell_collapse`), possibly `src/launcher.py` (shell start command), `README.md` (shell section), `src/cli.py` help if the shell text changes; tests in `tests/test_tmuxctl.py` (and `tests/test_launcher.py` if the launch commands change).
+
+Acceptance criteria:
+- `split`: after exit in the open shell (zoomed and not) the window shows agent left and run right, the shell tab is hidden, and the focus follows the B32 hide rule; the next shell key opens a new shell in the session workdir.
+- `tabs`: after exit the agent or run window is current per the same rule; the next shell key opens a new shell window.
+- Hold, goto, focus and tab clicks keep working after a restart of the shell (pane ids stay valid).
+- The diagnosis is recorded; `README.md` and `--help` match; the `AGENTS.md` verification commands pass.
+- Bump: PATCH
+
+---
+
 ### 🎯 [NEXT] D10: Design: attention notifications that work for every terminal and OS
 
-> - **Depends on:** `F52`
+> - **Depends on:** `F52`, `B15`
 
 Wish: when the agent needs the operator (the run window waits for a decision, or the model waits for a reply) the operator is told outside the tmux window: by the title or bell state of the terminal tab, and by an OS notification. The solution must not depend on one terminal, one OS or a local session, so it works for all users, including a session reached over ssh.
 
@@ -73,14 +98,6 @@ Required first: check the output on a light theme; if confirmed, agree on a fix 
 F73: the popup hint bar uses fixed light text on a gray bar (theme independent), but the popup key names use bright cyan `#8be9fd` without a background; check their readability on a light theme together with this task.
 
 Merged from F74 (review of F73 could not view the popup live): also check the hint bar (light text on gray) in the help and Settings popups on a dark and a light terminal theme and record the result; fix only if unreadable.
-
----
-
-### ⚪ [NEW] F52: Restore the split places when an expanded shell exits
-
-> - **Depends on:** `F27`, `B15`, `B32`
-
-Problem: in the split layout with shell = on, when the operator ends the expanded shell (exit), its pane closes while the hidden pane (run or agent) stays in the holding window, so the split window shows a single pane and the shell tab disappears; a click on the hidden tab still swaps it into the left place, but agent left and run right cannot come back. Context: shell expand and collapse in src/tmuxctl.py use swap-pane with a holding window. Impact: the session stays usable but the two-pane view is lost until restart.
 
 ---
 
