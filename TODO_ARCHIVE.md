@@ -1,3 +1,23 @@
+### ✅ [DONE] B31: Return the focus to the agent on confirmation only while the run pane stays visible
+
+> - **Note:** 2026-12-31, Review passed: return_command checks shell held and no zoom on the tmux side when running arrives; tabs send nothing; lock/manual/auto/grace unchanged; README, help and ADR 0003 match; 551 tests, shellcheck and build check pass
+
+Problem: with `focus = auto` the confirmation of START STEP fronts the agent (`CardPhase.report`, `running` -> `Broker._focus(WINDOW_PI)` in `src/broker.py`). Wherever agent and run share one place on screen, this hides the step output for the whole step: `tabs`, `split` with the shell open (agent and run share the left place) and a zoomed `split` window.
+
+Agreed rule: auto-focus never hides a running step. On `running` after a waiting card that took the focus, the focus returns to the agent only when the run pane stays on screen (`split` with the shell hidden and the window not zoomed); otherwise the run window or pane keeps the focus and the next `[reply]` fronts the agent as today. No new config key.
+
+Affected: `src/broker.py` (`CardPhase.report`, `Broker._focus`), `src/tmuxctl.py` (likely approach, not verified: the return command checks the visibility on the tmux side when it runs, via `window_zoomed_flag` and the open-shell condition), `docs/adr/0003-card-phase.md` (Focus section), the focus text in `README.md` "Window states" and the `src/cli.py` help; tests in `tests/test_broker.py` and `tests/test_tmuxctl.py`.
+
+Acceptance criteria:
+- `split`, shell hidden, not zoomed: the confirmation returns the focus to the agent as before.
+- `tabs`, `split` with the shell open and a zoomed `split`: the confirmation leaves the focus and the view on run; `[reply]` then fronts the agent.
+- The visibility is evaluated when `running` arrives, so the view the operator has at that moment decides.
+- The focus lock, `focus = manual`, auto-confirmed steps and the grace fallback keep their behavior (no switch).
+- `README.md`, `--help` and ADR 0003 match the behavior; the README/help test passes.
+- Bump: PATCH
+
+---
+
 ### ✅ [DONE] F80: Describe the content of the run tool parameters in the tool schema
 
 > - **Depends on:** `B29`
@@ -391,32 +411,7 @@ Acceptance criteria:
 
 ---
 
-### ✅ [DONE] F68: Highlight the help and menu words while their windows are open
-
-> - **Depends on:** `F67`
-> - **Note:** 2026-12-29, review passed: help and menu hint words highlight while their windows are open; tests and checks pass
-
-Wish: the `help` and `menu` words of the key hint are highlighted (same style and padding as `F67`) while the help popup or the menu is open.
-
-Verified live on tmux 3.4: the status line keeps refreshing while a popup or a menu is open; a key-bound chain `set option ; display-menu ... ; unset option` (same with `display-popup -E`) waits until the window closes (Escape or a chosen item); an external `tmux display-menu` call, as `ctl menu` makes from `run-shell -b`, also returns only after the menu closes.
-
-Agreed:
-- Two new session options next to `PAUSE_OPTION`, one for the open help popup and one for the open menu; their conditions join `hint_conditions`, so `help` and `menu` use the `F67` active style and padding.
-- `help`: `help_popup` returns a tmux chain that sets the help option, runs `display-popup -E ...` and clears the option, so the key binding and the menu entry "Help" both highlight it.
-- `menu`: `show_menu` in `src/ctl.py` sets the menu option before `tmux.execute(display-menu ...)` and clears it in `finally`, which covers the key binding and the menu reopening after a switch.
-- Display only: a failure to set or clear the option is ignored, as for `mark_pause`.
-
-Affected: `hint_conditions`, `help_popup`, `menu_command` / `ui_commands` (help entry and binding) and the option constants in `src/tmuxctl.py`; `show_menu` in `src/ctl.py`; the README paragraph on the key hint; `docs/adr/0001-architecture.md`; tests.
-
-Acceptance criteria:
-- `help` is highlighted exactly while the help popup is open (from the key or the menu), `menu` exactly while the menu is open, including after a switch reopens it; both lose the highlight on close.
-- The container socket protocol gains no settings action; the plain-text launch hint (`hint_line`) stays unchanged.
-- README describes the two new highlights; the repository verification commands and the test suite pass.
-
-- Bump: MINOR
-
----
-
+- ✅ [DONE] F68: Highlight the help and menu words while their windows are open — *2026-12-29, review passed: help and menu hint words highlight while their windows are open; tests and checks pass* · depends: `F67`
 - ✅ [DONE] F72: Append a caller help file to the help popup — *2026-12-29, review passed: help_file appended after built-in help, validated at launch, vanished file shows a notice; tests and build checks pass* · depends: `F71`, `F69`
 - ✅ [DONE] F70: Add a label setting to replace the run-pi name shown in the session — *2026-12-29, review passed: label shown in status line, menu title, quit prompt and exit message; escaped per tmux expansion; invalid values fail at launch; tests and checks pass; released v0.39.0*
 - ✅ [DONE] B20: Clear the wait clock before the step result is sent to the agent — *2026-12-29, Review passed: clock cleared before reply; 200x class loop, full suite and checks pass; released as PATCH*
