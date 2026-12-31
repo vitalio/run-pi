@@ -1,3 +1,43 @@
+### ✅ [DONE] F52: Restore the layout and allow a new shell after the shell exits
+
+> - **Depends on:** `F27`, `B32`
+> - **Note:** 2026-12-31, Review passed: pane-died hook hides the open shell with the B32 hide focus rule in split (zoomed or not) and tabs; shell key and menu respawn the kept pane (same pane id and start directory, confirmed on live tmux 3.4); README and --help match; all verification checks pass. Nit: Tmux._target docstring still names only agent and run although it now also targets the shell.
+
+Problem: in the split layout with shell = on, when the operator ends the expanded shell (exit), its pane closes while the hidden pane (run or agent) stays in the holding window, so the split window shows a single pane and the shell tab disappears; a click on the hidden tab still swaps it into the left place, but agent left and run right cannot come back. Context: shell expand and collapse in `src/tmuxctl.py` (`Tmux.shell_command`, `Tmux._shell_collapse`) use swap-pane with a holding window. Impact: the session stays usable but the two-pane view is lost until restart. In `tabs` the shell is its own window; what happens there after exit is not verified (likely the window closes and the shell key targets a missing window).
+
+Agreed behavior (both layouts):
+- When the shell process exits, the layout returns to the state of a hidden shell: in `split` agent left and run right, the shell tab hidden; in `tabs` the agent or run window is current. The focus goes to the side the B32 rule for hiding the shell picks (run while a card waits or a step runs, else agent; with `focus = manual` or the lock on, as hiding does).
+- The next shell key press (or menu entry) starts a new operator login shell in the session workdir, as at launch, and opens it as today.
+
+Steps:
+- Diagnose first: record what happens today after exit in `split` and in `tabs` (live tmux check), and note it in the task.
+- Pane ids are passed to the broker and `ctl` at launch (`--panes`), so the restored layout must keep them valid (approach not verified, for example `remain-on-exit` with `respawn-pane` on the shell pane).
+
+Affected: `src/tmuxctl.py` (shell window or pane setup, `Tmux.shell_command`, `Tmux._shell_collapse`), possibly `src/launcher.py` (shell start command), `README.md` (shell section), `src/cli.py` help if the shell text changes; tests in `tests/test_tmuxctl.py` (and `tests/test_launcher.py` if the launch commands change).
+
+Acceptance criteria:
+- `split`: after exit in the open shell (zoomed and not) the window shows agent left and run right, the shell tab is hidden, and the focus follows the B32 hide rule; the next shell key opens a new shell in the session workdir.
+- `tabs`: after exit the agent or run window is current per the same rule; the next shell key opens a new shell window.
+- Hold, goto, focus and tab clicks keep working after a restart of the shell (pane ids stay valid).
+- The diagnosis is recorded; `README.md` and `--help` match; the `AGENTS.md` verification commands pass.
+- Bump: PATCH
+
+Diagnosis (live tmux 3.4 check):
+- `split`: after `exit` the shell pane closes; the window keeps agent and the
+  pane that sat in the holding window disappears from view with it (run stays
+  in `collapsed`), so the window shows agent alone and the next shell key fails
+  with `can't find pane`.
+- `tabs`: the shell window closes and tmux selects another window; the next
+  shell key fails with `can't find window: shell`.
+- Fix approach: `remain-on-exit on` and a `pane-died` pane hook on the shell
+  pane hide an open shell as the shell key does; the shell key respawns a dead
+  pane (`respawn-pane` keeps the pane id and start directory) before opening.
+- An idle tmux 3.4 server may reap the exited shell only on its next child
+  exit; with a client attached the status line job (`status-interval 1`)
+  provides one every second, so the hook fires within about a second.
+
+---
+
 ### ✅ [DONE] B32: Focus follows the active side while agent and run share one place
 
 > - **Note:** 2026-12-31, Review passed: phase-to-focus mapping (auto/step/end commands) verified per layout via tmux command models; shell full view, open-shell swap, hide-follow with @runpi_manual/@runpi_lock, grace fallback and lock/manual covered; README, help and ADR 0003 match; 560 tests, shellcheck, build check pass
@@ -403,24 +443,7 @@ a session from inside a running block.
 
 ---
 
-### ✅ [DONE] F73: Mute the bottom hint bar color in the help popup
-
-> - **Note:** 2026-12-29, review passed: hint bar light text on muted gray, tests/shellcheck/build check pass; live theme check not possible in review, light theme covered by B15
-
-Problem: in the popup viewer (`ctl help --popup`, `ctl config --popup`) the bottom hint line (`q close | arrows, ...`, the `less` prompt) is drawn as dark text on bright cyan (`-DP` colors in `src/viewer.py`), which is too loud. The key names in the text are fine.
-
-Change: the prompt background uses a muted shade of the palette cyan (`DRACULA_MUTED_CYAN` in `src/tmuxctl.py`); `KEY_SGR`, headings and `HINT_ACTIVE_STYLE` stay unchanged. No new setting.
-
-Acceptance criteria:
-- The hint bar is readable on a dark terminal theme (live check, and a note of the result on a light theme next to `B15`).
-- `NO_COLOR` and non-TTY output are unchanged.
-- `tests/test_viewer.py` covers the prompt color; the README popup viewer description is updated together.
-- `python3 -m unittest discover -s tests`, `bash -n install.sh`, `shellcheck -S warning install.sh`, `python3 build.py --check` pass.
-
-- Bump: PATCH
-
----
-
+- ✅ [DONE] F73: Mute the bottom hint bar color in the help popup — *2026-12-29, review passed: hint bar light text on muted gray, tests/shellcheck/build check pass; live theme check not possible in review, light theme covered by B15*
 - ✅ [DONE] L3: Add CI test and shell-lint commands to AGENTS.md verification — *2026-12-29, Review passed: AGENTS.md verification matches CI checks; unit tests, bash -n, shellcheck, build check and todo --check pass. No release: only AGENTS.md and backlog changed, no shipped deliverables.*
 - ✅ [DONE] F68: Highlight the help and menu words while their windows are open — *2026-12-29, review passed: help and menu hint words highlight while their windows are open; tests and checks pass* · depends: `F67`
 - ✅ [DONE] F72: Append a caller help file to the help popup — *2026-12-29, review passed: help_file appended after built-in help, validated at launch, vanished file shows a notice; tests and build checks pass* · depends: `F71`, `F69`
