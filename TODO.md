@@ -46,9 +46,29 @@ Acceptance criteria:
 
 ---
 
+### 🎯 [NEXT] D11: Design: replace the tabs layout with a split started zoomed
+
+> - **Depends on:** `F52`
+
+Idea: a zoomed `split` window already shows one place at a time like `tabs`. If `split` started zoomed on a narrow terminal is good enough, `tabs` could go away, and switching between one place and two places would be just the zoom key; this also answers the wish to switch from `tabs` to `split` in a running session, which is impossible today (`resolve_layout` in `src/tmuxctl.py` checks the width once at launch; the broker and `ctl` get pane ids via `--panes` at launch).
+
+Known differences to weigh:
+- In `tabs` agent and run always have the full window; in a zoomed `split` every switch resizes panes, so pi redraws and run output reflows; unzooming on a narrow terminal gives two cramped panes.
+- `layout = auto` picks `tabs` below `split_min_cols`; `card_frame` applies only to the run pane of `split`.
+- `tabs` needs none of the zoom, holding-window and swap conditions (`Tmux.expand_command`, `Tmux.return_command`, `Tmux.shell_command`), which caused the special cases of B31, B32 and F52.
+
+Open questions to settle:
+- Live check on narrow and wide terminals: redraw of pi and reflow of run output on each zoom switch; record the observed results in the ADR.
+- Replace `tabs` entirely, or keep it and add a live layout switch instead; what happens to `layout`, `split_min_cols` and existing configs (compatibility, SemVer kind).
+- How the shell, hold, goto, focus (B32 rule), tab clicks and the status card behave in the remaining layout.
+
+Outcome: an ADR in `docs/adr/` with the decision, rejected alternatives and the observed live results, and follow-up implementation tasks (code, tests, README and `--help` rows together).
+
+---
+
 ### 🎯 [NEXT] D10: Design: attention notifications that work for every terminal and OS
 
-> - **Depends on:** `F52`, `B15`
+> - **Depends on:** `B15`
 
 Wish: when the agent needs the operator (the run window waits for a decision, or the model waits for a reply) the operator is told outside the tmux window: by the title or bell state of the terminal tab, and by an OS notification. The solution must not depend on one terminal, one OS or a local session, so it works for all users, including a session reached over ssh.
 
@@ -89,7 +109,7 @@ Outcome: an ADR in `docs/adr/` with the agreed design and follow-up implementati
 
 ### ⚪ [NEW] B15: Check the dracula script highlighting on light terminal themes
 
-> - **Depends on:** `F79`
+> - **Depends on:** `F79`, `D11`
 
 Problem (not verified): README says the script view is highlighted by `pygmentize` with the `dracula` style (`src/scriptview.py`). If that style colors plain text near white (`#f8f8f2`) without a background, the text may be hard to read on a light terminal theme.
 
